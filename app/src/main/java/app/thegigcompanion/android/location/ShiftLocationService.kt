@@ -1,0 +1,226 @@
+package app.thegigcompanion.android.location
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.os.Looper
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import app.thegigcompanion.android.MainActivity
+import app.thegigcompanion.android.R
+import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import java.util.Locale
+
+/**
+ * Continuous foreground GPS shift mileage service (`FOREGROUND_SERVICE_LOCATION`).
+ *
+ * Keeps high-accuracy mileage tracking alive when the driver switches foreground apps
+ * (DoorDash, Uber Eats, Grubhub, Spark, Instacart, or Google Maps) or locks the screen.
+ *
+ * Background permission note:
+ * Because this service is started while GigCompanion is in the foreground, Android allows
+ * continuous location updates under `FOREGROUND_SERVICE_LOCATION` + `ACCESS_FINE_LOCATION`
+ * without requiring `ACCESS_BACKGROUND_LOCATION`. Only request `ACCESS_BACKGROUND_LOCATION`
+ * later (incrementally, with a prominent disclosure) if v1.1b auto-starts shifts while the
+ * app is completely in the background.
+ */
+class ShiftLocationService : Service() {
+
+    private lateinit var fusedLocationClient: FusedLocationProviderClient
+    private var locationUpdatesActive = false
+
+    private val locationCallback = object : LocationCallback() {
+        override fun onLocationResult(result: LocationResult) {
+            for (loc in result.locations) {
+                val updated = ShiftStateStore.recordFix(
+                    context = this@ShiftLocationService,
+                    lat = loc.latitude,
+                    lng = loc.longitude,
+                    accuracyMeters = loc.accuracy,
+                )
+                updateNotification(updated)
+            }
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
+        ensureNotificationChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP_SHIFT -> {
+                stopTrackingAndShutdown()
+                return START_NOT_STICKY
+            }
+            ACTION_START_SHIFT, null -> {
+                val platform = intent?.getStringExtra(EXTRA_PLATFORM) ?: "Multi-App"
+                val snapshot = ShiftStateStore.startShift(this, platform)
+                startForegroundWithNotification(snapshot)
+                startLocationUpdates()
+                return START_STICKY
+            }
+            else -> return START_STICKY
+        }
+    }
+
+    override fun onDestroy() {
+        stopLocationUpdates()
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun startForegroundWithNotification(snapshot: ShiftSnapshot) {
+        val notification = buildNotification(snapshot)
+        val serviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        } else {
+            0
+        }
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, serviceType)
+    }
+
+    private fun startLocationUpdates() {
+        if (locationUpdatesActive) return
+        val hasFine = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        val hasCoarse = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+
+        if (!hasFine && !hasCoarse) {
+            stopTrackingAndShutdown()
+            return
+        }
+
+        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 5_000L)
+            .setMinUpdateIntervalMillis(3_000L)
+            .setMinUpdateDistanceMeters(10f)
+            .build()
+
+        try {
+            fusedLocationClient.requestLocationUpdates(
+                request,
+                locationCallback,
+                Looper.getMainLooper(),
+            )
+            locationUpdatesActive = true
+        } catch (_: SecurityException) {
+            stopTrackingAndShutdown()
+        }
+    }
+
+    private fun stopLocationUpdates() {
+        if (!locationUpdatesActive) return
+        fusedLocationClient.removeLocationUpdates(locationCallback)
+        locationUpdatesActive = false
+    }
+
+    private fun stopTrackingAndShutdown() {
+        stopLocationUpdates()
+        ShiftStateStore.stopShift(this)
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun updateNotification(snapshot: ShiftSnapshot) {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager?.notify(NOTIFICATION_ID, buildNotification(snapshot))
+    }
+
+    private fun buildNotification(snapshot: ShiftSnapshot): Notification {
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openPending = PendingIntent.getActivity(
+            this,
+            0,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val stopIntent = Intent(this, ShiftLocationService::class.java).apply {
+            action = ACTION_STOP_SHIFT
+        }
+        val stopPending = PendingIntent.getService(
+            this,
+            1,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val milesFormatted = String.format(Locale.US, "%.2f mi", snapshot.totalMiles)
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_shift_location)
+            .setContentTitle("GigCompanion shift tracking active · Stop Shift")
+            .setContentText("$milesFormatted tracked (${snapshot.platform})")
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setContentIntent(openPending)
+            .addAction(0, "Stop Shift", stopPending)
+            .build()
+    }
+
+    private fun ensureNotificationChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            getString(R.string.shift_channel_name),
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            description = getString(R.string.shift_channel_desc)
+            setShowBadge(false)
+        }
+        manager.createNotificationChannel(channel)
+    }
+
+    companion object {
+        const val CHANNEL_ID = "gc_shift_tracking"
+        const val NOTIFICATION_ID = 1101
+        const val ACTION_START_SHIFT = "app.thegigcompanion.android.action.START_SHIFT"
+        const val ACTION_STOP_SHIFT = "app.thegigcompanion.android.action.STOP_SHIFT"
+        const val EXTRA_PLATFORM = "extra_platform"
+
+        fun start(context: Context, platform: String = "Multi-App") {
+            val intent = Intent(context, ShiftLocationService::class.java).apply {
+                action = ACTION_START_SHIFT
+                putExtra(EXTRA_PLATFORM, platform)
+            }
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun stop(context: Context) {
+            val intent = Intent(context, ShiftLocationService::class.java).apply {
+                action = ACTION_STOP_SHIFT
+            }
+            context.startService(intent)
+        }
+    }
+}

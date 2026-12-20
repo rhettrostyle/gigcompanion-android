@@ -1,0 +1,224 @@
+package app.thegigcompanion.android.auto
+
+import android.content.Intent
+import android.net.Uri
+import android.text.SpannableString
+import android.text.Spanned
+import androidx.car.app.CarContext
+import androidx.car.app.CarToast
+import androidx.car.app.constraints.ConstraintManager
+import androidx.car.app.model.CarColor
+import androidx.car.app.model.Distance
+import androidx.car.app.model.DistanceSpan
+import androidx.car.app.model.ForegroundCarColorSpan
+import app.thegigcompanion.android.data.DoorstepPinRecord
+import app.thegigcompanion.android.data.DoorstepPinStore
+import java.util.Locale
+
+enum class TierColorKey {
+    GREEN,
+    YELLOW,
+    RED,
+}
+
+/**
+ * Pure helpers & safe Android Auto navigation handoff utilities.
+ * Keeps Android Auto row limits, 3-char marker limits, and moving-vehicle text lengths safe.
+ */
+object AutoCompanionHelper {
+    const val DEFAULT_ANCHOR_LAT = 31.311294
+    const val DEFAULT_ANCHOR_LNG = -92.445137
+    const val MAX_SAFE_PLACE_LIST_ROWS = 6
+    const val MAX_SAFE_PANE_ROWS = 4
+
+    fun buildGoogleNavigationUriString(lat: Double?, lng: Double?): String? {
+        if (lat == null || lng == null || !DoorstepPinStore.isValidCoordinate(lat, lng)) {
+            return null
+        }
+        return String.format(Locale.US, "google.navigation:q=%.6f,%.6f&mode=d", lat, lng)
+    }
+
+    fun buildGeoFallbackUriString(lat: Double?, lng: Double?): String? {
+        if (lat == null || lng == null || !DoorstepPinStore.isValidCoordinate(lat, lng)) {
+            return null
+        }
+        return String.format(Locale.US, "geo:%.6f,%.6f", lat, lng)
+    }
+
+    /**
+     * Launches native Google Maps turn-by-turn navigation on Android Auto via
+     * `CarContext.startCarApp(Intent(CarContext.ACTION_NAVIGATE, Uri.parse("google.navigation:q=$lat,$lng&mode=d")))`.
+     * Falls back safely to `geo:` or a CarToast if coordinates are missing or the host cannot handle it.
+     */
+    fun launchCarNavigation(
+        carContext: CarContext,
+        destinationLabel: String,
+        lat: Double?,
+        lng: Double?,
+    ): Boolean {
+        val cleanLabel = truncateForCar(destinationLabel.ifBlank { "Saved Pin" }, 34)
+        val navUri = buildGoogleNavigationUriString(lat, lng)
+        if (navUri == null) {
+            CarToast.makeText(
+                carContext,
+                "No GPS coordinates saved for $cleanLabel",
+                CarToast.LENGTH_SHORT,
+            ).show()
+            return false
+        }
+
+        try {
+            val intent = Intent(CarContext.ACTION_NAVIGATE, Uri.parse(navUri))
+            carContext.startCarApp(intent)
+            return true
+        } catch (_: Exception) {
+            val geoUri = buildGeoFallbackUriString(lat, lng)
+            if (geoUri != null) {
+                try {
+                    carContext.startCarApp(Intent(CarContext.ACTION_NAVIGATE, Uri.parse(geoUri)))
+                    return true
+                } catch (_: Exception) {
+                    // Fall through to safe toast (e.g. DHU without a nav app installed)
+                }
+            }
+            CarToast.makeText(
+                carContext,
+                String.format(Locale.US, "Nav ready: %s (%.5f, %.5f)", cleanLabel, lat, lng),
+                CarToast.LENGTH_LONG,
+            ).show()
+            return false
+        }
+    }
+
+    fun resolveTierColorKey(gradeLetter: String?, netPerHourUsd: Double?): TierColorKey {
+        val normalized = gradeLetter?.trim()?.uppercase(Locale.US).orEmpty()
+        return when (normalized) {
+            "S", "A" -> TierColorKey.GREEN
+            "B", "C" -> TierColorKey.YELLOW
+            "D", "F" -> TierColorKey.RED
+            else -> when {
+                netPerHourUsd == null -> TierColorKey.YELLOW
+                netPerHourUsd >= 22.0 -> TierColorKey.GREEN
+                netPerHourUsd >= 15.0 -> TierColorKey.YELLOW
+                else -> TierColorKey.RED
+            }
+        }
+    }
+
+    fun resolvePinColorKey(pin: DoorstepPinRecord): TierColorKey {
+        val text = "${pin.label.orEmpty()} ${pin.notes.orEmpty()}".lowercase(Locale.US)
+        val hasAccessNote = listOf(
+            "gate",
+            "code",
+            "stairs",
+            "3rd",
+            "dog",
+            "unlit",
+            "buzzer",
+            "rear",
+            "caution",
+            "elevator",
+        ).any { keyword -> text.contains(keyword) }
+        return if (hasAccessNote) TierColorKey.YELLOW else TierColorKey.GREEN
+    }
+
+    fun toCarColor(key: TierColorKey): CarColor = when (key) {
+        TierColorKey.GREEN -> CarColor.GREEN
+        TierColorKey.YELLOW -> CarColor.YELLOW
+        TierColorKey.RED -> CarColor.RED
+    }
+
+    /**
+     * Android Auto enforces a strict 3-character maximum on `PlaceMarker.Builder.setLabel`.
+     */
+    fun sanitizeMarkerLabel(raw: String): String {
+        val cleaned = raw.trim().uppercase(Locale.US).replace(Regex("[^A-Z0-9+]"), "")
+        return cleaned.take(3).ifEmpty { "P" }
+    }
+
+    fun truncateForCar(raw: String?, maxChars: Int): String {
+        val singleLine = raw.orEmpty()
+            .replace(Regex("[\\r\\n\\t]+"), " · ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (singleLine.length <= maxChars) return singleLine
+        val safeCut = (maxChars - 1).coerceAtLeast(1)
+        return singleLine.take(safeCut).trimEnd() + "…"
+    }
+
+    /**
+     * Builds a DistanceSpan-prefixed line with an optional color-coded status badge.
+     * Android Auto replaces index [0, 1) with the formatted DistanceSpan string.
+     */
+    fun buildDistanceLine(
+        miles: Double,
+        badgeText: String? = null,
+        badgeColor: CarColor? = null,
+        suffix: String = "",
+    ): SpannableString {
+        val cleanBadge = badgeText?.trim().orEmpty()
+        val cleanSuffix = suffix.trim()
+        val full = buildString {
+            append("  ")
+            if (cleanBadge.isNotEmpty()) {
+                append("· ")
+                append(cleanBadge)
+            }
+            if (cleanSuffix.isNotEmpty()) {
+                append(" · ")
+                append(cleanSuffix)
+            }
+        }
+        val span = SpannableString(full)
+        span.setSpan(
+            DistanceSpan.create(Distance.create(miles.coerceAtLeast(0.0), Distance.UNIT_MILES)),
+            0,
+            1,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+        )
+        if (cleanBadge.isNotEmpty() && badgeColor != null) {
+            val badgeStart = full.indexOf(cleanBadge)
+            if (badgeStart >= 0) {
+                span.setSpan(
+                    ForegroundCarColorSpan.create(badgeColor),
+                    badgeStart,
+                    badgeStart + cleanBadge.length,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
+            }
+        }
+        return span
+    }
+
+    /**
+     * Queries the head unit's live ConstraintManager limit (Car API >= 2) and caps at 6 items
+     * so we never crash on strict driving templates or Desktop Head Unit (DHU).
+     */
+    fun resolvePlaceListLimit(carContext: CarContext): Int {
+        return try {
+            if (carContext.carAppApiLevel >= 2) {
+                val manager = carContext.getCarService(ConstraintManager::class.java)
+                val limit = manager.getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_PLACE_LIST)
+                limit.coerceIn(3, MAX_SAFE_PLACE_LIST_ROWS)
+            } else {
+                MAX_SAFE_PLACE_LIST_ROWS
+            }
+        } catch (_: Exception) {
+            MAX_SAFE_PLACE_LIST_ROWS
+        }
+    }
+
+    fun resolveListLimit(carContext: CarContext): Int {
+        return try {
+            if (carContext.carAppApiLevel >= 2) {
+                val manager = carContext.getCarService(ConstraintManager::class.java)
+                val limit = manager.getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST)
+                limit.coerceIn(3, MAX_SAFE_PLACE_LIST_ROWS)
+            } else {
+                MAX_SAFE_PLACE_LIST_ROWS
+            }
+        } catch (_: Exception) {
+            MAX_SAFE_PLACE_LIST_ROWS
+        }
+    }
+}

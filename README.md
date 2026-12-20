@@ -1,2 +1,42 @@
-# gigcompanion-android
-Native Android TWA shell, background GPS shift tracker, and Android Auto POI companion for GigCompanion (thegigcompanion.app).
+# GigCompanion Android (`app.thegigcompanion.android`)
+
+Native Android Kotlin companion for **GigCompanion** ([thegigcompanion.app](https://thegigcompanion.app)), targeting **API 36 (Android 16)** with **Min SDK 26**.
+
+## Overview
+- **Full-Screen Trusted Web Activity (TWA):** Wraps `https://thegigcompanion.app/app` via `TwaLauncherActivity` with Digital Asset Links (`/.well-known/assetlinks.json`) verification and `GigCompanionBridge` deep-link hooks aligned with `window.gigCompanionBridge.onShiftStateChange(...)`.
+- **Background Shift GPS (`ForegroundService`):** Continuous IRS mileage tracking via `ShiftLocationService` (`FOREGROUND_SERVICE_LOCATION` + `FusedLocationProviderClient`), haversine distance deltas (`GeoMath`), and local persistence (`ShiftStateStore`) that stays active when switching to DoorDash, Uber Eats, or Google Maps.
+- **Doorstep Coordinate Memory (`DoorstepPinStore`):** Local persistent store aligned with the Cloudflare D1 `doorstep_pins` schema (`0003_doorstep_coordinates.sql` / `GET /api/doorstep-pins`) with live change listeners and optional cloud sync.
+- **Android Auto `POI` Companion (`PlaceListMapTemplate`):** Glanceable color-coded side panel alongside Google Maps (`DriverCompanionScreen` + `PaneTemplate`/`ListTemplate` detail views) with one-tap turn-by-turn handoff via `google.navigation:q=<lat>,<lng>&mode=d`.
+
+## Repository Structure & Key Files
+- `app/src/main/AndroidManifest.xml` — Permissions (`FOREGROUND_SERVICE_LOCATION`, `androidx.car.app.MAP_TEMPLATES`), TWA App Links, and `CarAppService` (`androidx.car.app.category.POI`) declaration.
+- `app/src/main/java/app/thegigcompanion/android/MainActivity.kt` — Native companion launcher, permission checks, shift GPS controls, and v1.1a diagnostic readouts.
+- `app/src/main/java/app/thegigcompanion/android/twa/TwaLauncherActivity.kt` & `GigCompanionBridge.kt` — Verified TWA host and bridge query-parameter ingestion (`sync_pin_*`, `sync_earnings`, `sync_net_hr`).
+- `app/src/main/java/app/thegigcompanion/android/location/ShiftLocationService.kt`, `ShiftStateStore.kt`, `GeoMath.kt` — Foreground GPS tracking service, haversine/geohash math, and persistent shift + active offer state.
+- `app/src/main/java/app/thegigcompanion/android/data/DoorstepPinStore.kt` — Local/D1-aligned Doorstep Pin store and normalized `address_key` matcher.
+- `app/src/main/java/app/thegigcompanion/android/auto/DriverCompanionScreen.kt` — Primary Android Auto `PlaceListMapTemplate` showing active shift summary, color-coded offer/pin rows, and 1-tap navigation handoff.
+- `app/src/main/java/app/thegigcompanion/android/auto/CompanionDetailScreens.kt` & `AutoCompanionHelper.kt` — `ShiftDetailScreen` (`PaneTemplate`), `DoorstepPinListScreen` (`ListTemplate`), `DoorstepPinDetailScreen` (`PaneTemplate`), tier/pin color mapping, `ConstraintManager` row caps, and `CarContext.startCarApp` navigation helpers.
+- `app/src/test/java/app/thegigcompanion/android/` — JUnit unit tests (`GeoMathTest.kt`, `AutoCompanionHelpersTest.kt`).
+
+## Prerequisites & Build / Test Commands
+- **JDK 21** (for Gradle 8.13; Java 17 bytecode target) and **Android SDK Platform 36** (`local.properties` sets `sdk.dir`).
+- Run unit tests and assemble the debug APK:
+  ```bash
+  gradle clean testDebugUnitTest assembleDebug
+  ```
+  *(On Windows PowerShell with Gradle 8.13 and JDK 21: set `JAVA_HOME` to a JDK 21 installation and invoke `gradle.bat clean testDebugUnitTest assembleDebug`.)*
+- Output APK: `app/build/outputs/apk/debug/app-debug.apk`.
+- Sideload onto a connected Android device:
+  ```bash
+  adb install -r app/build/outputs/apk/debug/app-debug.apk
+  ```
+- Test Android Auto on Google's **Desktop Head Unit (DHU)** or on-device via **Android Auto -> Settings -> tap Version 10x -> Developer Settings -> Unknown sources**.
+
+## Pairing With the Web / Cloudflare Worker Repo (`~/gigcompanion`)
+1. **Digital Asset Links:** Keep the signing keystore's SHA-256 fingerprint synced with `ANDROID_SHA256_CERT_FINGERPRINTS` in `~/gigcompanion/wrangler.jsonc` and `~/gigcompanion/web/public/.well-known/assetlinks.json`.
+2. **Cloudflare D1 Doorstep Pins:** `DoorstepPinStore` mirrors `migrations/0003_doorstep_coordinates.sql` (`doorstep_pins`) and `GET/POST/DELETE /api/doorstep-pins` (`worker/doorstepPins.ts`) with identical `address_key` normalization.
+3. **Beta APK Hosting:** After each `assembleDebug` build, copy `app/build/outputs/apk/debug/app-debug.apk` to `~/gigcompanion/web/public/downloads/gigcompanion-v1.1a.apk` and deploy via `npm --prefix web run build && npx wrangler deploy` so `https://thegigcompanion.app/downloads/gigcompanion-v1.1a.apk` stays current.
+
+## Versioning Convention
+- `versionCode` in `app/build.gradle.kts` starts at `13` (aligned with the main project build cadence) and **must increment by `+1` on every APK/AAB build** so Android upgrades install cleanly over previous builds.
+- `versionName` follows SemVer (`1.1.0`, `1.1.1`, ...) or milestone tags (`v1.1a.<build>`), updated alongside `CHANGELOG.md` on every release.

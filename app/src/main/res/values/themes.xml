@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.GigCompanion" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@color/gc_obsidian_bg</item>
+        <item name="android:statusBarColor">@color/gc_obsidian_bg</item>
+        <item name="android:navigationBarColor">@color/gc_obsidian_bg</item>
+        <item name="colorPrimary">@color/gc_emerald</item>
+        <item name="colorSurface">@color/gc_surface</item>
+    </style>
+</resources>

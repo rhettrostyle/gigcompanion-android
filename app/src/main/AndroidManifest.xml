@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Network & TWA verification -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Foreground Shift GPS Tracking -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+
+    <!--
+        ACCESS_BACKGROUND_LOCATION is intentionally NOT requested at first run.
+        Because ShiftLocationService is started while GigCompanion is in the foreground
+        as a FOREGROUND_SERVICE_LOCATION, continuous GPS tracking stays active when
+        switching to DoorDash, Uber Eats, or Google Maps without background-location
+        policy friction. Only declare/request ACCESS_BACKGROUND_LOCATION later if v1.1b
+        auto-starts shifts from the background without user foreground interaction.
+    -->
+
+    <!-- Ongoing shift notification on Android 13+ (API 33+) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Android Auto Car App Library map templates (PlaceListMapTemplate) -->
+    <uses-permission android:name="androidx.car.app.MAP_TEMPLATES" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.GigCompanion">
+
+        <!-- Digital Asset Links statements reference for Trusted Web Activity -->
+        <meta-data
+            android:name="asset_statements"
+            android:resource="@string/asset_statements" />
+
+        <!-- Android Auto Car App Library metadata -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+        <meta-data
+            android:name="androidx.car.app.minCarApiLevel"
+            android:value="1" />
+
+        <!-- Primary Native Launcher / v1.1a Setup & Shift Bridge Shell -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Full-Screen Trusted Web Activity (TWA) wrapping https://thegigcompanion.app/app -->
+        <activity
+            android:name=".twa.TwaLauncherActivity"
+            android:exported="true"
+            android:launchMode="singleTask">
+            <meta-data
+                android:name="android.support.customtabs.trusted.DEFAULT_URL"
+                android:value="https://thegigcompanion.app/app" />
+            <meta-data
+                android:name="android.support.customtabs.trusted.STATUS_BAR_COLOR"
+                android:resource="@color/gc_obsidian_bg" />
+            <meta-data
+                android:name="android.support.customtabs.trusted.STATUS_BAR_COLOR_DARK"
+                android:resource="@color/gc_obsidian_bg" />
+            <meta-data
+                android:name="android.support.customtabs.trusted.NAVIGATION_BAR_COLOR"
+                android:resource="@color/gc_obsidian_bg" />
+            <meta-data
+                android:name="android.support.customtabs.trusted.NAVIGATION_BAR_COLOR_DARK"
+                android:resource="@color/gc_obsidian_bg" />
+
+            <!-- Verified App Links for thegigcompanion.app & web.thegigcompanion.app -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="thegigcompanion.app"
+                    android:pathPrefix="/app" />
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="web.thegigcompanion.app" />
+            </intent-filter>
+        </activity>
+
+        <!-- Continuous Background Shift GPS Foreground Service -->
+        <service
+            android:name=".location.ShiftLocationService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+
+        <!-- Android Auto Car App Service (POI Category) -->
+        <service
+            android:name=".auto.GigCompanionCarAppService"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="androidx.car.app.CarAppService" />
+                <category android:name="androidx.car.app.category.POI" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>
