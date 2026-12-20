@@ -1,0 +1,208 @@
+package app.thegigcompanion.capture.parsers
+
+import app.thegigcompanion.capture.ScreenReadContext
+import java.util.Locale
+
+/**
+ * Pure, privacy-safe regex extractors for read-only offer & delivery-note parsing.
+ * Raw screen/notification text is processed strictly in-memory and never logged or persisted.
+ */
+internal object ParserUtils {
+    private val DOLLAR_REGEX = Regex("""\$\s*(\d{1,4}(?:\.\d{1,2})?)""")
+    private val PER_UNIT_DOLLAR_REGEX = Regex("""\$\s*\d+(?:\.\d{1,2})?\s*/\s*(?:mi|mile|hr|hour|item)""", RegexOption.IGNORE_CASE)
+    private val BREAKDOWN_LINE_REGEX = Regex("""\b(base pay|base|tip|tips|unconfirmed tip|promo|peak pay|incentive|extra earnings)\b""", RegexOption.IGNORE_CASE)
+    private val TOTAL_PAY_HINT_REGEX = Regex("""\b(total|guaranteed|est\.?|payout|offer|earnings)\b""", RegexOption.IGNORE_CASE)
+
+    private val MILES_REGEX = Regex("""(\d{1,3}(?:\.\d{1,2})?)\s*(?:mi|miles)\b""", RegexOption.IGNORE_CASE)
+    private val HOURS_MINS_REGEX = Regex("""(\d{1,2})\s*(?:hr|hrs|hour|hours)\s*(\d{1,2})\s*(?:min|mins|m)\b""", RegexOption.IGNORE_CASE)
+    private val HOURS_ONLY_REGEX = Regex("""(\d{1,2})\s*(?:hr|hrs|hour|hours)\b""", RegexOption.IGNORE_CASE)
+    private val MINS_REGEX = Regex("""(\d{1,3})\s*(?:min|mins|minute|minutes)\b""", RegexOption.IGNORE_CASE)
+
+    private val ITEM_COUNT_REGEX = Regex("""(\d{1,3})\s*(?:items?|units?)\b""", RegexOption.IGNORE_CASE)
+    private val STOP_COUNT_REGEX = Regex("""(\d{1,2})\s*(?:stops?|drop-?offs?|drops?|orders?|deliveries)\b""", RegexOption.IGNORE_CASE)
+
+    private val COUNTDOWN_MM_SS_REGEX = Regex("""\b0?:([0-5]\d)\b""")
+    private val COUNTDOWN_SEC_REGEX = Regex("""\b(\d{1,3})\s*(?:s|sec|secs|seconds?)\b""", RegexOption.IGNORE_CASE)
+
+    private val GATE_CODE_EXPLICIT_REGEX = Regex(
+        """(?i)(?:gate\s*code|access\s*code|entry\s*code|door\s*code|call\s*box|keypad|security\s*code|buzzer|code\s*(?:is|:)|gate(?=\s*#))\s*[:\-]?\s*([*#]?\d{3,8}[*#]?)""",
+    )
+    private val GATE_CODE_HASH_FALLBACK_REGEX = Regex(
+        """(?i)(?:gate|code|box|keypad|entry|enter)\b[^0-9*#]{0,18}([*#]\d{3,8}[*#]?)""",
+    )
+
+    private val NOTE_KEYWORD_REGEX = Regex(
+        """(?i)\b(gate|code|keypad|call\s*box|buzzer|buzz|leave\s+at|hand\s+it|porch|rear|back\s+door|side\s+door|apt|apartment|bldg|building|unit|suite|stairs|floor|elevator|loading\s+dock|dock|do\s+not\s+(?:knock|ring)|don'?t\s+(?:knock|ring)|dog|parking|driveway|lobby|front\s+desk|drop-?off\s+instructions?|delivery\s+instructions?|customer\s+notes?)\b""",
+    )
+
+    // Privacy scrubbers to keep phone numbers and emails out of extracted drop-off notes.
+    private val PHONE_PII_REGEX = Regex("""(?:\+?1[-.\s]?)?(?:\(\d{3}\)|\d{3})[-.\s]\d{3}[-.\s]\d{4}""")
+    private val EMAIL_PII_REGEX = Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}""")
+
+    fun collectLines(context: ScreenReadContext): List<String> {
+        val seen = LinkedHashSet<String>()
+        fun addText(raw: String?) {
+            if (raw.isNullOrBlank()) return
+            raw.split('\n', '|').forEach { part ->
+                val clean = part.trim()
+                if (clean.isNotEmpty()) seen.add(clean)
+            }
+        }
+        addText(context.windowTitle)
+        context.visibleTexts.forEach { addText(it) }
+        context.viewIdToText.values.forEach { addText(it) }
+        return seen.toList()
+    }
+
+    fun extractPayoutUsd(lines: List<String>): Double? {
+        val candidates = mutableListOf<Pair<Int, Double>>()
+        for (line in lines) {
+            if (PER_UNIT_DOLLAR_REGEX.containsMatchIn(line)) continue
+            val isBreakdown = BREAKDOWN_LINE_REGEX.containsMatchIn(line) &&
+                !line.contains("incl", ignoreCase = true) &&
+                !line.contains("guaranteed", ignoreCase = true) &&
+                !line.contains("total", ignoreCase = true)
+            val isTotalHint = TOTAL_PAY_HINT_REGEX.containsMatchIn(line)
+
+            for (match in DOLLAR_REGEX.findAll(line)) {
+                val amount = match.groupValues[1].toDoubleOrNull() ?: continue
+                if (amount <= 0.0 || amount > 1500.0) continue
+                val priority = when {
+                    isTotalHint && !isBreakdown -> 3
+                    !isBreakdown -> 2
+                    else -> 1
+                }
+                candidates.add(priority to amount)
+            }
+        }
+        if (candidates.isEmpty()) return null
+        val maxPriority = candidates.maxOf { it.first }
+        // Within highest priority tier, pick the largest dollar figure (the full offer payout).
+        return candidates.filter { it.first == maxPriority }.maxOfOrNull { it.second }
+    }
+
+    fun extractMiles(lines: List<String>): Double? {
+        val matches = mutableListOf<Pair<Int, Double>>()
+        for (line in lines) {
+            val isTotalHint = line.contains("total", ignoreCase = true) ||
+                line.contains("trip", ignoreCase = true) ||
+                line.contains("est", ignoreCase = true)
+            for (match in MILES_REGEX.findAll(line)) {
+                val value = match.groupValues[1].toDoubleOrNull() ?: continue
+                if (value <= 0.0 || value > 250.0) continue
+                matches.add((if (isTotalHint) 2 else 1) to value)
+            }
+        }
+        if (matches.isEmpty()) return null
+        val maxPriority = matches.maxOf { it.first }
+        return matches.filter { it.first == maxPriority }.maxOfOrNull { it.second }
+    }
+
+    fun extractEstimatedMinutes(lines: List<String>): Int? {
+        for (line in lines) {
+            HOURS_MINS_REGEX.find(line)?.let { m ->
+                val hrs = m.groupValues[1].toIntOrNull() ?: 0
+                val mins = m.groupValues[2].toIntOrNull() ?: 0
+                val total = hrs * 60 + mins
+                if (total in 1..480) return total
+            }
+            MINS_REGEX.find(line)?.let { m ->
+                val mins = m.groupValues[1].toIntOrNull() ?: 0
+                if (mins in 1..480) return mins
+            }
+            HOURS_ONLY_REGEX.find(line)?.let { m ->
+                val hrs = m.groupValues[1].toIntOrNull() ?: 0
+                val total = hrs * 60
+                if (total in 1..480) return total
+            }
+        }
+        return null
+    }
+
+    fun extractItemCount(lines: List<String>): Int? {
+        for (line in lines) {
+            ITEM_COUNT_REGEX.find(line)?.let { m ->
+                val count = m.groupValues[1].toIntOrNull() ?: 0
+                if (count in 1..500) return count
+            }
+        }
+        return null
+    }
+
+    fun extractStopCount(lines: List<String>): Int? {
+        for (line in lines) {
+            STOP_COUNT_REGEX.find(line)?.let { m ->
+                val count = m.groupValues[1].toIntOrNull() ?: 0
+                if (count in 1..50) return count
+            }
+        }
+        return null
+    }
+
+    fun extractTimeoutSeconds(lines: List<String>): Int? {
+        for (line in lines) {
+            val lower = line.lowercase(Locale.US)
+            if (lower.contains("deliver by") || lower.contains("pick up by") || lower.contains("arrive by")) {
+                continue
+            }
+            if (lower.contains("am") || lower.contains("pm")) continue
+            COUNTDOWN_SEC_REGEX.find(line)?.let { m ->
+                val sec = m.groupValues[1].toIntOrNull() ?: 0
+                if (sec in 5..180) return sec
+            }
+            if (lower.contains("expire") || lower.contains("accept") || line.trim().matches(Regex("""^0?:\d{2}$"""))) {
+                COUNTDOWN_MM_SS_REGEX.find(line)?.let { m ->
+                    val sec = m.groupValues[1].toIntOrNull() ?: 0
+                    if (sec in 5..180) return sec
+                }
+            }
+        }
+        return null
+    }
+
+    fun extractGateCode(lines: List<String>): String? {
+        for (line in lines) {
+            GATE_CODE_EXPLICIT_REGEX.find(line)?.let { m ->
+                val code = m.groupValues[1].trim()
+                if (code.isNotEmpty()) return code
+            }
+            GATE_CODE_HASH_FALLBACK_REGEX.find(line)?.let { m ->
+                val code = m.groupValues[1].trim()
+                if (code.isNotEmpty()) return code
+            }
+        }
+        return null
+    }
+
+    fun extractDeliveryNotes(lines: List<String>): String? {
+        val noteLines = mutableListOf<String>()
+        for (line in lines) {
+            val trimmed = line.trim()
+            if (trimmed.length < 4) continue
+            val lower = trimmed.lowercase(Locale.US)
+            if (lower == "drop-off instructions" ||
+                lower == "delivery instructions" ||
+                lower == "customer notes" ||
+                lower == "notes"
+            ) {
+                continue
+            }
+            if (NOTE_KEYWORD_REGEX.containsMatchIn(trimmed)) {
+                val scrubbed = scrubPii(trimmed)
+                if (scrubbed.isNotEmpty() && scrubbed !in noteLines) {
+                    noteLines.add(scrubbed)
+                }
+            }
+        }
+        if (noteLines.isEmpty()) return null
+        return noteLines.joinToString(" · ").take(180)
+    }
+
+    fun scrubPii(text: String): String {
+        return text
+            .replace(PHONE_PII_REGEX, "[redacted]")
+            .replace(EMAIL_PII_REGEX, "[redacted]")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+    }
+}

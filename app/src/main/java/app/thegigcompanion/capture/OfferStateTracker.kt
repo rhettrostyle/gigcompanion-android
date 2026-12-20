@@ -88,6 +88,9 @@ class OfferStateTracker(
         val mergedOffer = if (existing != null && existing.offer.fingerprint == snapshot.fingerprint) {
             snapshot.copy(
                 deliveryNotes = snapshot.deliveryNotes ?: existing.offer.deliveryNotes,
+                gateCode = snapshot.gateCode ?: existing.offer.gateCode,
+                offerType = snapshot.offerType ?: existing.offer.offerType,
+                stopCount = snapshot.stopCount ?: existing.offer.stopCount,
                 dropoffHint = snapshot.dropoffHint ?: existing.offer.dropoffHint,
                 offerTimeoutSec = snapshot.offerTimeoutSec ?: existing.offer.offerTimeoutSec,
             )
