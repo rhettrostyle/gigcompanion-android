@@ -43,7 +43,7 @@
             android:id="@+id/btnOpenTwa"
             android:layout_width="match_parent"
             android:layout_height="54dp"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="18dp"
             android:text="@string/cta_open_app"
             android:textAllCaps="false"
             android:textColor="@color/gc_obsidian_bg"
@@ -52,7 +52,7 @@
             app:backgroundTint="@color/gc_emerald"
             app:cornerRadius="12dp" />
 
-        <!-- Shift Mileage Card -->
+        <!-- Shift Mileage & One-Tap Pin This Spot Card -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -110,6 +110,22 @@
                     app:backgroundTint="@color/gc_surface_border"
                     app:cornerRadius="12dp" />
 
+                <!-- One-Tap Doorstep Memory -->
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnPinThisSpot"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="50dp"
+                    android:layout_marginTop="10dp"
+                    android:text="@string/cta_pin_this_spot"
+                    android:textAllCaps="false"
+                    android:textColor="@color/gc_emerald"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    app:cornerRadius="12dp"
+                    app:strokeColor="@color/gc_emerald" />
+
+                <!-- Debug-only Bridge Sync (hidden in Simple Driver Mode) -->
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnBridgeSync"
                     style="@style/Widget.Material3.Button.OutlinedButton"
@@ -120,12 +136,118 @@
                     android:textAllCaps="false"
                     android:textColor="@color/gc_text_primary"
                     android:textSize="14sp"
+                    android:visibility="gone"
                     app:cornerRadius="12dp"
                     app:strokeColor="@color/gc_surface_border" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- Permissions & Android Auto Status Card -->
+        <!-- Zero-Typing "What do you drive?" Smart Presets Card -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            app:cardBackgroundColor="@color/gc_surface"
+            app:cardCornerRadius="14dp"
+            app:strokeColor="@color/gc_surface_border"
+            app:strokeWidth="1dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/card_vehicle_title"
+                    android:textColor="@color/gc_text_primary"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvVehiclePresetSummary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:text="@string/card_vehicle_note"
+                    android:textColor="@color/gc_text_muted"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnPresetGas"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_weight="1"
+                        android:layout_marginEnd="6dp"
+                        android:text="Gas Car"
+                        android:textAllCaps="false"
+                        android:textColor="@color/gc_text_primary"
+                        android:textSize="13sp"
+                        app:cornerRadius="10dp"
+                        app:strokeColor="@color/gc_surface_border" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnPresetHybrid"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_weight="1"
+                        android:layout_marginStart="6dp"
+                        android:text="Hybrid"
+                        android:textAllCaps="false"
+                        android:textColor="@color/gc_text_primary"
+                        android:textSize="13sp"
+                        app:cornerRadius="10dp"
+                        app:strokeColor="@color/gc_surface_border" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnPresetEv"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_weight="1"
+                        android:layout_marginEnd="6dp"
+                        android:text="EV"
+                        android:textAllCaps="false"
+                        android:textColor="@color/gc_text_primary"
+                        android:textSize="13sp"
+                        app:cornerRadius="10dp"
+                        app:strokeColor="@color/gc_surface_border" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnPresetScooter"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_weight="1"
+                        android:layout_marginStart="6dp"
+                        android:text="Scooter"
+                        android:textAllCaps="false"
+                        android:textColor="@color/gc_text_primary"
+                        android:textSize="13sp"
+                        app:cornerRadius="10dp"
+                        app:strokeColor="@color/gc_surface_border" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Voice, Android Auto & Advanced / Debug Settings Card -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -150,21 +272,14 @@
                     android:textStyle="bold" />
 
                 <TextView
-                    android:id="@+id/tvPermissionSummary"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:textColor="@color/gc_text_muted"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
                     android:text="@string/card_auto_note"
                     android:textColor="@color/gc_text_muted"
                     android:textSize="12sp" />
 
+                <!-- Voice Toggle (Always visible) + Debug Test Trigger (Advanced / Debug only) -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -177,11 +292,10 @@
                         android:layout_width="0dp"
                         android:layout_height="48dp"
                         android:layout_weight="1"
-                        android:layout_marginEnd="6dp"
                         android:text="@string/cta_tts_on"
                         android:textAllCaps="false"
                         android:textColor="@color/gc_text_primary"
-                        android:textSize="12sp"
+                        android:textSize="13sp"
                         app:cornerRadius="10dp"
                         app:strokeColor="@color/gc_surface_border" />
 
@@ -190,15 +304,37 @@
                         android:layout_width="0dp"
                         android:layout_height="48dp"
                         android:layout_weight="1"
-                        android:layout_marginStart="6dp"
+                        android:layout_marginStart="8dp"
                         android:text="@string/cta_test_voice_banner"
                         android:textAllCaps="false"
                         android:textColor="@color/gc_obsidian_bg"
                         android:textSize="12sp"
                         android:textStyle="bold"
+                        android:visibility="gone"
                         app:backgroundTint="@color/gc_emerald"
                         app:cornerRadius="10dp" />
                 </LinearLayout>
+
+                <!-- Settings -> Advanced / Debug Toggle (OFF by default) -->
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchAdvancedDebug"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:checked="false"
+                    android:text="@string/switch_advanced_debug"
+                    android:textColor="@color/gc_text_muted"
+                    android:textSize="13sp" />
+
+                <!-- Developer / Diagnostic Telemetry Readout (Hidden when Advanced / Debug is OFF) -->
+                <TextView
+                    android:id="@+id/tvPermissionSummary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:textColor="@color/gc_text_muted"
+                    android:textSize="12sp"
+                    android:visibility="gone" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
     </LinearLayout>

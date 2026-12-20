@@ -128,6 +128,15 @@ object AutoCompanionHelper {
         TierColorKey.RED -> CarColor.RED
     }
 
+    fun formatPlainOfferVerdict(gradeLetter: String?, netPerHourUsd: Double): String {
+        val rounded = kotlin.math.round(netPerHourUsd).toInt()
+        return when (resolveTierColorKey(gradeLetter, netPerHourUsd)) {
+            TierColorKey.GREEN -> "Take It — \$$rounded/hr"
+            TierColorKey.YELLOW -> "Borderline — \$$rounded/hr"
+            TierColorKey.RED -> "Pass — \$$rounded/hr"
+        }
+    }
+
     /**
      * Android Auto enforces a strict 3-character maximum on `PlaceMarker.Builder.setLabel`.
      */

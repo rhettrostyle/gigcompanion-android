@@ -116,14 +116,15 @@ object DoorstepPinStore {
     @Synchronized
     fun upsertPin(
         context: Context,
-        addressKey: String,
+        addressKey: String? = null,
         lat: Double,
         lng: Double,
         label: String? = null,
         notes: String? = null,
         platform: String? = null,
     ): DoorstepPinRecord {
-        val normKey = normalizeAddressKey(addressKey)
+        val resolvedRaw = buildOneTapAddressKey(lat, lng, addressKey)
+        val normKey = normalizeAddressKey(resolvedRaw)
         val existing = readSavedPins(context)
         val matched = existing.firstOrNull { it.addressKey == normKey }
         val record = DoorstepPinRecord(
@@ -140,6 +141,16 @@ object DoorstepPinStore {
         val next = listOf(record) + existing.filterNot { it.addressKey == normKey }
         savePins(context, next)
         return record
+    }
+
+    fun buildOneTapAddressKey(
+        lat: Double,
+        lng: Double,
+        customAddress: String? = null,
+    ): String {
+        val clean = customAddress?.trim().orEmpty()
+        if (clean.isNotEmpty()) return clean
+        return String.format(java.util.Locale.US, "Pinned Spot %.4f %.4f", lat, lng)
     }
 
     fun normalizeAddressKey(raw: String): String {

@@ -2,6 +2,14 @@
 
 All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) are documented in this file.
 
+## [1.2.0] (Build 15) — 2026-12-20
+
+### Milestone v1.1b — Simple Driver Mode (Zero-Jargon Consumer Polish)
+- **`Advanced / Debug` Toggle (OFF by default):** Added persisted `advanced_debug_mode` (`ShiftStateStore`, default `false`) and a clean switch in `MainActivity`. When OFF, hides GPS fix counters, raw lat/lng strings, geohashes, sync bridge, and debug test triggers across `MainActivity`, `DriverCompanionScreen`, and `CompanionDetailScreens`; when ON, reveals all v1.1a diagnostic readouts & test buttons intact.
+- **Zero-Typing `"What do you drive?"` Presets:** Added `SimpleVehiclePreset` (**Gas Car**, **Hybrid**, **EV**, **Scooter**) with one-tap buttons in `MainActivity` auto-filling realistic MPG/energy cost, `$0.76/mi` 2026 H2 IRS mileage rate, and target `$/hr`.
+- **One-Tap `"Pin This Spot"` Doorstep Memory:** Added one-tap **Pin This Spot** in `MainActivity` and `ShiftDetailScreen` capturing current GPS immediately with optional address/label/notes (`DoorstepPinStore.buildOneTapAddressKey`).
+- **Plain-English Copy Pass & Unit Tests:** Replaced technical jargon with clear verdicts (`"Take It — $24/hr"` / `"Pass — $9/hr"`) and friendly prompts, and added JUnit tests in `SimpleDriverModeTest.kt`.
+
 ## [1.1.1] (Build 14) — 2026-12-20
 
 ### Hands-Free Car-Speaker TTS & `CarAppExtender` Heads-Up Banners (Milestone v1.1a)

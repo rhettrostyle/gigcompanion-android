@@ -2,17 +2,21 @@
 <resources>
     <string name="app_name">GigCompanion</string>
     <string name="header_badge">GIGCOMPANION</string>
-    <string name="header_title">Driver Companion</string>
-    <string name="header_subtitle">Track shift miles in the background while using DoorDash, Uber Eats, or Google Maps.</string>
+    <string name="header_title">Ready to Drive</string>
+    <string name="header_subtitle">Track your tax miles automatically while using DoorDash, Uber Eats, or Google Maps.</string>
     <string name="cta_open_app">Open GigCompanion</string>
-    <string name="status_standby">Standby</string>
-    <string name="status_active_shift">Active Shift</string>
-    <string name="shift_standby_hint">Tap Start Shift so GPS keeps counting miles while you switch to DoorDash, Uber Eats, or Google Maps.</string>
+    <string name="status_standby">Ready to Drive</string>
+    <string name="status_active_shift">Shift Active</string>
+    <string name="shift_standby_hint">Tap Start Shift to track your miles automatically while you deliver.</string>
     <string name="cta_start_shift">Start Shift</string>
-    <string name="cta_stop_shift">Stop Shift</string>
+    <string name="cta_stop_shift">End Shift</string>
+    <string name="cta_pin_this_spot">Pin This Spot</string>
     <string name="cta_sync_shift">Sync Shift to App</string>
-    <string name="card_auto_title">Permissions &amp; Android Auto</string>
-    <string name="card_auto_note">Android Auto ready. Plug into your vehicle display to view live shift miles and saved stops.</string>
+    <string name="card_vehicle_title">What do you drive?</string>
+    <string name="card_vehicle_note">Auto-sets fuel estimates &amp; $0.76/mi 2026 IRS tax rate.</string>
+    <string name="card_auto_title">Voice &amp; Android Auto</string>
+    <string name="card_auto_note">Plug into Android Auto for glanceable verdicts and one-tap Google Maps directions.</string>
+    <string name="switch_advanced_debug">Advanced / Debug Mode</string>
     <string name="twa_host" translatable="false">thegigcompanion.app</string>
     <string name="twa_launch_url" translatable="false">https://thegigcompanion.app/app</string>
     <string name="shift_channel_name">Shift GPS Tracking</string>

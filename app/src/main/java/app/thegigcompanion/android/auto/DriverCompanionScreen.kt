@@ -72,11 +72,19 @@ class DriverCompanionScreen(carContext: CarContext) : Screen(carContext) {
         itemListBuilder.addItem(buildShiftSummaryRow(snapshot, anchorLat, anchorLng))
         rowCount += 1
 
-        // Row 2: Current Offer (synced from cockpit, or clearly labeled v1.1a road-test preview)
+        // Row 2: Current Offer (synced from cockpit, or clearly labeled preview)
         if (rowCount < maxRows) {
             val offer = snapshot.activeOffer ?: buildSampleOfferPreview(anchorLat, anchorLng)
             val isSampleOffer = snapshot.activeOffer == null
-            itemListBuilder.addItem(buildOfferRow(offer, isSampleOffer, anchorLat, anchorLng))
+            itemListBuilder.addItem(
+                buildOfferRow(
+                    offer = offer,
+                    isSample = isSampleOffer,
+                    advancedDebug = snapshot.advancedDebugMode,
+                    anchorLat = anchorLat,
+                    anchorLng = anchorLng,
+                ),
+            )
             rowCount += 1
         }
 
@@ -128,31 +136,39 @@ class DriverCompanionScreen(carContext: CarContext) : Screen(carContext) {
         val title = when {
             snapshot.isActive && hasEarnings -> String.format(
                 Locale.US,
-                "Active · $%.2f ($%.0f/hr net)",
+                "Shift Active · $%.2f ($%.0f/hr)",
                 snapshot.earningsUsd,
                 snapshot.netPerHourUsd,
             )
             snapshot.isActive -> String.format(
                 Locale.US,
-                "Active Shift · %.1f mi",
+                "Shift Active · %.1f mi",
                 snapshot.totalMiles,
             )
             hasEarnings -> String.format(
                 Locale.US,
-                "Standby · $%.2f ($%.0f/hr net)",
+                "Ready · $%.2f ($%.0f/hr)",
                 snapshot.earningsUsd,
                 snapshot.netPerHourUsd,
             )
-            else -> "Standby · Tap for Shift Details"
+            else -> "Ready to Drive · Tap for Shift"
         }
 
-        val statusBadge = if (snapshot.isActive) "LIVE" else "OFF"
+        val statusBadge = if (snapshot.isActive) "LIVE" else "READY"
         val statusColor = if (snapshot.isActive) CarColor.GREEN else CarColor.BLUE
-        val detailSuffix = if (snapshot.isActive) {
-            val geoPart = snapshot.lastGeohash?.let { " · $it" } ?: ""
-            "${snapshot.platform} · ${snapshot.fixCount} GPS$geoPart"
+        val detailSuffix = if (snapshot.advancedDebugMode) {
+            if (snapshot.isActive) {
+                val geoPart = snapshot.lastGeohash?.let { " · $it" } ?: ""
+                "${snapshot.platform} · ${snapshot.fixCount} GPS$geoPart"
+            } else {
+                "${snapshot.platform} · ${snapshot.fixCount} GPS · Debug"
+            }
         } else {
-            "${snapshot.platform} · ${snapshot.fixCount} GPS · v1.1a"
+            if (snapshot.isActive) {
+                "Tracking tax miles · ${snapshot.vehiclePreset.displayName}"
+            } else {
+                "${snapshot.vehiclePreset.displayName} · \$0.76/mi IRS"
+            }
         }
 
         return Row.Builder()
@@ -189,6 +205,7 @@ class DriverCompanionScreen(carContext: CarContext) : Screen(carContext) {
     private fun buildOfferRow(
         offer: ActiveOfferSnapshot,
         isSample: Boolean,
+        advancedDebug: Boolean,
         anchorLat: Double,
         anchorLng: Double,
     ): Row {
@@ -197,21 +214,36 @@ class DriverCompanionScreen(carContext: CarContext) : Screen(carContext) {
         val pinLat = offer.lat ?: (anchorLat + 0.008)
         val pinLng = offer.lng ?: (anchorLng + 0.006)
 
-        val tierTag = when (tierKey) {
-            TierColorKey.GREEN -> "${offer.gradeLetter}-Tier"
-            TierColorKey.YELLOW -> "${offer.gradeLetter} · Caution"
-            TierColorKey.RED -> "${offer.gradeLetter} · Low"
+        val tierTag = if (advancedDebug) {
+            when (tierKey) {
+                TierColorKey.GREEN -> "${offer.gradeLetter}-Tier"
+                TierColorKey.YELLOW -> "${offer.gradeLetter} · Caution"
+                TierColorKey.RED -> "${offer.gradeLetter} · Low"
+            }
+        } else {
+            when (tierKey) {
+                TierColorKey.GREEN -> "Take It"
+                TierColorKey.YELLOW -> "Borderline"
+                TierColorKey.RED -> "Pass"
+            }
         }
-        val titlePrefix = if (isSample) "Offer Preview" else offer.title
-        val title = String.format(
-            Locale.US,
-            "%s · $%.2f ($%.0f/hr)",
-            AutoCompanionHelper.truncateForCar(titlePrefix, 22),
-            offer.payoutUsd,
-            offer.netPerHourUsd,
-        )
-        val noteSuffix = offer.notes?.takeIf { it.isNotBlank() }
-            ?: "${offer.platform} · Tap to Nav"
+        val title = if (advancedDebug) {
+            val titlePrefix = if (isSample) "Offer Preview" else offer.title
+            String.format(
+                Locale.US,
+                "%s · $%.2f ($%.0f/hr)",
+                AutoCompanionHelper.truncateForCar(titlePrefix, 22),
+                offer.payoutUsd,
+                offer.netPerHourUsd,
+            )
+        } else {
+            AutoCompanionHelper.formatPlainOfferVerdict(offer.gradeLetter, offer.netPerHourUsd)
+        }
+        val noteSuffix = if (advancedDebug) {
+            offer.notes?.takeIf { it.isNotBlank() } ?: "${offer.platform} · Tap to Nav"
+        } else {
+            String.format(Locale.US, "$%.2f · Tap for Google Maps", offer.payoutUsd)
+        }
 
         return Row.Builder()
             .setTitle(AutoCompanionHelper.truncateForCar(title, 44))

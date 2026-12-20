@@ -10,14 +10,14 @@ Native Android Kotlin companion for **GigCompanion** ([thegigcompanion.app](http
 
 ## Repository Structure & Key Files
 - `app/src/main/AndroidManifest.xml` — Permissions (`FOREGROUND_SERVICE_LOCATION`, `androidx.car.app.MAP_TEMPLATES`), TWA App Links, and `CarAppService` (`androidx.car.app.category.POI`) declaration.
-- `app/src/main/java/app/thegigcompanion/android/MainActivity.kt` — Native companion launcher, permission checks, shift GPS controls, and v1.1a diagnostic readouts.
+- `app/src/main/java/app/thegigcompanion/android/MainActivity.kt` — Simple Driver Mode launcher by default (one-tap **Pin This Spot**, 4-choice **"What do you drive?"** presets, Voice toggle) with all v1.1a GPS diagnostics & test controls tucked cleanly behind an **Advanced / Debug** switch (OFF by default).
 - `app/src/main/java/app/thegigcompanion/android/twa/TwaLauncherActivity.kt` & `GigCompanionBridge.kt` — Verified TWA host and bridge query-parameter ingestion (`sync_pin_*`, `sync_earnings`, `sync_net_hr`).
-- `app/src/main/java/app/thegigcompanion/android/location/ShiftLocationService.kt`, `ShiftStateStore.kt`, `GeoMath.kt` — Foreground GPS tracking service, haversine/geohash math, and persistent shift + active offer state.
-- `app/src/main/java/app/thegigcompanion/android/data/DoorstepPinStore.kt` — Local/D1-aligned Doorstep Pin store and normalized `address_key` matcher.
-- `app/src/main/java/app/thegigcompanion/android/auto/DriverCompanionScreen.kt` — Primary Android Auto `PlaceListMapTemplate` showing active shift summary, color-coded offer/pin rows, and 1-tap navigation handoff.
+- `app/src/main/java/app/thegigcompanion/android/location/ShiftLocationService.kt`, `ShiftStateStore.kt`, `GeoMath.kt` — Foreground GPS tracking service, haversine/geohash math, `SimpleVehiclePreset` defaults (`$0.76/mi` 2026 H2 IRS rate), `advanced_debug_mode`, and persistent shift + active offer state.
+- `app/src/main/java/app/thegigcompanion/android/data/DoorstepPinStore.kt` — Local/D1-aligned Doorstep Pin store and normalized `address_key` matcher (supporting zero-typing one-tap pins).
+- `app/src/main/java/app/thegigcompanion/android/auto/DriverCompanionScreen.kt` — Primary Android Auto `PlaceListMapTemplate` showing active shift summary, plain-English / color-coded offer & pin rows, and 1-tap navigation handoff.
 - `app/src/main/java/app/thegigcompanion/android/auto/CompanionDetailScreens.kt` & `AutoCompanionHelper.kt` — `ShiftDetailScreen` (`PaneTemplate`), `DoorstepPinListScreen` (`ListTemplate`), `DoorstepPinDetailScreen` (`PaneTemplate`), tier/pin color mapping, `ConstraintManager` row caps, and `CarContext.startCarApp` navigation helpers.
 - `app/src/main/java/app/thegigcompanion/android/auto/CarTtsManager.kt`, `CarTtsFormatter.kt` & `CarNotificationHelper.kt` — Navigation-guidance car-speaker TTS with `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`, persistent `tts_enabled` mute toggle, and `IMPORTANCE_HIGH` `CarAppExtender` heads-up banners (`gigcompanion_car_alerts`).
-- `app/src/test/java/app/thegigcompanion/android/` — JUnit unit tests (`GeoMathTest.kt`, `AutoCompanionHelpersTest.kt`, `CarTtsAndAlertsTest.kt`).
+- `app/src/test/java/app/thegigcompanion/android/` — JUnit unit tests (`GeoMathTest.kt`, `AutoCompanionHelpersTest.kt`, `CarTtsAndAlertsTest.kt`, `SimpleDriverModeTest.kt`).
 
 ## Prerequisites & Build / Test Commands
 - **JDK 21** (for Gradle 8.13; Java 17 bytecode target) and **Android SDK Platform 36** (`local.properties` sets `sdk.dir`).

@@ -4,6 +4,54 @@ import android.content.Context
 import android.content.SharedPreferences
 import java.util.UUID
 
+enum class SimpleVehiclePreset(
+    val wireKey: String,
+    val displayName: String,
+    val mpg: Double,
+    val fuelCostPerUnit: Double,
+    val irsMileageRate2026H2: Double,
+    val targetHourlyUsd: Double,
+) {
+    GAS_CAR(
+        wireKey = "gas_car",
+        displayName = "Gas Car",
+        mpg = 28.0,
+        fuelCostPerUnit = 3.35,
+        irsMileageRate2026H2 = 0.76,
+        targetHourlyUsd = 22.0,
+    ),
+    HYBRID(
+        wireKey = "hybrid",
+        displayName = "Hybrid",
+        mpg = 48.0,
+        fuelCostPerUnit = 3.35,
+        irsMileageRate2026H2 = 0.76,
+        targetHourlyUsd = 22.0,
+    ),
+    EV(
+        wireKey = "ev",
+        displayName = "EV",
+        mpg = 115.0,
+        fuelCostPerUnit = 1.40,
+        irsMileageRate2026H2 = 0.76,
+        targetHourlyUsd = 22.0,
+    ),
+    SCOOTER(
+        wireKey = "scooter",
+        displayName = "Scooter",
+        mpg = 85.0,
+        fuelCostPerUnit = 3.35,
+        irsMileageRate2026H2 = 0.76,
+        targetHourlyUsd = 20.0,
+    );
+
+    companion object {
+        fun fromWireKey(raw: String?): SimpleVehiclePreset {
+            return entries.firstOrNull { it.wireKey.equals(raw?.trim(), ignoreCase = true) } ?: GAS_CAR
+        }
+    }
+}
+
 data class ActiveOfferSnapshot(
     val title: String,
     val platform: String,
@@ -31,6 +79,8 @@ data class ShiftSnapshot(
     val lastFixAtMs: Long,
     val fixCount: Int,
     val ttsEnabled: Boolean,
+    val advancedDebugMode: Boolean,
+    val vehiclePreset: SimpleVehiclePreset,
     val activeOffer: ActiveOfferSnapshot?,
 )
 
@@ -54,8 +104,12 @@ object ShiftStateStore {
     private const val KEY_LAST_LNG_BITS = "last_lng_bits"
     private const val KEY_LAST_GEOHASH = "last_geohash"
     private const val KEY_LAST_FIX_AT = "last_fix_at_ms"
+    const val DEFAULT_ADVANCED_DEBUG_MODE = false
+
     private const val KEY_FIX_COUNT = "fix_count"
     private const val KEY_TTS_ENABLED = "tts_enabled"
+    private const val KEY_ADVANCED_DEBUG_MODE = "advanced_debug_mode"
+    private const val KEY_SIMPLE_VEHICLE_PRESET = "simple_vehicle_preset"
     private const val KEY_HAS_OFFER = "has_active_offer"
     private const val KEY_OFFER_TITLE = "offer_title"
     private const val KEY_OFFER_PLATFORM = "offer_platform"
@@ -112,8 +166,40 @@ object ShiftStateStore {
             lastFixAtMs = p.getLong(KEY_LAST_FIX_AT, 0L),
             fixCount = p.getInt(KEY_FIX_COUNT, 0),
             ttsEnabled = p.getBoolean(KEY_TTS_ENABLED, true),
+            advancedDebugMode = p.getBoolean(KEY_ADVANCED_DEBUG_MODE, DEFAULT_ADVANCED_DEBUG_MODE),
+            vehiclePreset = SimpleVehiclePreset.fromWireKey(
+                p.getString(KEY_SIMPLE_VEHICLE_PRESET, SimpleVehiclePreset.GAS_CAR.wireKey),
+            ),
             activeOffer = offer,
         )
+    }
+
+    fun isAdvancedDebugMode(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_ADVANCED_DEBUG_MODE, DEFAULT_ADVANCED_DEBUG_MODE)
+
+    @Synchronized
+    fun setAdvancedDebugMode(context: Context, enabled: Boolean): Boolean {
+        prefs(context).edit()
+            .putBoolean(KEY_ADVANCED_DEBUG_MODE, enabled)
+            .apply()
+        return enabled
+    }
+
+    @Synchronized
+    fun toggleAdvancedDebugMode(context: Context): Boolean =
+        setAdvancedDebugMode(context, !isAdvancedDebugMode(context))
+
+    fun getVehiclePreset(context: Context): SimpleVehiclePreset =
+        SimpleVehiclePreset.fromWireKey(
+            prefs(context).getString(KEY_SIMPLE_VEHICLE_PRESET, SimpleVehiclePreset.GAS_CAR.wireKey),
+        )
+
+    @Synchronized
+    fun setVehiclePreset(context: Context, preset: SimpleVehiclePreset): SimpleVehiclePreset {
+        prefs(context).edit()
+            .putString(KEY_SIMPLE_VEHICLE_PRESET, preset.wireKey)
+            .apply()
+        return preset
     }
 
     fun isTtsEnabled(context: Context): Boolean =
