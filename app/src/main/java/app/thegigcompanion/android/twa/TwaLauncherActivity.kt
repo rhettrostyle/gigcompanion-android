@@ -1,7 +1,9 @@
 package app.thegigcompanion.android.twa
 
 import android.net.Uri
+import app.thegigcompanion.android.auto.CarAlertCoordinator
 import app.thegigcompanion.android.data.DoorstepPinStore
+import app.thegigcompanion.android.location.ActiveOfferSnapshot
 import app.thegigcompanion.android.location.ShiftStateStore
 import com.google.androidbrowserhelper.trusted.LauncherActivity
 
@@ -31,7 +33,7 @@ class TwaLauncherActivity : LauncherActivity() {
         if (pinAddr.isNotEmpty() && pinLat != null && pinLng != null &&
             DoorstepPinStore.isValidCoordinate(pinLat, pinLng)
         ) {
-            DoorstepPinStore.upsertPin(
+            val savedPin = DoorstepPinStore.upsertPin(
                 context = this,
                 addressKey = pinAddr,
                 lat = pinLat,
@@ -40,6 +42,29 @@ class TwaLauncherActivity : LauncherActivity() {
                 notes = uri.getQueryParameter("sync_pin_notes"),
                 platform = uri.getQueryParameter("sync_pin_platform"),
             )
+            if (uri.getQueryParameter("announce_pin") == "1") {
+                CarAlertCoordinator.announceDoorstepArrival(this, savedPin)
+            }
+        }
+
+        val offerTitle = uri.getQueryParameter("sync_offer_title")?.trim().orEmpty()
+        val offerPayout = uri.getQueryParameter("sync_offer_payout")?.toDoubleOrNull()
+        val offerMiles = uri.getQueryParameter("sync_offer_miles")?.toDoubleOrNull()
+        val offerNetHr = uri.getQueryParameter("sync_offer_net_hr")?.toDoubleOrNull()
+        if (offerTitle.isNotEmpty() && offerPayout != null && offerMiles != null && offerNetHr != null) {
+            val offer = ActiveOfferSnapshot(
+                title = offerTitle,
+                platform = uri.getQueryParameter("sync_offer_platform")?.trim().orEmpty().ifEmpty { "DoorDash" },
+                payoutUsd = offerPayout,
+                miles = offerMiles,
+                netPerHourUsd = offerNetHr,
+                gradeLetter = uri.getQueryParameter("sync_offer_grade")?.trim().orEmpty().ifEmpty { "A" },
+                notes = uri.getQueryParameter("sync_offer_notes"),
+                lat = uri.getQueryParameter("sync_offer_lat")?.toDoubleOrNull(),
+                lng = uri.getQueryParameter("sync_offer_lng")?.toDoubleOrNull(),
+            )
+            ShiftStateStore.setActiveOffer(this, offer)
+            CarAlertCoordinator.announceOffer(this, offer)
         }
 
         val earnings = uri.getQueryParameter("sync_earnings")?.toDoubleOrNull()

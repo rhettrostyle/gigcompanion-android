@@ -2,6 +2,13 @@
 
 All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) are documented in this file.
 
+## [1.1.1] (Build 14) — 2026-12-20
+
+### Hands-Free Car-Speaker TTS & `CarAppExtender` Heads-Up Banners (Milestone v1.1a)
+- **Car-Speaker TTS Engine (`CarTtsManager`, `CarTtsFormatter`):** Added `TextToSpeech` guidance with `USAGE_ASSISTANCE_NAVIGATION_GUIDANCE` + `CONTENT_TYPE_SPEECH`, transient ducking audio focus (`AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`) released cleanly via `UtteranceProgressListener`, concise natural templates for offer verdicts & doorstep arrival gate notes, and persistent `tts_enabled` mute toggle (`ShiftStateStore`).
+- **`CarAppExtender` Heads-Up Banners (`CarNotificationHelper`, `CarAlertCoordinator`):** Added `IMPORTANCE_HIGH` channel (`gigcompanion_car_alerts`), color-coded `CarAppExtender` alerts (`CarColor.GREEN` / `YELLOW` / `RED`) over Google Maps, `CarPendingIntent` tap & **Navigate** actions, and Android 13+ `POST_NOTIFICATIONS` permission guards.
+- **Android Auto, Phone & Geofence Integration:** Added **Test Alert** / **Mute TTS** in `ShiftDetailScreen`, **Read Note** in `DoorstepPinDetailScreen`, **Test Voice & Banner** + **Voice Alerts** toggle in `MainActivity`, ~100m saved-pin arrival geofence announcements in `ShiftLocationService`, bridge offer/pin announcements in `TwaLauncherActivity`, and JUnit coverage (`CarTtsAndAlertsTest`).
+
 ## [1.1.0] (Build 13) — 2026-12-20
 
 ### Milestone v1.1a — Verified TWA Shell, Background GPS, Doorstep Pin Memory & Android Auto POI Companion

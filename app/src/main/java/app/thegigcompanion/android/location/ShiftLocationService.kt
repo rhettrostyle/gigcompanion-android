@@ -18,6 +18,8 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import app.thegigcompanion.android.MainActivity
 import app.thegigcompanion.android.R
+import app.thegigcompanion.android.auto.CarAlertCoordinator
+import app.thegigcompanion.android.data.DoorstepPinStore
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
@@ -43,6 +45,7 @@ class ShiftLocationService : Service() {
 
     private lateinit var fusedLocationClient: FusedLocationProviderClient
     private var locationUpdatesActive = false
+    private val announcedArrivalPinIds = mutableSetOf<String>()
 
     private val locationCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
@@ -54,6 +57,20 @@ class ShiftLocationService : Service() {
                     accuracyMeters = loc.accuracy,
                 )
                 updateNotification(updated)
+                checkDoorstepArrivalGeofence(loc.latitude, loc.longitude)
+            }
+        }
+    }
+
+    private fun checkDoorstepArrivalGeofence(lat: Double, lng: Double) {
+        val savedPins = DoorstepPinStore.readSavedPins(this)
+        for (pin in savedPins) {
+            if (pin.id in announcedArrivalPinIds) continue
+            val distMiles = GeoMath.haversineMiles(lat, lng, pin.lat, pin.lng)
+            if (distMiles <= ARRIVAL_GEOFENCE_MILES) {
+                announcedArrivalPinIds.add(pin.id)
+                CarAlertCoordinator.announceDoorstepArrival(this, pin)
+                break
             }
         }
     }
@@ -71,6 +88,7 @@ class ShiftLocationService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_START_SHIFT, null -> {
+                announcedArrivalPinIds.clear()
                 val platform = intent?.getStringExtra(EXTRA_PLATFORM) ?: "Multi-App"
                 val snapshot = ShiftStateStore.startShift(this, platform)
                 startForegroundWithNotification(snapshot)
@@ -207,6 +225,8 @@ class ShiftLocationService : Service() {
         const val ACTION_START_SHIFT = "app.thegigcompanion.android.action.START_SHIFT"
         const val ACTION_STOP_SHIFT = "app.thegigcompanion.android.action.STOP_SHIFT"
         const val EXTRA_PLATFORM = "extra_platform"
+        // ~100 meters (0.062 mi) arrival geofence for spoken doorstep gate-note readouts
+        private const val ARRIVAL_GEOFENCE_MILES = 0.062
 
         fun start(context: Context, platform: String = "Multi-App") {
             val intent = Intent(context, ShiftLocationService::class.java).apply {

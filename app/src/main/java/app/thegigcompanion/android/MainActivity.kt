@@ -11,7 +11,12 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import app.thegigcompanion.android.auto.AutoCompanionHelper
+import app.thegigcompanion.android.auto.CarAlertCoordinator
+import app.thegigcompanion.android.auto.CarNotificationHelper
+import app.thegigcompanion.android.auto.CarTtsManager
 import app.thegigcompanion.android.data.DoorstepPinStore
+import app.thegigcompanion.android.location.ActiveOfferSnapshot
 import app.thegigcompanion.android.location.ShiftLocationService
 import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.android.twa.GigCompanionBridge
@@ -34,6 +39,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnOpenTwa: MaterialButton
     private lateinit var btnToggleShift: MaterialButton
     private lateinit var btnBridgeSync: MaterialButton
+    private lateinit var btnToggleTts: MaterialButton
+    private lateinit var btnTestVoiceBanner: MaterialButton
+
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        renderPermissionSummary()
+        dispatchTestVoiceAndBanner(notifyDenied = !granted)
+    }
 
     private val shiftPrefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         runOnUiThread { renderShiftState() }
@@ -72,6 +86,11 @@ class MainActivity : AppCompatActivity() {
         btnOpenTwa = findViewById(R.id.btnOpenTwa)
         btnToggleShift = findViewById(R.id.btnToggleShift)
         btnBridgeSync = findViewById(R.id.btnBridgeSync)
+        btnToggleTts = findViewById(R.id.btnToggleTts)
+        btnTestVoiceBanner = findViewById(R.id.btnTestVoiceBanner)
+
+        CarTtsManager.init(this)
+        CarNotificationHelper.ensureAlertChannel(this)
 
         btnOpenTwa.setOnClickListener {
             GigCompanionBridge.openTwa(this)
@@ -102,6 +121,56 @@ class MainActivity : AppCompatActivity() {
             )
             GigCompanionBridge.openTwa(this, deepLink)
         }
+
+        btnToggleTts.setOnClickListener {
+            val enabled = ShiftStateStore.toggleTtsEnabled(this)
+            if (!enabled) CarTtsManager.stop()
+            renderPermissionSummary()
+            Toast.makeText(
+                this,
+                if (enabled) "Voice alerts enabled" else "Voice alerts muted",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+
+        btnTestVoiceBanner.setOnClickListener {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !hasPermission(Manifest.permission.POST_NOTIFICATIONS)
+            ) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                dispatchTestVoiceAndBanner(notifyDenied = false)
+            }
+        }
+    }
+
+    private fun dispatchTestVoiceAndBanner(notifyDenied: Boolean) {
+        val snapshot = ShiftStateStore.read(this)
+        val anchorLat = snapshot.lastLat ?: AutoCompanionHelper.DEFAULT_ANCHOR_LAT
+        val anchorLng = snapshot.lastLng ?: AutoCompanionHelper.DEFAULT_ANCHOR_LNG
+        val sampleOffer = snapshot.activeOffer ?: ActiveOfferSnapshot(
+            title = "Dining Corridor",
+            platform = snapshot.platform,
+            payoutUsd = 26.50,
+            miles = 4.6,
+            netPerHourUsd = 86.0,
+            gradeLetter = "S",
+            notes = "Test voice & heads-up banner",
+            lat = anchorLat + 0.008,
+            lng = anchorLng + 0.006,
+        )
+        val (spoke, posted) = CarAlertCoordinator.announceOffer(
+            context = this,
+            offer = sampleOffer,
+            forceSpeak = true,
+        )
+        val msg = when {
+            spoke && posted -> "Spoken verdict + Android Auto banner sent"
+            notifyDenied -> "Spoken verdict played (grant Notifications for heads-up banner)"
+            spoke -> "Spoken verdict played"
+            else -> "Alert triggered"
+        }
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     }
 
     override fun onStart() {
@@ -172,8 +241,11 @@ class MainActivity : AppCompatActivity() {
         }
         val savedPins = DoorstepPinStore.readSavedPins(this).size
         val pinLabel = if (savedPins > 0) "$savedPins saved" else "Sample preview"
+        val ttsEnabled = ShiftStateStore.isTtsEnabled(this)
+        val voiceLabel = if (ttsEnabled) "On" else "Muted"
+        btnToggleTts.text = getString(if (ttsEnabled) R.string.cta_tts_on else R.string.cta_tts_off)
         tvPermissionSummary.text =
-            "Location: $fine · Notifications: $notif · Doorstep Pins: $pinLabel\n" +
+            "Location: $fine · Notifications: $notif · Voice: $voiceLabel · Pins: $pinLabel\n" +
                 "Shift miles keep tracking while you switch to delivery apps or Google Maps."
     }
 

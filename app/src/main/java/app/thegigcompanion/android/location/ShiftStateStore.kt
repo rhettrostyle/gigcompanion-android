@@ -30,6 +30,7 @@ data class ShiftSnapshot(
     val lastGeohash: String?,
     val lastFixAtMs: Long,
     val fixCount: Int,
+    val ttsEnabled: Boolean,
     val activeOffer: ActiveOfferSnapshot?,
 )
 
@@ -54,6 +55,7 @@ object ShiftStateStore {
     private const val KEY_LAST_GEOHASH = "last_geohash"
     private const val KEY_LAST_FIX_AT = "last_fix_at_ms"
     private const val KEY_FIX_COUNT = "fix_count"
+    private const val KEY_TTS_ENABLED = "tts_enabled"
     private const val KEY_HAS_OFFER = "has_active_offer"
     private const val KEY_OFFER_TITLE = "offer_title"
     private const val KEY_OFFER_PLATFORM = "offer_platform"
@@ -109,8 +111,26 @@ object ShiftStateStore {
             lastGeohash = p.getString(KEY_LAST_GEOHASH, null),
             lastFixAtMs = p.getLong(KEY_LAST_FIX_AT, 0L),
             fixCount = p.getInt(KEY_FIX_COUNT, 0),
+            ttsEnabled = p.getBoolean(KEY_TTS_ENABLED, true),
             activeOffer = offer,
         )
+    }
+
+    fun isTtsEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_TTS_ENABLED, true)
+
+    @Synchronized
+    fun setTtsEnabled(context: Context, enabled: Boolean): Boolean {
+        prefs(context).edit()
+            .putBoolean(KEY_TTS_ENABLED, enabled)
+            .apply()
+        return enabled
+    }
+
+    @Synchronized
+    fun toggleTtsEnabled(context: Context): Boolean {
+        val next = !isTtsEnabled(context)
+        return setTtsEnabled(context, next)
     }
 
     @Synchronized

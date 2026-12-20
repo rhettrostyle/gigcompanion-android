@@ -6,7 +6,7 @@ Native Android Kotlin companion for **GigCompanion** ([thegigcompanion.app](http
 - **Full-Screen Trusted Web Activity (TWA):** Wraps `https://thegigcompanion.app/app` via `TwaLauncherActivity` with Digital Asset Links (`/.well-known/assetlinks.json`) verification and `GigCompanionBridge` deep-link hooks aligned with `window.gigCompanionBridge.onShiftStateChange(...)`.
 - **Background Shift GPS (`ForegroundService`):** Continuous IRS mileage tracking via `ShiftLocationService` (`FOREGROUND_SERVICE_LOCATION` + `FusedLocationProviderClient`), haversine distance deltas (`GeoMath`), and local persistence (`ShiftStateStore`) that stays active when switching to DoorDash, Uber Eats, or Google Maps.
 - **Doorstep Coordinate Memory (`DoorstepPinStore`):** Local persistent store aligned with the Cloudflare D1 `doorstep_pins` schema (`0003_doorstep_coordinates.sql` / `GET /api/doorstep-pins`) with live change listeners and optional cloud sync.
-- **Android Auto `POI` Companion (`PlaceListMapTemplate`):** Glanceable color-coded side panel alongside Google Maps (`DriverCompanionScreen` + `PaneTemplate`/`ListTemplate` detail views) with one-tap turn-by-turn handoff via `google.navigation:q=<lat>,<lng>&mode=d`.
+- **Android Auto `POI` Companion (`PlaceListMapTemplate`):** Glanceable color-coded side panel alongside Google Maps (`DriverCompanionScreen` + `PaneTemplate`/`ListTemplate` detail views), one-tap turn-by-turn handoff via `google.navigation:q=<lat>,<lng>&mode=d`, hands-free car-speaker **TTS** with transient audio ducking (`CarTtsManager`), and color-accented `CarAppExtender` heads-up banners over Google Maps (`CarNotificationHelper`).
 
 ## Repository Structure & Key Files
 - `app/src/main/AndroidManifest.xml` — Permissions (`FOREGROUND_SERVICE_LOCATION`, `androidx.car.app.MAP_TEMPLATES`), TWA App Links, and `CarAppService` (`androidx.car.app.category.POI`) declaration.
@@ -16,7 +16,8 @@ Native Android Kotlin companion for **GigCompanion** ([thegigcompanion.app](http
 - `app/src/main/java/app/thegigcompanion/android/data/DoorstepPinStore.kt` — Local/D1-aligned Doorstep Pin store and normalized `address_key` matcher.
 - `app/src/main/java/app/thegigcompanion/android/auto/DriverCompanionScreen.kt` — Primary Android Auto `PlaceListMapTemplate` showing active shift summary, color-coded offer/pin rows, and 1-tap navigation handoff.
 - `app/src/main/java/app/thegigcompanion/android/auto/CompanionDetailScreens.kt` & `AutoCompanionHelper.kt` — `ShiftDetailScreen` (`PaneTemplate`), `DoorstepPinListScreen` (`ListTemplate`), `DoorstepPinDetailScreen` (`PaneTemplate`), tier/pin color mapping, `ConstraintManager` row caps, and `CarContext.startCarApp` navigation helpers.
-- `app/src/test/java/app/thegigcompanion/android/` — JUnit unit tests (`GeoMathTest.kt`, `AutoCompanionHelpersTest.kt`).
+- `app/src/main/java/app/thegigcompanion/android/auto/CarTtsManager.kt`, `CarTtsFormatter.kt` & `CarNotificationHelper.kt` — Navigation-guidance car-speaker TTS with `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`, persistent `tts_enabled` mute toggle, and `IMPORTANCE_HIGH` `CarAppExtender` heads-up banners (`gigcompanion_car_alerts`).
+- `app/src/test/java/app/thegigcompanion/android/` — JUnit unit tests (`GeoMathTest.kt`, `AutoCompanionHelpersTest.kt`, `CarTtsAndAlertsTest.kt`).
 
 ## Prerequisites & Build / Test Commands
 - **JDK 21** (for Gradle 8.13; Java 17 bytecode target) and **Android SDK Platform 36** (`local.properties` sets `sdk.dir`).
