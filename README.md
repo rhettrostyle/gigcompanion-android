@@ -42,6 +42,11 @@ Native Android Kotlin companion for **GigCompanion** ([thegigcompanion.app](http
 2. **Cloudflare D1 Doorstep Pins:** `DoorstepPinStore` mirrors `migrations/0003_doorstep_coordinates.sql` (`doorstep_pins`) and `GET/POST/DELETE /api/doorstep-pins` (`worker/doorstepPins.ts`) with identical `address_key` normalization.
 3. **Beta APK Hosting:** After each `assembleDebug` build, copy `app/build/outputs/apk/debug/app-debug.apk` to `~/gigcompanion/web/public/downloads/gigcompanion-v1.1a.apk` and deploy via `npm --prefix web run build && npx wrangler deploy` so `https://thegigcompanion.app/downloads/gigcompanion-v1.1a.apk` stays current.
 
+## Simple Driver Mode Convention (Enforce on All Future Builds)
+- **`advanced_debug_mode = false` is the default UX** in `ShiftStateStore` (`SharedPreferences`) across `MainActivity` and all Android Auto screens (`DriverCompanionScreen`, `CompanionDetailScreens`).
+- **Plain-English, Zero-Setup Driver UI:** Every new native or Android Auto feature must ship with concise, glanceable driver copy (`"Take It — $24/hr"` / `"Pass — $9/hr"`, one-tap `"Pin This Spot"`, smart vehicle presets) and zero required manual setup.
+- **Gate All Diagnostics Behind `Settings → Advanced / Debug`:** Keep parser logs, raw `lat/lng` coordinates, geohashes, GPS fix counters, confidence scores, sync bridge actions, and voice/banner test triggers hidden unless `advanced_debug_mode` is toggled ON.
+
 ## Versioning Convention
 - `versionCode` in `app/build.gradle.kts` starts at `13` (aligned with the main project build cadence) and **must increment by `+1` on every APK/AAB build** so Android upgrades install cleanly over previous builds.
 - `versionName` follows SemVer (`1.1.0`, `1.1.1`, ...) or milestone tags (`v1.1a.<build>`), updated alongside `CHANGELOG.md` on every release.
