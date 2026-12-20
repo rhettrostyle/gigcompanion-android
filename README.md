@@ -21,12 +21,16 @@ Native Android Kotlin companion for **GigCompanion** ([thegigcompanion.app](http
 
 ## Prerequisites & Build / Test Commands
 - **JDK 21** (for Gradle 8.13; Java 17 bytecode target) and **Android SDK Platform 36** (`local.properties` sets `sdk.dir`).
-- Run unit tests and assemble the debug APK:
+- Run unit tests and assemble the debug APK or signed release `.aab`:
   ```bash
-  gradle clean testDebugUnitTest assembleDebug
+  ./gradlew clean testDebugUnitTest assembleDebug
+  ./gradlew bundleRelease
   ```
-  *(On Windows PowerShell with Gradle 8.13 and JDK 21: set `JAVA_HOME` to a JDK 21 installation and invoke `gradle.bat clean testDebugUnitTest assembleDebug`.)*
-- Output APK: `app/build/outputs/apk/debug/app-debug.apk`.
+  *(On Windows PowerShell with JDK 21: set `JAVA_HOME` to JDK 21 and run `.\gradlew.bat clean testDebugUnitTest assembleDebug` or `.\gradlew.bat bundleRelease`.)*
+- Output artifacts (gitignored):
+  - Debug APK: `app/build/outputs/apk/debug/app-debug.apk`
+  - Signed Release AAB: `app/build/outputs/bundle/release/app-release.aab` (requires local gitignored `key.properties` or CI env vars `KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`)
+- Automated Play Internal Testing CI: `.github/workflows/play-internal.yml` runs `./gradlew testDebugUnitTest bundleRelease` on `workflow_dispatch` or `v*` tags and uploads `app-release.aab` to the Google Play `internal` track using repository secrets (`UPLOAD_KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`, `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`).
 - Sideload onto a connected Android device:
   ```bash
   adb install -r app/build/outputs/apk/debug/app-debug.apk

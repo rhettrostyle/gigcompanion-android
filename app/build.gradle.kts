@@ -1,7 +1,31 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+
+val keystoreProperties = Properties().apply {
+    val propsFile = rootProject.file("key.properties")
+    if (propsFile.exists()) {
+        propsFile.inputStream().use { load(it) }
+    }
+}
+
+fun resolveSigningValue(propKey: String, envKey: String): String? {
+    val fromFile = keystoreProperties.getProperty(propKey)?.trim()
+    if (!fromFile.isNullOrEmpty()) return fromFile
+    return System.getenv(envKey)?.trim()?.ifEmpty { null }
+}
+
+val releaseStoreFilePath = resolveSigningValue("storeFile", "KEYSTORE_PATH")
+val releaseStorePassword = resolveSigningValue("storePassword", "KEYSTORE_PASSWORD")
+val releaseKeyAlias = resolveSigningValue("keyAlias", "KEY_ALIAS")
+val releaseKeyPassword = resolveSigningValue("keyPassword", "KEY_PASSWORD")
+val hasReleaseSigning = !releaseStoreFilePath.isNullOrEmpty() &&
+    !releaseStorePassword.isNullOrEmpty() &&
+    !releaseKeyAlias.isNullOrEmpty() &&
+    !releaseKeyPassword.isNullOrEmpty()
 
 android {
     namespace = "app.thegigcompanion.android"
@@ -21,10 +45,24 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        create("release") {
+            if (hasReleaseSigning) {
+                storeFile = file(releaseStoreFilePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
