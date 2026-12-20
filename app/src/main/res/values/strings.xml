@@ -26,6 +26,7 @@
     <string name="cta_test_voice_banner">Test Voice &amp; Banner</string>
     <string name="cta_tts_on">Voice Alerts: On</string>
     <string name="cta_tts_off">Voice Alerts: Muted</string>
+    <string name="accessibility_service_description">Read-only offer helper for DoorDash, Uber Eats, Instacart, Grubhub, and Walmart Spark. Reads visible offer payout, mileage, and drop-off notes to calculate net pay and show saved doorstep notes. Never auto-taps buttons and never reads personal messages.</string>
     <string name="asset_statements" translatable="false">[{
         \"relation\": [\"delegate_permission/common.handle_all_urls\"],
         \"target\": {
