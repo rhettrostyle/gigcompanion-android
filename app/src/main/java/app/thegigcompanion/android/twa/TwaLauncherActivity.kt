@@ -11,7 +11,9 @@ import com.google.androidbrowserhelper.trusted.LauncherActivity
  * Full-screen Trusted Web Activity (TWA) host wrapping `https://thegigcompanion.app/app`.
  *
  * Once `/.well-known/assetlinks.json` contains this APK's SHA-256 signing certificate
- * fingerprint, Chrome launches GigCompanion full-screen with no browser URL bar.
+ * fingerprint, Chrome launches GigCompanion full-screen with no browser URL bar and
+ * delegates `navigator.geolocation` through [GigCompanionDelegationService] across
+ * both `https://thegigcompanion.app` and `@array/additional_trusted_origins`.
  */
 class TwaLauncherActivity : LauncherActivity() {
     override fun getLaunchingUrl(): Uri {
