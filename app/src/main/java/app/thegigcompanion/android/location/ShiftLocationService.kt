@@ -26,6 +26,7 @@ import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
 import java.util.Locale
 
 /**
@@ -134,10 +135,25 @@ class ShiftLocationService : Service() {
 
         val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 5_000L)
             .setMinUpdateIntervalMillis(3_000L)
-            .setMinUpdateDistanceMeters(10f)
+            .setMinUpdateDistanceMeters(5f)
             .build()
 
         try {
+            // Seed an immediate initial GPS fix so stationary/just-started shifts lock right away
+            val initToken = CancellationTokenSource()
+            fusedLocationClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, initToken.token)
+                .addOnSuccessListener { loc ->
+                    if (loc != null) {
+                        val updated = ShiftStateStore.recordFix(
+                            context = this@ShiftLocationService,
+                            lat = loc.latitude,
+                            lng = loc.longitude,
+                            accuracyMeters = loc.accuracy,
+                        )
+                        updateNotification(updated)
+                        checkDoorstepArrivalGeofence(loc.latitude, loc.longitude)
+                    }
+                }
             fusedLocationClient.requestLocationUpdates(
                 request,
                 locationCallback,
