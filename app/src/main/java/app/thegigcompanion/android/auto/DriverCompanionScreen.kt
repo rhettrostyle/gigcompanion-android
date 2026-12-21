@@ -6,12 +6,15 @@ import androidx.car.app.Screen
 import androidx.car.app.model.Action
 import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.CarColor
+import androidx.car.app.model.CarIcon
 import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
+import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import app.thegigcompanion.android.R
 import app.thegigcompanion.android.data.DoorstepPinRecord
 import app.thegigcompanion.android.data.DoorstepPinStore
 import app.thegigcompanion.android.location.ActiveOfferSnapshot
@@ -90,6 +93,12 @@ class DriverCompanionScreen(carContext: CarContext) : Screen(carContext) {
             itemListBuilder.addItem(buildDoorstepPinRow(pin, anchorLat, anchorLng))
         }
 
+        // Car App Library ListTemplate ActionStrip allows at most 1 custom-titled action:
+        // keep "Pins" as the single text action and render Refresh as an icon-only Action.
+        val refreshIcon = CarIcon.Builder(
+            IconCompat.createWithResource(carContext, R.drawable.ic_car_refresh),
+        ).build()
+
         val actionStrip = ActionStrip.Builder()
             .addAction(
                 Action.Builder()
@@ -101,7 +110,7 @@ class DriverCompanionScreen(carContext: CarContext) : Screen(carContext) {
             )
             .addAction(
                 Action.Builder()
-                    .setTitle("Refresh")
+                    .setIcon(refreshIcon)
                     .setOnClickListener { invalidate() }
                     .build(),
             )
