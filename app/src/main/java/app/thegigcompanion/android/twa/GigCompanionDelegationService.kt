@@ -8,6 +8,7 @@ import android.os.RemoteException
 import android.util.Log
 import androidx.browser.trusted.TrustedWebActivityCallbackRemote
 import androidx.core.content.ContextCompat
+import app.thegigcompanion.android.location.NativeLocationHelper
 import com.google.androidbrowserhelper.locationdelegation.LocationDelegationExtraCommandHandler
 import com.google.androidbrowserhelper.trusted.DelegationService
 import com.google.androidbrowserhelper.trusted.ExtraCommandHandler
@@ -59,6 +60,29 @@ internal class GigCompanionLocationCommandHandler(
         args: Bundle,
         callback: TrustedWebActivityCallbackRemote?,
     ): Bundle {
+        if (commandName == GC_REQUEST_GPS_COMMAND && callback != null) {
+            NativeLocationHelper.fetchFreshOrCachedFix(context) { fix ->
+                try {
+                    val result = Bundle().apply {
+                        if (fix != null) {
+                            putDouble("lat", fix.lat)
+                            putDouble("lng", fix.lng)
+                            if (fix.accuracyMeters != null) {
+                                putFloat("accuracy", fix.accuracyMeters)
+                            }
+                            putLong("timestamp", fix.timestampMs)
+                            putBoolean(KEY_SUCCESS, true)
+                        } else {
+                            putBoolean(KEY_SUCCESS, false)
+                        }
+                    }
+                    callback.runExtraCallback(GC_REQUEST_GPS_COMMAND, result)
+                } catch (err: RemoteException) {
+                    Log.w(TAG, "Failed to deliver gcRequestGps fix to TWA", err)
+                }
+            }
+            return Bundle().apply { putBoolean(KEY_SUCCESS, true) }
+        }
         if (shouldFastPathPermissionCheck(
                 commandName = commandName,
                 hasCallback = callback != null,
@@ -74,6 +98,7 @@ internal class GigCompanionLocationCommandHandler(
 
     companion object {
         private const val TAG = "GigLocationDelegation"
+        const val GC_REQUEST_GPS_COMMAND = "gcRequestGps"
         const val CHECK_LOCATION_PERMISSION_COMMAND = "checkAndroidLocationPermission"
         const val START_LOCATION_COMMAND = "startLocation"
         const val STOP_LOCATION_COMMAND = "stopLocation"

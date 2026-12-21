@@ -13,19 +13,19 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import app.thegigcompanion.android.auto.AutoCompanionHelper
 import app.thegigcompanion.android.auto.CarAlertCoordinator
 import app.thegigcompanion.android.auto.CarNotificationHelper
 import app.thegigcompanion.android.auto.CarTtsManager
 import app.thegigcompanion.android.data.DoorstepPinStore
 import app.thegigcompanion.android.location.ActiveOfferSnapshot
+import app.thegigcompanion.android.location.NativeLocationHelper
 import app.thegigcompanion.android.location.ShiftLocationService
 import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.android.location.SimpleVehiclePreset
 import app.thegigcompanion.android.twa.GigCompanionBridge
-import com.google.android.gms.location.LocationServices
-import com.google.android.gms.location.Priority
-import com.google.android.gms.tasks.CancellationTokenSource
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.materialswitch.MaterialSwitch
 import java.util.Locale
@@ -116,6 +116,8 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
+        applySystemBarInsets(findViewById(R.id.rootContentContainer))
+
         tvShiftStatus = findViewById(R.id.tvShiftStatus)
         tvTrackedMiles = findViewById(R.id.tvTrackedMiles)
         tvShiftMeta = findViewById(R.id.tvShiftMeta)
@@ -137,7 +139,9 @@ class MainActivity : AppCompatActivity() {
         CarNotificationHelper.ensureAlertChannel(this)
 
         btnOpenTwa.setOnClickListener {
-            GigCompanionBridge.openTwa(this)
+            NativeLocationHelper.fetchQuickFixForLaunch(this) { fix ->
+                GigCompanionBridge.openTwa(this, nativeFix = fix)
+            }
         }
 
         btnToggleShift.setOnClickListener {
@@ -167,7 +171,9 @@ class MainActivity : AppCompatActivity() {
                 platform = snapshot.platform,
                 trackedMiles = snapshot.totalMiles,
             )
-            GigCompanionBridge.openTwa(this, deepLink)
+            NativeLocationHelper.fetchQuickFixForLaunch(this) { fix ->
+                GigCompanionBridge.openTwa(this, deepLink, nativeFix = fix)
+            }
         }
 
         btnPresetGas.setOnClickListener { selectVehiclePreset(SimpleVehiclePreset.GAS_CAR) }
@@ -267,64 +273,45 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("MissingPermission")
     private fun fetchAndPinCurrentSpot() {
         val snapshot = ShiftStateStore.read(this)
-        val client = LocationServices.getFusedLocationProviderClient(this)
-
-        fun savePinFromLocation(lat: Double, lng: Double, accuracyMeters: Float?) {
-            DoorstepPinStore.upsertPin(
-                context = this,
-                lat = lat,
-                lng = lng,
-                platform = snapshot.platform,
-            )
-            if (accuracyMeters != null) {
-                ShiftStateStore.recordFix(this, lat, lng, accuracyMeters)
+        NativeLocationHelper.fetchFreshOrCachedFix(this) { fix ->
+            if (fix != null && DoorstepPinStore.isValidCoordinate(fix.lat, fix.lng)) {
+                DoorstepPinStore.upsertPin(
+                    context = this,
+                    lat = fix.lat,
+                    lng = fix.lng,
+                    platform = snapshot.platform,
+                )
+                Toast.makeText(this, "Spot pinned for Google Maps", Toast.LENGTH_SHORT).show()
+                renderShiftState()
+                renderDebugAndVoiceControls()
+            } else {
+                Toast.makeText(
+                    this,
+                    "Unable to read GPS location right now. Make sure Location is turned on.",
+                    Toast.LENGTH_LONG,
+                ).show()
             }
-            Toast.makeText(this, "Spot pinned for Google Maps", Toast.LENGTH_SHORT).show()
-            renderShiftState()
-            renderDebugAndVoiceControls()
         }
+    }
 
-        val highAccToken = CancellationTokenSource()
-        client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, highAccToken.token)
-            .addOnSuccessListener { freshLoc ->
-                if (freshLoc != null && DoorstepPinStore.isValidCoordinate(freshLoc.latitude, freshLoc.longitude)) {
-                    savePinFromLocation(freshLoc.latitude, freshLoc.longitude, freshLoc.accuracy)
-                    return@addOnSuccessListener
-                }
-                // Fallback 1: cached lastLocation
-                client.lastLocation.addOnSuccessListener { cachedLoc ->
-                    if (cachedLoc != null && DoorstepPinStore.isValidCoordinate(cachedLoc.latitude, cachedLoc.longitude)) {
-                        savePinFromLocation(cachedLoc.latitude, cachedLoc.longitude, cachedLoc.accuracy)
-                        return@addOnSuccessListener
-                    }
-                    // Fallback 2: balanced power (Wi-Fi/cell fused indoor fix)
-                    val balancedToken = CancellationTokenSource()
-                    client.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, balancedToken.token)
-                        .addOnSuccessListener { balancedLoc ->
-                            if (balancedLoc != null && DoorstepPinStore.isValidCoordinate(balancedLoc.latitude, balancedLoc.longitude)) {
-                                savePinFromLocation(balancedLoc.latitude, balancedLoc.longitude, balancedLoc.accuracy)
-                            } else if (snapshot.lastLat != null && snapshot.lastLng != null &&
-                                DoorstepPinStore.isValidCoordinate(snapshot.lastLat, snapshot.lastLng)
-                            ) {
-                                savePinFromLocation(snapshot.lastLat, snapshot.lastLng, null)
-                            } else {
-                                Toast.makeText(
-                                    this,
-                                    "Unable to read GPS location right now. Make sure Location is turned on.",
-                                    Toast.LENGTH_LONG,
-                                ).show()
-                            }
-                        }
-                        .addOnFailureListener {
-                            Toast.makeText(this, "Unable to read GPS location right now.", Toast.LENGTH_SHORT).show()
-                        }
-                }.addOnFailureListener {
-                    Toast.makeText(this, "Unable to read GPS location right now.", Toast.LENGTH_SHORT).show()
-                }
-            }
-            .addOnFailureListener {
-                Toast.makeText(this, "Unable to read GPS location right now.", Toast.LENGTH_SHORT).show()
-            }
+    private fun applySystemBarInsets(container: View) {
+        val baseLeft = container.paddingLeft
+        val baseTop = container.paddingTop
+        val baseRight = container.paddingRight
+        val baseBottom = container.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(container) { view, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
+            )
+            view.setPadding(
+                baseLeft + bars.left,
+                baseTop + bars.top,
+                baseRight + bars.right,
+                baseBottom + bars.bottom,
+            )
+            insets
+        }
+        ViewCompat.requestApplyInsets(container)
     }
 
     private fun dispatchTestVoiceAndBanner(notifyDenied: Boolean) {
