@@ -1,22 +1,15 @@
 package app.thegigcompanion.android.auto
 
-import android.Manifest
 import android.content.SharedPreferences
-import android.content.pm.PackageManager
 import androidx.car.app.CarContext
 import androidx.car.app.Screen
 import androidx.car.app.model.Action
 import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.CarColor
-import androidx.car.app.model.CarLocation
 import androidx.car.app.model.ItemList
-import androidx.car.app.model.Metadata
-import androidx.car.app.model.Place
-import androidx.car.app.model.PlaceListMapTemplate
-import androidx.car.app.model.PlaceMarker
+import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import app.thegigcompanion.android.data.DoorstepPinRecord
@@ -28,15 +21,17 @@ import app.thegigcompanion.android.location.ShiftStateStore
 import java.util.Locale
 
 /**
- * Milestone v1.1a Android Auto `POI` companion screen (`PlaceListMapTemplate`).
+ * Android Auto `POI` companion screen rendered as a map-free [ListTemplate] so there is
+ * no duplicate map alongside Google Maps in Coolwalk split-screen mode.
  *
- * Displays:
- * 1. **Active Shift Summary Row** — live status, tracked miles, earnings, personal net $/hr,
- *    and v1.1a GPS fix/geohash readout (tapping opens [ShiftDetailScreen]).
+ * Displays (strictly <= 6 rows per Car App Library constraints):
+ * 1. **Active Shift Summary Row** — live status, tracked miles, earnings, personal net $/hr
+ *    (tapping opens [ShiftDetailScreen]).
  * 2. **Current Offer Row** — color-coded tier/status badge (Green S/A, Yellow B/C, Red D/F)
  *    with payout, miles, net $/hr, and 1-tap native Google Maps navigation handoff.
- * 3. **Saved Doorstep Pins** — synced from [DoorstepPinStore] with color-coded markers,
- *    truncated gate/drop-off notes, and 1-tap `google.navigation:q=lat,lng&mode=d` handoff.
+ * 3. **Saved Doorstep Pins** — synced from [DoorstepPinStore] with clean at-a-glance labels
+ *    (replacing raw coordinate keys with `Doorstep Pin · X.X mi` or the pin's note/name)
+ *    and 1-tap `google.navigation:q=lat,lng&mode=d` handoff.
  */
 class DriverCompanionScreen(carContext: CarContext) : Screen(carContext) {
 
@@ -63,13 +58,13 @@ class DriverCompanionScreen(carContext: CarContext) : Screen(carContext) {
         val snapshot = ShiftStateStore.read(carContext)
         val anchorLat = snapshot.lastLat ?: AutoCompanionHelper.DEFAULT_ANCHOR_LAT
         val anchorLng = snapshot.lastLng ?: AutoCompanionHelper.DEFAULT_ANCHOR_LNG
-        val maxRows = AutoCompanionHelper.resolvePlaceListLimit(carContext)
+        val maxRows = AutoCompanionHelper.resolveListLimit(carContext)
 
         val itemListBuilder = ItemList.Builder()
         var rowCount = 0
 
-        // Row 1: Active Shift Summary (status, live miles, earnings, net $/hr, v1.1a GPS debug count)
-        itemListBuilder.addItem(buildShiftSummaryRow(snapshot, anchorLat, anchorLng))
+        // Row 1: Active Shift Summary (status, live miles, earnings, net $/hr)
+        itemListBuilder.addItem(buildShiftSummaryRow(snapshot))
         rowCount += 1
 
         // Row 2: Current Offer (synced from cockpit, or clearly labeled preview)
@@ -88,11 +83,11 @@ class DriverCompanionScreen(carContext: CarContext) : Screen(carContext) {
             rowCount += 1
         }
 
-        // Remaining Rows (respecting head-unit ConstraintManager row limit): Saved Doorstep Pins
+        // Remaining Rows (respecting head-unit ConstraintManager <= 6 row limit): Saved Doorstep Pins
         val displayPins = DoorstepPinStore.readDisplayPins(carContext, anchorLat, anchorLng)
         val remainingSlots = (maxRows - rowCount).coerceAtLeast(0)
-        displayPins.take(remainingSlots).forEachIndexed { index, pin ->
-            itemListBuilder.addItem(buildDoorstepPinRow(pin, index + 1, anchorLat, anchorLng))
+        displayPins.take(remainingSlots).forEach { pin ->
+            itemListBuilder.addItem(buildDoorstepPinRow(pin, anchorLat, anchorLng))
         }
 
         val actionStrip = ActionStrip.Builder()
@@ -112,26 +107,15 @@ class DriverCompanionScreen(carContext: CarContext) : Screen(carContext) {
             )
             .build()
 
-        val builder = PlaceListMapTemplate.Builder()
+        return ListTemplate.Builder()
             .setTitle("GigCompanion")
             .setHeaderAction(Action.APP_ICON)
-            .setItemList(itemListBuilder.build())
-            .setAnchor(Place.Builder(CarLocation.create(anchorLat, anchorLng)).build())
-            .setCurrentLocationEnabled(hasLocationPermission())
+            .setSingleList(itemListBuilder.build())
             .setActionStrip(actionStrip)
-
-        if (carContext.carAppApiLevel >= 5) {
-            builder.setOnContentRefreshListener { invalidate() }
-        }
-
-        return builder.build()
+            .build()
     }
 
-    private fun buildShiftSummaryRow(
-        snapshot: ShiftSnapshot,
-        anchorLat: Double,
-        anchorLng: Double,
-    ): Row {
+    private fun buildShiftSummaryRow(snapshot: ShiftSnapshot): Row {
         val hasEarnings = snapshot.earningsUsd > 0.0 || snapshot.netPerHourUsd > 0.0
         val title = when {
             snapshot.isActive && hasEarnings -> String.format(
@@ -172,30 +156,16 @@ class DriverCompanionScreen(carContext: CarContext) : Screen(carContext) {
         }
 
         return Row.Builder()
-            .setTitle(AutoCompanionHelper.truncateForCar(title, 44))
+            .setTitle(AutoCompanionHelper.truncateForCar(title, 40))
             .addText(
                 AutoCompanionHelper.buildDistanceLine(
                     miles = snapshot.totalMiles,
                     badgeText = statusBadge,
                     badgeColor = statusColor,
-                    suffix = AutoCompanionHelper.truncateForCar(detailSuffix, 40),
+                    suffix = AutoCompanionHelper.truncateForCar(detailSuffix, 36),
                 ),
             )
             .setBrowsable(true)
-            .setMetadata(
-                Metadata.Builder()
-                    .setPlace(
-                        Place.Builder(CarLocation.create(anchorLat, anchorLng))
-                            .setMarker(
-                                PlaceMarker.Builder()
-                                    .setColor(statusColor)
-                                    .setLabel(AutoCompanionHelper.sanitizeMarkerLabel(if (snapshot.isActive) "GO" else "ST"))
-                                    .build(),
-                            )
-                            .build(),
-                    )
-                    .build(),
-            )
             .setOnClickListener {
                 screenManager.push(ShiftDetailScreen(carContext))
             }
@@ -232,7 +202,7 @@ class DriverCompanionScreen(carContext: CarContext) : Screen(carContext) {
             String.format(
                 Locale.US,
                 "%s · $%.2f ($%.0f/hr)",
-                AutoCompanionHelper.truncateForCar(titlePrefix, 22),
+                AutoCompanionHelper.truncateForCar(titlePrefix, 20),
                 offer.payoutUsd,
                 offer.netPerHourUsd,
             )
@@ -246,28 +216,14 @@ class DriverCompanionScreen(carContext: CarContext) : Screen(carContext) {
         }
 
         return Row.Builder()
-            .setTitle(AutoCompanionHelper.truncateForCar(title, 44))
+            .setTitle(AutoCompanionHelper.truncateForCar(title, 40))
             .addText(
                 AutoCompanionHelper.buildDistanceLine(
                     miles = offer.miles,
                     badgeText = tierTag,
                     badgeColor = tierColor,
-                    suffix = AutoCompanionHelper.truncateForCar(noteSuffix, 36),
+                    suffix = AutoCompanionHelper.truncateForCar(noteSuffix, 34),
                 ),
-            )
-            .setMetadata(
-                Metadata.Builder()
-                    .setPlace(
-                        Place.Builder(CarLocation.create(pinLat, pinLng))
-                            .setMarker(
-                                PlaceMarker.Builder()
-                                    .setColor(tierColor)
-                                    .setLabel(AutoCompanionHelper.sanitizeMarkerLabel(offer.gradeLetter))
-                                    .build(),
-                            )
-                            .build(),
-                    )
-                    .build(),
             )
             .setOnClickListener {
                 AutoCompanionHelper.launchCarNavigation(
@@ -282,50 +238,47 @@ class DriverCompanionScreen(carContext: CarContext) : Screen(carContext) {
 
     private fun buildDoorstepPinRow(
         pin: DoorstepPinRecord,
-        pinNumber: Int,
         anchorLat: Double,
         anchorLng: Double,
     ): Row {
         val colorKey = AutoCompanionHelper.resolvePinColorKey(pin)
-        val markerColor = AutoCompanionHelper.toCarColor(colorKey)
-        val markerLabel = AutoCompanionHelper.sanitizeMarkerLabel(
-            if (colorKey == TierColorKey.YELLOW) "P$pinNumber" else "D$pinNumber",
-        )
+        val badgeColor = AutoCompanionHelper.toCarColor(colorKey)
         val distMiles = GeoMath.haversineMiles(anchorLat, anchorLng, pin.lat, pin.lng)
+        val title = AutoCompanionHelper.formatCarPinTitle(pin, distMiles = distMiles, maxChars = 38)
         val badgeText = if (colorKey == TierColorKey.YELLOW) "Gate/Note" else "Exact Pin"
-        val noteText = AutoCompanionHelper.truncateForCar(
-            pin.notes ?: pin.platform ?: "Tap to navigate to exact doorstep",
-            36,
-        )
+        val titleHasDistance = title.startsWith("Doorstep Pin · ")
+        val noteAlreadyInTitle = !pin.notes.isNullOrBlank() && title == AutoCompanionHelper.truncateForCar(pin.notes, 38)
+
+        val subtitle = if (titleHasDistance) {
+            val suffix = pin.platform?.takeIf { it.isNotBlank() }
+                ?.let { "$it · Tap for Maps" }
+                ?: "Tap for Google Maps"
+            AutoCompanionHelper.buildColoredStatusLine(
+                badgeText = badgeText,
+                badgeColor = badgeColor,
+                suffix = AutoCompanionHelper.truncateForCar(suffix, 32),
+            )
+        } else {
+            val suffixText = when {
+                !noteAlreadyInTitle && !pin.notes.isNullOrBlank() -> pin.notes
+                !pin.platform.isNullOrBlank() -> "${pin.platform} · Tap for Maps"
+                else -> "Tap for Google Maps"
+            }
+            AutoCompanionHelper.buildDistanceLine(
+                miles = distMiles,
+                badgeText = badgeText,
+                badgeColor = badgeColor,
+                suffix = AutoCompanionHelper.truncateForCar(suffixText, 32),
+            )
+        }
 
         return Row.Builder()
-            .setTitle(AutoCompanionHelper.truncateForCar(pin.displayTitle(), 44))
-            .addText(
-                AutoCompanionHelper.buildDistanceLine(
-                    miles = distMiles,
-                    badgeText = badgeText,
-                    badgeColor = markerColor,
-                    suffix = noteText,
-                ),
-            )
-            .setMetadata(
-                Metadata.Builder()
-                    .setPlace(
-                        Place.Builder(CarLocation.create(pin.lat, pin.lng))
-                            .setMarker(
-                                PlaceMarker.Builder()
-                                    .setColor(markerColor)
-                                    .setLabel(markerLabel)
-                                    .build(),
-                            )
-                            .build(),
-                    )
-                    .build(),
-            )
+            .setTitle(title)
+            .addText(subtitle)
             .setOnClickListener {
                 AutoCompanionHelper.launchCarNavigation(
                     carContext = carContext,
-                    destinationLabel = pin.displayTitle(),
+                    destinationLabel = title,
                     lat = pin.lat,
                     lng = pin.lng,
                 )
@@ -345,17 +298,5 @@ class DriverCompanionScreen(carContext: CarContext) : Screen(carContext) {
             lat = anchorLat + 0.008,
             lng = anchorLng + 0.006,
         )
-    }
-
-    private fun hasLocationPermission(): Boolean {
-        val fine = ContextCompat.checkSelfPermission(
-            carContext,
-            Manifest.permission.ACCESS_FINE_LOCATION,
-        ) == PackageManager.PERMISSION_GRANTED
-        val coarse = ContextCompat.checkSelfPermission(
-            carContext,
-            Manifest.permission.ACCESS_COARSE_LOCATION,
-        ) == PackageManager.PERMISSION_GRANTED
-        return fine || coarse
     }
 }

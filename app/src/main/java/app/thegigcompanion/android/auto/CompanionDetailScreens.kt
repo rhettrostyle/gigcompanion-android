@@ -260,14 +260,19 @@ class DoorstepPinListScreen(carContext: CarContext) : Screen(carContext) {
 
         for (pin in pins.take(maxItems)) {
             val distMiles = GeoMath.haversineMiles(anchorLat, anchorLng, pin.lat, pin.lng)
+            val rowTitle = AutoCompanionHelper.formatCarPinTitle(pin, distMiles = distMiles, maxChars = 38)
             val notePreview = AutoCompanionHelper.truncateForCar(
                 pin.notes ?: "Exact GPS doorstep saved",
-                52,
+                44,
             )
-            val distText = String.format(Locale.US, "%.1f mi · %s", distMiles, notePreview)
+            val distText = if (rowTitle.startsWith("Doorstep Pin · ")) {
+                notePreview
+            } else {
+                String.format(Locale.US, "%.1f mi · %s", distMiles, notePreview)
+            }
             listBuilder.addItem(
                 Row.Builder()
-                    .setTitle(AutoCompanionHelper.truncateForCar(pin.displayTitle(), 44))
+                    .setTitle(rowTitle)
                     .addText(distText)
                     .setBrowsable(true)
                     .setOnClickListener {
@@ -340,11 +345,17 @@ class DoorstepPinDetailScreen(
             }
             .build()
 
+        val cleanAddressText = if (AutoCompanionHelper.isRawCoordinateLabel(pin.addressKey)) {
+            pin.platform?.let { "Saved via $it · Exact GPS ready" } ?: "Exact GPS drop-off saved"
+        } else {
+            AutoCompanionHelper.truncateForCar(pin.addressKey, 64)
+        }
+
         val paneBuilder = Pane.Builder()
             .addRow(
                 Row.Builder()
-                    .setTitle(AutoCompanionHelper.truncateForCar(pin.label ?: "Saved Drop-Off Spot", 42))
-                    .addText(AutoCompanionHelper.truncateForCar(pin.addressKey, 64))
+                    .setTitle(AutoCompanionHelper.formatCarPinTitle(pin, maxChars = 40))
+                    .addText(cleanAddressText)
                     .build(),
             )
             .addRow(

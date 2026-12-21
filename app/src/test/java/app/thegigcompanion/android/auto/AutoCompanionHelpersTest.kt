@@ -97,4 +97,61 @@ class AutoCompanionHelpersTest {
         assertFalse(DoorstepPinStore.isValidCoordinate(0.0, 181.0))
         assertFalse(DoorstepPinStore.isValidCoordinate(Double.POSITIVE_INFINITY, 0.0))
     }
+
+    @Test
+    fun formatCarPinTitle_replacesRawCoordinateStringsWithCleanReadableLabel() {
+        val rawCoordPin = DoorstepPinRecord(
+            id = "pin_raw",
+            addressKey = "pinned spot 31 2968 -92 4866",
+            label = null,
+            notes = null,
+            lat = 31.2968,
+            lng = -92.4866,
+            platform = "DoorDash",
+            updatedAt = "",
+        )
+        assertTrue(AutoCompanionHelper.isRawCoordinateLabel(rawCoordPin.addressKey))
+        assertEquals(
+            "Doorstep Pin · 2.6 mi",
+            AutoCompanionHelper.formatCarPinTitle(rawCoordPin, distMiles = 2.61),
+        )
+        assertEquals(
+            "Doorstep Pin",
+            AutoCompanionHelper.formatCarPinTitle(rawCoordPin, distMiles = null),
+        )
+
+        val rawWithNote = rawCoordPin.copy(notes = "Gate #4421 rear porch")
+        assertEquals(
+            "Gate #4421 rear porch",
+            AutoCompanionHelper.formatCarPinTitle(rawWithNote, distMiles = 2.61),
+        )
+
+        val labeledPin = rawCoordPin.copy(label = "Bldg C Rear Gate")
+        assertEquals(
+            "Bldg C Rear Gate",
+            AutoCompanionHelper.formatCarPinTitle(labeledPin, distMiles = 2.61),
+        )
+
+        val namedAddressPin = rawCoordPin.copy(addressKey = "1420 jackson st apt 204")
+        assertFalse(AutoCompanionHelper.isRawCoordinateLabel(namedAddressPin.addressKey))
+        assertEquals(
+            "1420 jackson st apt 204",
+            AutoCompanionHelper.formatCarPinTitle(namedAddressPin, distMiles = 1.2),
+        )
+    }
+
+    @Test
+    fun driverCompanionScreen_usesListTemplateWithoutPlaceListMapTemplate() {
+        val screenFile = listOf(
+            java.io.File("src/main/java/app/thegigcompanion/android/auto/DriverCompanionScreen.kt"),
+            java.io.File("app/src/main/java/app/thegigcompanion/android/auto/DriverCompanionScreen.kt"),
+        ).firstOrNull { it.exists() }
+        assertTrue("DriverCompanionScreen.kt not found", screenFile != null)
+        val src = screenFile!!.readText()
+        assertTrue(src.contains("ListTemplate.Builder()"))
+        assertFalse(src.contains("PlaceListMapTemplate"))
+        assertTrue(src.contains("setTitle(\"Pins\")"))
+        assertTrue(src.contains("setTitle(\"Refresh\")"))
+        assertTrue(src.contains("launchCarNavigation"))
+    }
 }

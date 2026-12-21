@@ -137,6 +137,77 @@ object AutoCompanionHelper {
         }
     }
 
+    private val RAW_PINNED_SPOT_REGEX = Regex("^pinned\\s+spot(?:\\s+[-0-9.,\\s]+)?$", RegexOption.IGNORE_CASE)
+    private val RAW_COORD_PAIR_REGEX = Regex("^-?\\d{1,3}[.\\s]\\d{3,6}[,\\s]+-?\\d{1,3}[.\\s]\\d{3,6}$")
+
+    /**
+     * Detects auto-generated coordinate fallback keys such as `"pinned spot 31 2968 -92 4866"`
+     * or `"31.2968, -92.4866"` so Android Auto rows show a clean at-a-glance label instead.
+     */
+    fun isRawCoordinateLabel(raw: String?): Boolean {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return true
+        return RAW_PINNED_SPOT_REGEX.matches(trimmed) || RAW_COORD_PAIR_REGEX.matches(trimmed)
+    }
+
+    fun formatMilesShort(miles: Double): String {
+        val safe = miles.coerceAtLeast(0.0)
+        return String.format(Locale.US, "%.1f mi", safe)
+    }
+
+    /**
+     * Formats a concise, readable Android Auto title for a Doorstep Pin without clipping at
+     * `800x480` or `1280x720`. Replaces raw coordinate keys (`pinned spot 31 2968 -92 4866`)
+     * with the pin's note/name if available, or `"Doorstep Pin · 2.6 mi"`.
+     */
+    fun formatCarPinTitle(
+        pin: DoorstepPinRecord,
+        distMiles: Double? = null,
+        maxChars: Int = 38,
+    ): String {
+        val customLabel = pin.label?.trim()?.takeIf { it.isNotEmpty() && !isRawCoordinateLabel(it) }
+        if (customLabel != null) {
+            return truncateForCar(customLabel, maxChars)
+        }
+        val cleanAddress = pin.addressKey.trim().takeIf { it.isNotEmpty() && !isRawCoordinateLabel(it) }
+        if (cleanAddress != null) {
+            return truncateForCar(cleanAddress, maxChars)
+        }
+        val cleanNote = pin.notes?.trim()?.takeIf { it.isNotEmpty() && !isRawCoordinateLabel(it) }
+        if (cleanNote != null) {
+            return truncateForCar(cleanNote, maxChars)
+        }
+        return if (distMiles != null && distMiles.isFinite()) {
+            "Doorstep Pin · ${formatMilesShort(distMiles)}"
+        } else {
+            "Doorstep Pin"
+        }
+    }
+
+    /**
+     * Builds a concise single-line Android Auto subtitle with a color-coded status badge
+     * (without duplicating distance when the title already includes mileage).
+     */
+    fun buildColoredStatusLine(
+        badgeText: String,
+        badgeColor: CarColor,
+        suffix: String = "",
+    ): SpannableString {
+        val cleanBadge = badgeText.trim()
+        val cleanSuffix = suffix.trim()
+        val full = if (cleanSuffix.isNotEmpty()) "$cleanBadge · $cleanSuffix" else cleanBadge
+        val span = SpannableString(full)
+        if (cleanBadge.isNotEmpty()) {
+            span.setSpan(
+                ForegroundCarColorSpan.create(badgeColor),
+                0,
+                cleanBadge.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+            )
+        }
+        return span
+    }
+
     /**
      * Android Auto enforces a strict 3-character maximum on `PlaceMarker.Builder.setLabel`.
      */
