@@ -39,8 +39,8 @@ android {
         // Versioning Policy:
         // - Increment `versionCode` by +1 on every APK/AAB build (required for sideload upgrades & Google Play).
         // - Keep `versionName` aligned with SemVer / release milestones (e.g. "1.1.0", "1.1.1", "1.1.2").
-        versionCode = 16
-        versionName = "1.2.1"
+        versionCode = 17
+        versionName = "1.2.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

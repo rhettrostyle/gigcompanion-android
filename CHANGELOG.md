@@ -2,6 +2,13 @@
 
 All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) are documented in this file.
 
+## [1.2.2] (Build 17) — 2026-12-21
+
+### Android Auto Coolwalk `ListTemplate` Polish & Readable Pin Labels
+- **Map-Free `ListTemplate` Companion (`DriverCompanionScreen.kt`):** Replaced `PlaceListMapTemplate` with `androidx.car.app.model.ListTemplate` (`<= 6` rows) so Android Auto Coolwalk split-screen displays a crisp side panel next to Google Maps with no duplicate map, while keeping Shift status, Offer Preview, Doorstep Pins, and `google.navigation:q=$lat,$lng&mode=d` tap handoffs intact.
+- **Car App `ActionStrip` Fix (`ic_car_refresh.xml`):** Kept `"Pins"` as the single custom-titled text action and converted Refresh to an icon-only `CarIcon` action to satisfy the `ListTemplate` `<= 1` custom-titled action constraint.
+- **Shortened Doorstep Pin Labels (`AutoCompanionHelper.kt`, `CompanionDetailScreens.kt`):** Replaced raw coordinate keys (e.g., `pinned spot 31 2968 -92 4866`) with concise labels (`Doorstep Pin · X.X mi`, or the pin's custom label/address/note) readable at `800x480` and `1280x720`, backed by expanded unit tests (`29/29` passing).
+
 ## [1.2.1] (Build 16) — 2026-12-20
 
 ### TWA Location Delegation, Instant Native GPS Handoff & Edge-to-Edge Insets
