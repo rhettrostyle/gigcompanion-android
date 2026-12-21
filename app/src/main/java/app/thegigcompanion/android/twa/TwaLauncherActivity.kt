@@ -1,22 +1,84 @@
 package app.thegigcompanion.android.twa
 
+import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import app.thegigcompanion.android.auto.CarAlertCoordinator
 import app.thegigcompanion.android.data.DoorstepPinStore
 import app.thegigcompanion.android.location.ActiveOfferSnapshot
+import app.thegigcompanion.android.location.NativeGpsFix
+import app.thegigcompanion.android.location.NativeLocationHelper
 import app.thegigcompanion.android.location.ShiftStateStore
 import com.google.androidbrowserhelper.trusted.LauncherActivity
 
 /**
  * Full-screen Trusted Web Activity (TWA) host wrapping `https://thegigcompanion.app/app`.
  *
- * Once `/.well-known/assetlinks.json` contains this APK's SHA-256 signing certificate
- * fingerprint, Chrome launches GigCompanion full-screen with no browser URL bar and
- * delegates `navigator.geolocation` through [GigCompanionDelegationService] across
- * both `https://thegigcompanion.app` and `@array/additional_trusted_origins`.
+ * Supports:
+ * 1. Verified full-screen TWA launch with [GigCompanionDelegationService] location delegation.
+ * 2. Instant native-to-TWA GPS handoff via local-only `#gc_lat=...&gc_lng=...&gc_acc=...`
+ *    URL hash fragment so the web cockpit immediately receives the exact same
+ *    `FusedLocationProviderClient` fix used by `MainActivity`'s `Pin This Spot` button.
+ * 3. On-demand `gigcompanion://gc-request-gps` custom scheme refresh that fetches a fresh
+ *    native GPS fix and resumes the TWA with updated `#gc_lat=...` coordinates.
  */
 class TwaLauncherActivity : LauncherActivity() {
+
+    private var pendingNativeFix: NativeGpsFix? = null
+    private var pendingReturnUrl: String? = null
+    private var awaitingNativeGpsFetch: Boolean = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        awaitingNativeGpsFetch = isGpsRefreshIntent(intent)
+        super.onCreate(savedInstanceState)
+
+        if (awaitingNativeGpsFetch) {
+            pendingReturnUrl = GigCompanionBridge.resolveSafeReturnUrl(
+                intent?.data?.getQueryParameter("return_url"),
+            )
+            NativeLocationHelper.fetchFreshOrCachedFix(this) { fix ->
+                pendingNativeFix = fix
+                awaitingNativeGpsFetch = false
+                if (!isFinishing && !isDestroyed) {
+                    launchTwa()
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (isGpsRefreshIntent(intent)) {
+            pendingReturnUrl = GigCompanionBridge.resolveSafeReturnUrl(
+                intent.data?.getQueryParameter("return_url"),
+            )
+            NativeLocationHelper.fetchFreshOrCachedFix(this) { fix ->
+                pendingNativeFix = fix
+                if (!isFinishing && !isDestroyed) {
+                    launchTwa()
+                }
+            }
+        }
+    }
+
+    override fun shouldLaunchImmediately(): Boolean {
+        return !awaitingNativeGpsFetch
+    }
+
     override fun getLaunchingUrl(): Uri {
+        val baseUri = resolveBaseLaunchingUrl()
+        val existingFragment = baseUri.encodedFragment.orEmpty()
+        if (existingFragment.contains("${GigCompanionBridge.FRAGMENT_LAT_KEY}=")) {
+            return baseUri
+        }
+        val nativeFix = pendingNativeFix
+            ?: NativeLocationHelper.readCachedShiftFix(this)
+        return GigCompanionBridge.appendNativeGpsFragment(baseUri, nativeFix)
+    }
+
+    private fun resolveBaseLaunchingUrl(): Uri {
+        pendingReturnUrl?.let { return Uri.parse(it) }
         val incoming = intent?.data
         if (incoming != null && incoming.scheme == "https") {
             val host = incoming.host?.lowercase()
@@ -26,6 +88,11 @@ class TwaLauncherActivity : LauncherActivity() {
             }
         }
         return Uri.parse(GigCompanionBridge.PWA_APP_URL)
+    }
+
+    private fun isGpsRefreshIntent(targetIntent: Intent?): Boolean {
+        val data = targetIntent?.data ?: return false
+        return GigCompanionBridge.isGpsRequestUri(data.scheme, data.host)
     }
 
     private fun ingestBridgeQueryParams(uri: Uri) {

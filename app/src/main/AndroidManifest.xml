@@ -99,6 +99,15 @@
                     android:scheme="https"
                     android:host="web.thegigcompanion.app" />
             </intent-filter>
+            <!-- On-demand native FusedLocationProvider GPS handoff for the TWA cockpit -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="gigcompanion"
+                    android:host="gc-request-gps" />
+            </intent-filter>
         </activity>
 
         <!-- TWA Geolocation & Notification Delegation Service -->

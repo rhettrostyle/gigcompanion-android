@@ -3,8 +3,11 @@ package app.thegigcompanion.android.twa
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import app.thegigcompanion.android.data.DoorstepPinStore
+import app.thegigcompanion.android.location.NativeGpsFix
 import org.json.JSONObject
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * Native-to-PWA shift bridge contract aligned with `~/gigcompanion/web/src/utils/autoDriveBridge.ts`
@@ -17,6 +20,13 @@ import java.util.Locale
 object GigCompanionBridge {
     const val PWA_APP_URL = "https://thegigcompanion.app/app"
     const val BRIDGE_SOURCE = "native_twa"
+    const val CUSTOM_SCHEME = "gigcompanion"
+    const val GPS_REQUEST_HOST = "gc-request-gps"
+    const val FRAGMENT_LAT_KEY = "gc_lat"
+    const val FRAGMENT_LNG_KEY = "gc_lng"
+    const val FRAGMENT_ACC_KEY = "gc_acc"
+    const val FRAGMENT_TS_KEY = "gc_ts"
+    const val FRAGMENT_SRC_KEY = "gc_src"
 
     enum class ShiftBridgeState(val wireValue: String) {
         START("start"),
@@ -79,12 +89,74 @@ object GigCompanionBridge {
     }
 
     /**
-     * Launches the full-screen Trusted Web Activity at [uri].
+     * Pure-Kotlin formatter for the local-only URL hash fragment handing native
+     * `FusedLocationProvider` coordinates to the TWA web cockpit without ever
+     * sending coordinates to the server.
      */
-    fun openTwa(context: Context, uri: Uri = Uri.parse(PWA_APP_URL)) {
+    fun buildNativeGpsFragmentString(
+        lat: Double,
+        lng: Double,
+        accuracyMeters: Float? = null,
+        timestampMs: Long = System.currentTimeMillis(),
+    ): String {
+        val parts = mutableListOf(
+            "$FRAGMENT_LAT_KEY=${String.format(Locale.US, "%.6f", lat)}",
+            "$FRAGMENT_LNG_KEY=${String.format(Locale.US, "%.6f", lng)}",
+        )
+        if (accuracyMeters != null && accuracyMeters.isFinite() && accuracyMeters >= 0f) {
+            parts.add("$FRAGMENT_ACC_KEY=${accuracyMeters.roundToInt()}")
+        }
+        parts.add("$FRAGMENT_TS_KEY=$timestampMs")
+        parts.add("$FRAGMENT_SRC_KEY=$BRIDGE_SOURCE")
+        return parts.joinToString("&")
+    }
+
+    /**
+     * Appends native GPS coordinates as a URL fragment (`#gc_lat=...&gc_lng=...&gc_acc=...`)
+     * onto [baseUri]. Returns [baseUri] unchanged if coordinates are invalid.
+     */
+    fun appendNativeGpsFragment(baseUri: Uri, fix: NativeGpsFix?): Uri {
+        if (fix == null || !DoorstepPinStore.isValidCoordinate(fix.lat, fix.lng)) {
+            return baseUri
+        }
+        val fragment = buildNativeGpsFragmentString(
+            lat = fix.lat,
+            lng = fix.lng,
+            accuracyMeters = fix.accuracyMeters,
+            timestampMs = fix.timestampMs,
+        )
+        return baseUri.buildUpon().encodedFragment(fragment).build()
+    }
+
+    fun isGpsRequestUri(scheme: String?, host: String?): Boolean {
+        return scheme.equals(CUSTOM_SCHEME, ignoreCase = true) &&
+            host.equals(GPS_REQUEST_HOST, ignoreCase = true)
+    }
+
+    fun resolveSafeReturnUrl(rawReturnUrl: String?): String {
+        val trimmed = rawReturnUrl?.trim().orEmpty()
+        if (trimmed.isEmpty()) return PWA_APP_URL
+        val lower = trimmed.lowercase(Locale.US)
+        val isTrusted = lower.startsWith("https://thegigcompanion.app/") ||
+            lower == "https://thegigcompanion.app" ||
+            lower.startsWith("https://web.thegigcompanion.app/") ||
+            lower == "https://web.thegigcompanion.app"
+        return if (isTrusted) trimmed else PWA_APP_URL
+    }
+
+    /**
+     * Launches the full-screen Trusted Web Activity at [uri], optionally carrying
+     * a native [NativeGpsFix] in the local URL fragment (`#gc_lat=...`).
+     */
+    fun openTwa(
+        context: Context,
+        uri: Uri = Uri.parse(PWA_APP_URL),
+        nativeFix: NativeGpsFix? = null,
+    ) {
+        val finalUri = appendNativeGpsFragment(uri, nativeFix)
         val intent = Intent(context, TwaLauncherActivity::class.java).apply {
             action = Intent.ACTION_VIEW
-            data = uri
+            data = finalUri
         }
         context.startActivity(intent)
     }

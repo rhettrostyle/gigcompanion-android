@@ -13,17 +13,19 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import app.thegigcompanion.android.auto.AutoCompanionHelper
 import app.thegigcompanion.android.auto.CarAlertCoordinator
 import app.thegigcompanion.android.auto.CarNotificationHelper
 import app.thegigcompanion.android.auto.CarTtsManager
 import app.thegigcompanion.android.data.DoorstepPinStore
 import app.thegigcompanion.android.location.ActiveOfferSnapshot
+import app.thegigcompanion.android.location.NativeLocationHelper
 import app.thegigcompanion.android.location.ShiftLocationService
 import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.android.location.SimpleVehiclePreset
 import app.thegigcompanion.android.twa.GigCompanionBridge
-import com.google.android.gms.location.LocationServices
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.materialswitch.MaterialSwitch
 import java.util.Locale
@@ -91,9 +93,30 @@ class MainActivity : AppCompatActivity() {
         dispatchTestVoiceAndBanner(notifyDenied = !granted)
     }
 
+    private val pinLocationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true ||
+            hasPermission(Manifest.permission.ACCESS_FINE_LOCATION) ||
+            hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
+        renderDebugAndVoiceControls()
+        if (granted) {
+            fetchAndPinCurrentSpot()
+        } else {
+            Toast.makeText(
+                this,
+                "Allow location access to pin this spot.",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+
+        applySystemBarInsets(findViewById(R.id.rootContentContainer))
 
         tvShiftStatus = findViewById(R.id.tvShiftStatus)
         tvTrackedMiles = findViewById(R.id.tvTrackedMiles)
@@ -116,7 +139,9 @@ class MainActivity : AppCompatActivity() {
         CarNotificationHelper.ensureAlertChannel(this)
 
         btnOpenTwa.setOnClickListener {
-            GigCompanionBridge.openTwa(this)
+            NativeLocationHelper.fetchQuickFixForLaunch(this) { fix ->
+                GigCompanionBridge.openTwa(this, nativeFix = fix)
+            }
         }
 
         btnToggleShift.setOnClickListener {
@@ -146,7 +171,9 @@ class MainActivity : AppCompatActivity() {
                 platform = snapshot.platform,
                 trackedMiles = snapshot.totalMiles,
             )
-            GigCompanionBridge.openTwa(this, deepLink)
+            NativeLocationHelper.fetchQuickFixForLaunch(this) { fix ->
+                GigCompanionBridge.openTwa(this, deepLink, nativeFix = fix)
+            }
         }
 
         btnPresetGas.setOnClickListener { selectVehiclePreset(SimpleVehiclePreset.GAS_CAR) }
@@ -210,13 +237,16 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("MissingPermission")
     private fun handlePinThisSpot() {
         val snapshot = ShiftStateStore.read(this)
-        if (snapshot.lastLat != null && snapshot.lastLng != null &&
+        val hasRecentShiftFix = snapshot.isActive &&
+            snapshot.lastLat != null &&
+            snapshot.lastLng != null &&
+            (System.currentTimeMillis() - snapshot.lastFixAtMs) <= 120_000L &&
             DoorstepPinStore.isValidCoordinate(snapshot.lastLat, snapshot.lastLng)
-        ) {
+        if (hasRecentShiftFix) {
             DoorstepPinStore.upsertPin(
                 context = this,
-                lat = snapshot.lastLat,
-                lng = snapshot.lastLng,
+                lat = snapshot.lastLat!!,
+                lng = snapshot.lastLng!!,
                 platform = snapshot.platform,
             )
             Toast.makeText(this, "Spot pinned for Google Maps", Toast.LENGTH_SHORT).show()
@@ -227,36 +257,60 @@ class MainActivity : AppCompatActivity() {
         val hasLocation = hasPermission(Manifest.permission.ACCESS_FINE_LOCATION) ||
             hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
         if (!hasLocation) {
-            Toast.makeText(
-                this,
-                "Allow location access (tap Start Shift) to pin this spot.",
-                Toast.LENGTH_LONG,
-            ).show()
+            pinLocationPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                ),
+            )
             return
         }
 
-        LocationServices.getFusedLocationProviderClient(this).lastLocation
-            .addOnSuccessListener { loc ->
-                if (loc != null && DoorstepPinStore.isValidCoordinate(loc.latitude, loc.longitude)) {
-                    DoorstepPinStore.upsertPin(
-                        context = this,
-                        lat = loc.latitude,
-                        lng = loc.longitude,
-                        platform = snapshot.platform,
-                    )
-                    Toast.makeText(this, "Spot pinned for Google Maps", Toast.LENGTH_SHORT).show()
-                    renderDebugAndVoiceControls()
-                } else {
-                    Toast.makeText(
-                        this,
-                        "Still finding GPS — try again in a few seconds.",
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                }
+        fetchAndPinCurrentSpot()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun fetchAndPinCurrentSpot() {
+        val snapshot = ShiftStateStore.read(this)
+        NativeLocationHelper.fetchFreshOrCachedFix(this) { fix ->
+            if (fix != null && DoorstepPinStore.isValidCoordinate(fix.lat, fix.lng)) {
+                DoorstepPinStore.upsertPin(
+                    context = this,
+                    lat = fix.lat,
+                    lng = fix.lng,
+                    platform = snapshot.platform,
+                )
+                Toast.makeText(this, "Spot pinned for Google Maps", Toast.LENGTH_SHORT).show()
+                renderShiftState()
+                renderDebugAndVoiceControls()
+            } else {
+                Toast.makeText(
+                    this,
+                    "Unable to read GPS location right now. Make sure Location is turned on.",
+                    Toast.LENGTH_LONG,
+                ).show()
             }
-            .addOnFailureListener {
-                Toast.makeText(this, "Unable to read location right now.", Toast.LENGTH_SHORT).show()
-            }
+        }
+    }
+
+    private fun applySystemBarInsets(container: View) {
+        val baseLeft = container.paddingLeft
+        val baseTop = container.paddingTop
+        val baseRight = container.paddingRight
+        val baseBottom = container.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(container) { view, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
+            )
+            view.setPadding(
+                baseLeft + bars.left,
+                baseTop + bars.top,
+                baseRight + bars.right,
+                baseBottom + bars.bottom,
+            )
+            insets
+        }
+        ViewCompat.requestApplyInsets(container)
     }
 
     private fun dispatchTestVoiceAndBanner(notifyDenied: Boolean) {
