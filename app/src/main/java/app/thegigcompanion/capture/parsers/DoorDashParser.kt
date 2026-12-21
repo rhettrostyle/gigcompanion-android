@@ -221,6 +221,9 @@ class DoorDashParser : OfferParser {
         if (lower in BOILERPLATE_LABELS) return false
         if (BOILERPLATE_PREFIXES.any { lower.startsWith(it) }) return false
         if (MILES_OR_TIME_ONLY_REGEX.matches(trimmed)) return false
+        if (ParserUtils.extractMiles(listOf(trimmed)) != null || ParserUtils.extractEstimatedMinutes(listOf(trimmed)) != null) {
+            return false
+        }
         if (ParserUtils.extractGateCode(listOf(trimmed)) != null) return false
         if (trimmed.contains("leave at", ignoreCase = true) || trimmed.contains("hand it to me", ignoreCase = true)) {
             return false
@@ -272,6 +275,9 @@ class DoorDashParser : OfferParser {
             "add to ",
             "on your route",
             "high-paying",
+            "platinum",
+            "gold ",
+            "silver ",
             "your ",
             "gate ",
             "call ",

@@ -135,6 +135,30 @@ class DoorDashAndSparkParsersTest {
         assertFalse(parsed.deliveryNotes!!.contains("test@example.com"))
     }
 
+    @Test
+    fun doorDashParsesPlatinumHiddenTipPlusAndStackedParenthesizedMilesFixture() {
+        val stackedCtx = ScreenReadContext(
+            packageName = "com.dd.driver",
+            capturedAtMs = 60_000L,
+            visibleTexts = listOf(
+                "Platinum High-Paying Offer",
+                "\$15.70+ incl. tips",
+                "2 stops (6.3 mi) · 24 min",
+                "Panda Express",
+                "Accept",
+                "Decline",
+            ),
+        )
+        assertEquals(ScreenState.OFFER_CARD, doorDashParser.detectScreenState(stackedCtx))
+        val parsed = doorDashParser.parseScreen(stackedCtx)
+        assertNotNull(parsed)
+        assertEquals(15.70, parsed!!.payoutUsd!!, 0.001)
+        assertEquals(6.3, parsed.miles!!, 0.001)
+        assertEquals(24, parsed.estimatedMinutes)
+        assertEquals(2, parsed.stopCount)
+        assertEquals("Panda Express", parsed.merchantName)
+    }
+
     // --- Walmart Spark Tests ---
 
     @Test

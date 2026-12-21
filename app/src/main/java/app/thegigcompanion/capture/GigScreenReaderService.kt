@@ -6,7 +6,10 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.capture.parsers.DoorDashParser
+import app.thegigcompanion.capture.parsers.GrubhubParser
+import app.thegigcompanion.capture.parsers.InstacartParser
 import app.thegigcompanion.capture.parsers.SparkParser
+import app.thegigcompanion.capture.parsers.UberEatsParser
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
@@ -22,7 +25,13 @@ import java.util.Locale
  */
 class CompletionGpsTrigger(
     private val registry: OfferParserRegistry = OfferParserRegistry(
-        listOf(DoorDashParser(), SparkParser()),
+        listOf(
+            DoorDashParser(),
+            UberEatsParser(),
+            InstacartParser(),
+            GrubhubParser(),
+            SparkParser(),
+        ),
     ),
     private val cooldownMs: Long = DEFAULT_COOLDOWN_MS,
 ) {
@@ -126,7 +135,13 @@ class CompletionGpsTrigger(
 class GigScreenReaderService : AccessibilityService() {
 
     private val parserRegistry = OfferParserRegistry(
-        listOf(DoorDashParser(), SparkParser()),
+        listOf(
+            DoorDashParser(),
+            UberEatsParser(),
+            InstacartParser(),
+            GrubhubParser(),
+            SparkParser(),
+        ),
     )
     private val offerStateTracker = OfferStateTracker(registry = parserRegistry)
     private val completionGpsTrigger = CompletionGpsTrigger(registry = parserRegistry)

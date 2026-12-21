@@ -8,12 +8,13 @@ import java.util.Locale
  * Raw screen/notification text is processed strictly in-memory and never logged or persisted.
  */
 internal object ParserUtils {
-    private val DOLLAR_REGEX = Regex("""\$\s*(\d{1,4}(?:\.\d{1,2})?)""")
+    private val DOLLAR_REGEX = Regex("""\$\s*(\d{1,4}(?:\.\d{1,2})?)\+?""")
     private val PER_UNIT_DOLLAR_REGEX = Regex("""\$\s*\d+(?:\.\d{1,2})?\s*/\s*(?:mi|mile|hr|hour|item)""", RegexOption.IGNORE_CASE)
-    private val BREAKDOWN_LINE_REGEX = Regex("""\b(base pay|base|tip|tips|unconfirmed tip|promo|peak pay|incentive|extra earnings)\b""", RegexOption.IGNORE_CASE)
-    private val TOTAL_PAY_HINT_REGEX = Regex("""\b(total|guaranteed|est\.?|payout|offer|earnings)\b""", RegexOption.IGNORE_CASE)
+    private val BREAKDOWN_LINE_REGEX = Regex("""\b(base pay|batch pay|base|tip|tips|unconfirmed tip|promo|peak pay|incentive|extra earnings)\b""", RegexOption.IGNORE_CASE)
+    private val TOTAL_PAY_HINT_REGEX = Regex("""\b(total|guaranteed|est\.?|payout|offer|earnings|incl\.?\s*(?:expected\s*)?tips?)\b""", RegexOption.IGNORE_CASE)
 
-    private val MILES_REGEX = Regex("""(\d{1,3}(?:\.\d{1,2})?)\s*(?:mi|miles)\b""", RegexOption.IGNORE_CASE)
+    private val PAREN_MILES_REGEX = Regex("""\(\s*(\d{1,3}(?:\.\d{1,2})?)\s*(?:mi|miles?)\s*\)""", RegexOption.IGNORE_CASE)
+    private val MILES_REGEX = Regex("""(\d{1,3}(?:\.\d{1,2})?)\s*(?:mi|miles?)\b""", RegexOption.IGNORE_CASE)
     private val HOURS_MINS_REGEX = Regex("""(\d{1,2})\s*(?:hr|hrs|hour|hours)\s*(\d{1,2})\s*(?:min|mins|m)\b""", RegexOption.IGNORE_CASE)
     private val HOURS_ONLY_REGEX = Regex("""(\d{1,2})\s*(?:hr|hrs|hour|hours)\b""", RegexOption.IGNORE_CASE)
     private val MINS_REGEX = Regex("""(\d{1,3})\s*(?:min|mins|minute|minutes)\b""", RegexOption.IGNORE_CASE)
@@ -84,9 +85,15 @@ internal object ParserUtils {
     fun extractMiles(lines: List<String>): Double? {
         val matches = mutableListOf<Pair<Int, Double>>()
         for (line in lines) {
+            for (match in PAREN_MILES_REGEX.findAll(line)) {
+                val value = match.groupValues[1].toDoubleOrNull() ?: continue
+                if (value <= 0.0 || value > 250.0) continue
+                matches.add(3 to value)
+            }
             val isTotalHint = line.contains("total", ignoreCase = true) ||
                 line.contains("trip", ignoreCase = true) ||
-                line.contains("est", ignoreCase = true)
+                line.contains("est", ignoreCase = true) ||
+                line.contains("stop", ignoreCase = true)
             for (match in MILES_REGEX.findAll(line)) {
                 val value = match.groupValues[1].toDoubleOrNull() ?: continue
                 if (value <= 0.0 || value > 250.0) continue
