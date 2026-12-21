@@ -95,9 +95,10 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.activity:activity-ktx:1.10.1")
 
-    // Trusted Web Activity (TWA) & Chrome Custom Tabs
+    // Trusted Web Activity (TWA), Chrome Custom Tabs & Geolocation Delegation
     implementation("androidx.browser:browser:1.8.0")
     implementation("com.google.androidbrowserhelper:androidbrowserhelper:2.6.2")
+    implementation("com.google.androidbrowserhelper:locationdelegation:1.1.2")
 
     // Android Auto Car App Library (POI category + PlaceListMapTemplate)
     implementation("androidx.car.app:app:1.7.0")

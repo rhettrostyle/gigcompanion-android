@@ -19,6 +19,9 @@
     <string name="switch_advanced_debug">Advanced / Debug Mode</string>
     <string name="twa_host" translatable="false">thegigcompanion.app</string>
     <string name="twa_launch_url" translatable="false">https://thegigcompanion.app/app</string>
+    <string-array name="additional_trusted_origins" translatable="false">
+        <item>https://web.thegigcompanion.app</item>
+    </string-array>
     <string name="shift_channel_name">Shift GPS Tracking</string>
     <string name="shift_channel_desc">Persistent notification while GigCompanion tracks business shift mileage.</string>
     <string name="car_alert_channel_name">Driver Voice &amp; Heads-Up Alerts</string>

@@ -1,0 +1,115 @@
+package app.thegigcompanion.android.twa
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.os.RemoteException
+import android.util.Log
+import androidx.browser.trusted.TrustedWebActivityCallbackRemote
+import androidx.core.content.ContextCompat
+import com.google.androidbrowserhelper.locationdelegation.LocationDelegationExtraCommandHandler
+import com.google.androidbrowserhelper.trusted.DelegationService
+import com.google.androidbrowserhelper.trusted.ExtraCommandHandler
+
+/**
+ * Trusted Web Activity delegation service enabling Chrome to delegate
+ * `navigator.geolocation` permission checks and FusedLocationProvider fixes
+ * directly to the native GigCompanion Android app.
+ *
+ * Without this service registered under `TRUSTED_WEB_ACTIVITY_SERVICE`, Chrome
+ * running a verified TWA cannot delegate Android location updates and web
+ * geolocation calls can stall until `TIMEOUT`.
+ */
+class GigCompanionDelegationService : DelegationService() {
+    override fun onCreate() {
+        super.onCreate()
+        registerExtraCommandHandler(
+            GigCompanionLocationCommandHandler(
+                delegate = LocationDelegationExtraCommandHandler(),
+            ),
+        )
+    }
+}
+
+/**
+ * Wraps [LocationDelegationExtraCommandHandler] with an Android 14–16 Background
+ * Activity Launch (BAL) fast-path:
+ *
+ * In `locationdelegation:1.1.2`, `checkAndroidLocationPermission` always launches
+ * `PermissionRequestActivity` from the bound service even when location permission
+ * has already been granted. On Android 14+ (targetSdk 36), launching an Activity
+ * from a bound service can be throttled by BAL rules, causing Chrome's geolocation
+ * request to hang until `TIMEOUT`.
+ *
+ * When fine or coarse location is already granted, this handler replies directly
+ * through [TrustedWebActivityCallbackRemote] with zero Activity launch. Otherwise,
+ * and for `startLocation` / `stopLocation`, it delegates directly to
+ * [LocationDelegationExtraCommandHandler].
+ */
+internal class GigCompanionLocationCommandHandler(
+    private val delegate: ExtraCommandHandler,
+    private val hasLocationPermission: (Context) -> Boolean = ::hasNativeLocationPermission,
+    private val sendPermissionGrantedResult: (TrustedWebActivityCallbackRemote) -> Boolean = ::dispatchPermissionGranted,
+) : ExtraCommandHandler {
+
+    override fun handleExtraCommand(
+        context: Context,
+        commandName: String,
+        args: Bundle,
+        callback: TrustedWebActivityCallbackRemote?,
+    ): Bundle {
+        if (shouldFastPathPermissionCheck(
+                commandName = commandName,
+                hasCallback = callback != null,
+                permissionGranted = hasLocationPermission(context),
+            )
+        ) {
+            if (callback != null && sendPermissionGrantedResult(callback)) {
+                return Bundle().apply { putBoolean(KEY_SUCCESS, true) }
+            }
+        }
+        return delegate.handleExtraCommand(context, commandName, args, callback)
+    }
+
+    companion object {
+        private const val TAG = "GigLocationDelegation"
+        const val CHECK_LOCATION_PERMISSION_COMMAND = "checkAndroidLocationPermission"
+        const val START_LOCATION_COMMAND = "startLocation"
+        const val STOP_LOCATION_COMMAND = "stopLocation"
+        const val KEY_LOCATION_PERMISSION_RESULT = "locationPermissionResult"
+        const val KEY_SUCCESS = "success"
+
+        fun shouldFastPathPermissionCheck(
+            commandName: String,
+            hasCallback: Boolean,
+            permissionGranted: Boolean,
+        ): Boolean =
+            commandName == CHECK_LOCATION_PERMISSION_COMMAND && hasCallback && permissionGranted
+
+        fun hasNativeLocationPermission(context: Context): Boolean {
+            val fine = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_FINE_LOCATION,
+            ) == PackageManager.PERMISSION_GRANTED
+            val coarse = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+            ) == PackageManager.PERMISSION_GRANTED
+            return fine || coarse
+        }
+
+        private fun dispatchPermissionGranted(callback: TrustedWebActivityCallbackRemote): Boolean {
+            return try {
+                val result = Bundle().apply {
+                    putBoolean(KEY_LOCATION_PERMISSION_RESULT, true)
+                }
+                callback.runExtraCallback(CHECK_LOCATION_PERMISSION_COMMAND, result)
+                true
+            } catch (err: RemoteException) {
+                Log.w(TAG, "Failed to deliver cached location permission result to TWA", err)
+                false
+            }
+        }
+    }
+}
