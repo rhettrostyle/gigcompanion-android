@@ -1,0 +1,223 @@
+package app.thegigcompanion.capture
+
+import android.accessibilityservice.AccessibilityService
+import android.annotation.SuppressLint
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import app.thegigcompanion.android.location.ShiftStateStore
+import app.thegigcompanion.capture.parsers.DoorDashParser
+import app.thegigcompanion.capture.parsers.SparkParser
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
+import java.util.Locale
+
+/**
+ * Pure, testable controller for v1.3 Silent GPS-on-Completion capture.
+ *
+ * Strictly gated by `isShiftActive == true`. Detects delivery-completion screen cues or
+ * `ACTIVE_TRIP -> IDLE_WAITING` transitions on allowlisted gig apps to request one fresh
+ * `device_gps` fix (`accuracyMeters <= 25.0`) with ZERO photo scraping and ZERO raw screen
+ * text stored.
+ */
+class CompletionGpsTrigger(
+    private val registry: OfferParserRegistry = OfferParserRegistry(
+        listOf(DoorDashParser(), SparkParser()),
+    ),
+    private val cooldownMs: Long = DEFAULT_COOLDOWN_MS,
+) {
+    private val lastStateByPlatform = LinkedHashMap<GigPlatform, ScreenState>()
+    private val lastTriggerAtMsByPlatform = LinkedHashMap<GigPlatform, Long>()
+
+    /**
+     * Returns the triggering [GigPlatform] when a delivery-completion transition occurs
+     * while `isShiftActive == true`, or `null` otherwise.
+     */
+    fun shouldRequestCompletionGps(
+        context: ScreenReadContext,
+        isShiftActive: Boolean,
+    ): GigPlatform? {
+        if (!isShiftActive) return null
+        val platform = GigPlatform.fromPackage(context.packageName) ?: return null
+
+        val parser = registry.parserFor(platform)
+        val currentState = parser?.detectScreenState(context) ?: ScreenState.OTHER
+        val previousState = lastStateByPlatform[platform]
+        lastStateByPlatform[platform] = currentState
+
+        val joinedLower = buildString {
+            context.windowTitle?.let { append(it).append(' ') }
+            context.visibleTexts.forEach { append(it).append(' ') }
+            context.viewIdToText.values.forEach { append(it).append(' ') }
+        }.lowercase(Locale.US)
+
+        val matchedCompletionCue = COMPLETION_CUES.any { cue -> joinedLower.contains(cue) }
+        val transitionedActiveToIdle =
+            previousState == ScreenState.ACTIVE_TRIP && currentState == ScreenState.IDLE_WAITING
+
+        if (!matchedCompletionCue && !transitionedActiveToIdle) {
+            return null
+        }
+
+        val lastTriggerMs = lastTriggerAtMsByPlatform[platform]
+        if (lastTriggerMs != null && (context.capturedAtMs - lastTriggerMs) < cooldownMs) {
+            return null
+        }
+
+        lastTriggerAtMsByPlatform[platform] = context.capturedAtMs
+        return platform
+    }
+
+    /**
+     * Converts a fresh `device_gps` fix captured on delivery completion into an anonymized
+     * pin candidate if and only if `accuracyMeters <= 25.0` and coordinates are valid.
+     * Stores ZERO photo and ZERO raw screen text.
+     */
+    fun buildCompletionPinCandidate(fix: DeviceGpsFix?): AnonymizedPinCandidate? {
+        if (fix == null || !PinCaptureCoordinator.isValidCoordinate(fix.lat, fix.lng)) {
+            return null
+        }
+        if (!fix.accuracyMeters.isFinite() ||
+            fix.accuracyMeters < 0.0 ||
+            fix.accuracyMeters > PinCaptureCoordinator.MAX_ACCURACY_METERS
+        ) {
+            return null
+        }
+        return AnonymizedPinCandidate(
+            latitude = fix.lat,
+            longitude = fix.lng,
+            accuracyMeters = fix.accuracyMeters,
+            pinType = PinType.ENTRANCE,
+            source = PinSource.DEVICE_GPS,
+            capturedAtMs = fix.capturedAtMs,
+        )
+    }
+
+    fun reset() {
+        lastStateByPlatform.clear()
+        lastTriggerAtMsByPlatform.clear()
+    }
+
+    companion object {
+        const val DEFAULT_COOLDOWN_MS = 30_000L
+
+        private val COMPLETION_CUES = listOf(
+            "take a photo",
+            "complete delivery steps",
+            "confirm delivery",
+            "complete delivery",
+            "mark as delivered",
+            "drop-off complete",
+            "delivery complete",
+        )
+    }
+}
+
+/**
+ * Read-only v1.3 AccessibilityService scaffold (intentionally NOT registered in AndroidManifest.xml
+ * yet so the v1.2.0 Play Store release stays untouched).
+ *
+ * Strictly read-only:
+ * - Zero gesture injection, zero auto-tapping.
+ * - Zero camera frame or drop-off photo scraping from gig apps.
+ * - Zero raw screen text logging or persistence.
+ * - Silent GPS-on-completion is gated strictly on `ShiftStateStore.read(this).isActive == true`.
+ */
+class GigScreenReaderService : AccessibilityService() {
+
+    private val parserRegistry = OfferParserRegistry(
+        listOf(DoorDashParser(), SparkParser()),
+    )
+    private val offerStateTracker = OfferStateTracker(registry = parserRegistry)
+    private val completionGpsTrigger = CompletionGpsTrigger(registry = parserRegistry)
+
+    @Volatile
+    var onAnonymizedCompletionPin: ((GigPlatform, AnonymizedPinCandidate) -> Unit)? = null
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event == null) return
+        val pkg = event.packageName?.toString() ?: return
+        if (!GigPlatform.isAllowed(pkg)) return
+
+        val shiftSnapshot = ShiftStateStore.read(this)
+        val root = rootInActiveWindow ?: return
+        val visibleTexts = ArrayList<String>(48)
+        val viewIdToText = LinkedHashMap<String, String>(32)
+        collectVisibleTexts(root, visibleTexts, viewIdToText, depth = 0)
+
+        val screenContext = ScreenReadContext(
+            packageName = pkg,
+            capturedAtMs = System.currentTimeMillis(),
+            windowTitle = event.className?.toString(),
+            visibleTexts = visibleTexts,
+            viewIdToText = viewIdToText,
+            sourceEventType = event.eventType,
+        )
+
+        // Track read-only offer state transitions in-memory
+        offerStateTracker.onScreenRead(screenContext)
+
+        // Silent GPS-on-completion (strictly gated by active shift; zero photo, zero raw text stored)
+        val completedPlatform = completionGpsTrigger.shouldRequestCompletionGps(
+            context = screenContext,
+            isShiftActive = shiftSnapshot.isActive,
+        )
+        if (completedPlatform != null) {
+            requestSingleFreshCompletionFix(completedPlatform)
+        }
+    }
+
+    override fun onInterrupt() {
+        // Pure read-only service — nothing to interrupt.
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun requestSingleFreshCompletionFix(platform: GigPlatform) {
+        try {
+            val client = LocationServices.getFusedLocationProviderClient(this)
+            val cts = CancellationTokenSource()
+            client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cts.token)
+                .addOnSuccessListener { loc ->
+                    if (loc == null) return@addOnSuccessListener
+                    val speedMph = if (loc.hasSpeed()) loc.speed * 2.236936 else 0.0
+                    val fix = DeviceGpsFix(
+                        lat = loc.latitude,
+                        lng = loc.longitude,
+                        accuracyMeters = loc.accuracy.toDouble(),
+                        speedMph = speedMph,
+                        capturedAtMs = System.currentTimeMillis(),
+                    )
+                    val candidate = completionGpsTrigger.buildCompletionPinCandidate(fix)
+                    if (candidate != null) {
+                        onAnonymizedCompletionPin?.invoke(platform, candidate)
+                    }
+                }
+        } catch (_: SecurityException) {
+            // Permission not granted — silently ignore.
+        }
+    }
+
+    private fun collectVisibleTexts(
+        node: AccessibilityNodeInfo?,
+        texts: MutableList<String>,
+        viewIdToText: MutableMap<String, String>,
+        depth: Int,
+    ) {
+        if (node == null || depth > 14 || texts.size >= 80) return
+        val label = node.text?.toString()?.trim().orEmpty()
+        val desc = node.contentDescription?.toString()?.trim().orEmpty()
+        val value = label.ifEmpty { desc }
+        if (value.isNotEmpty()) {
+            texts.add(value)
+            val viewId = node.viewIdResourceName
+            if (!viewId.isNullOrBlank() && !viewIdToText.containsKey(viewId)) {
+                viewIdToText[viewId] = value
+            }
+        }
+        val childCount = node.childCount
+        for (i in 0 until childCount) {
+            val child = node.getChild(i) ?: continue
+            collectVisibleTexts(child, texts, viewIdToText, depth + 1)
+        }
+    }
+}
