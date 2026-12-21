@@ -2,6 +2,14 @@
 
 All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) are documented in this file.
 
+## [1.2.1] (Build 16) — 2026-12-20
+
+### TWA Location Delegation, Instant Native GPS Handoff & Edge-to-Edge Insets
+- **TWA Location Delegation (`GigCompanionDelegationService`):** Added `com.google.androidbrowserhelper:locationdelegation:1.1.2`, registered `.twa.GigCompanionDelegationService` (`TRUSTED_WEB_ACTIVITY_SERVICE`) + translucent `PermissionRequestActivity` and `ADDITIONAL_TRUSTED_ORIGINS` (`https://web.thegigcompanion.app`), added an Android 14–16 BAL permission fast-path preventing `TIMEOUT`, and kept `locationdelegation` classes intact under R8 (`proguard-rules.pro`).
+- **Native-to-TWA GPS Handoff (`NativeLocationHelper`, `GigCompanionBridge`, `TwaLauncherActivity`):** Shares `FusedLocationProviderClient` fixes from `MainActivity` directly into the TWA via local-only `#gc_lat=...&gc_lng=...&gc_acc=...` hash fragments and on-demand `gigcompanion://gc-request-gps` custom-scheme refreshes (plus `gcRequestGps` extraCommand).
+- **Status-Bar Inset Polish (`MainActivity` & `activity_main.xml`):** Applied `WindowInsetsCompat` (`systemBars() or displayCutout()`) padding to `rootContentContainer` so the `GIGCOMPANION` header clears the Android status bar clock and display cutout on Android 15/16.
+- **Unit Tests:** Added `TwaLocationDelegationTest` (7 JUnit tests) verifying BAL fast-path, manifest declarations, `#gc_lat` fragment formatting, safe return URL enforcement, and status-bar inset layout.
+
 ## [1.2.0] (Build 15) — 2026-12-20
 
 ### Milestone v1.1b — Simple Driver Mode (Zero-Jargon Consumer Polish)

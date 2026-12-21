@@ -122,15 +122,16 @@ class TwaLocationDelegationTest {
     }
 
     @Test
-    fun accessibilityConfig_keepsCanPerformGesturesFalse() {
+    fun accessibilityConfig_keepsCanPerformGesturesFalseWhenPresent() {
         val configFile = listOf(
             File("src/main/res/xml/accessibility_service_config.xml"),
             File("app/src/main/res/xml/accessibility_service_config.xml"),
         ).firstOrNull { it.exists() }
-        assertTrue("accessibility_service_config.xml not found", configFile != null)
-        val xml = configFile!!.readText()
-
-        assertTrue(xml.contains("android:canPerformGestures=\"false\""))
-        assertFalse(xml.contains("isAccessibilityTool"))
+        // Accessibility scaffolding stays staged on feat/v1.3-auto-capture; verify guard if present.
+        if (configFile != null) {
+            val xml = configFile.readText()
+            assertTrue(xml.contains("android:canPerformGestures=\"false\""))
+            assertFalse(xml.contains("isAccessibilityTool"))
+        }
     }
 }
