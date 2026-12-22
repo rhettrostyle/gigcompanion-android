@@ -58,6 +58,7 @@ Native Android Kotlin companion for **GigCompanion** ([thegigcompanion.app](http
 - **Plain-English, Zero-Setup Driver UI:** Every new native or Android Auto feature must ship with concise, glanceable driver copy (`"Take It — $24/hr"` / `"Pass — $9/hr"`, one-tap `"Pin This Spot"`, smart vehicle presets) and zero required manual setup.
 - **Gate All Diagnostics Behind `Settings → Advanced / Debug`:** Keep parser logs, raw `lat/lng` coordinates, geohashes, GPS fix counters, confidence scores, sync bridge actions, and voice/banner test triggers hidden unless `advanced_debug_mode` is toggled ON.
 
-## Versioning Convention
-- `versionCode` in `app/build.gradle.kts` starts at `13` (aligned with the main project build cadence) and **must increment by `+1` on every APK/AAB build** so Android upgrades install cleanly over previous builds.
-- `versionName` follows SemVer (`1.1.0`, `1.1.1`, ...) or milestone tags (`v1.1a.<build>`), updated alongside `CHANGELOG.md` on every release.
+## Versioning & Release Sync (Single Release Rule)
+- **Shared Semantic Version:** Web/PWA (`~/gigcompanion/package.json`, `~/gigcompanion/web/package.json`, and the in-app Settings badge) and Android (`app/build.gradle.kts` `versionName`) share the **exact same semantic version** (currently `1.3.0`).
+- **Monotonic `versionCode`:** Android `versionCode` increments by **`+1`** for every Play or internal release (currently `17`) so upgrades install cleanly without `INSTALL_FAILED_VERSION_DOWNGRADE`.
+- **Update Both Repos Together:** Before every build or deployment, run the single bump script in `~/gigcompanion` (`npm run version:sync -- <semver> <versionCode>`, e.g. `npm run version:sync -- 1.3.1 18`) and verify with `npm run version:check`, updating `CHANGELOG.md` alongside each release.
