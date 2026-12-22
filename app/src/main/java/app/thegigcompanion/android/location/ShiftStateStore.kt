@@ -2,6 +2,7 @@ package app.thegigcompanion.android.location
 
 import android.content.Context
 import android.content.SharedPreferences
+import app.thegigcompanion.capture.DoorDashCompletionSummary
 import java.util.UUID
 
 enum class SimpleVehiclePreset(
@@ -255,6 +256,69 @@ object ShiftStateStore {
             .putLong(KEY_NET_PER_HR_BITS, netPerHourUsd.toRawBits())
             .putInt(KEY_ACCEPTED_ORDERS, acceptedOrders.coerceAtLeast(0))
             .apply()
+        return read(context)
+    }
+
+    /**
+     * Pure shift-total reconciliation for a read-only [DoorDashCompletionSummary].
+     * Strictly gated behind `current.isActive == true` and never overwrites pre-order
+     * offer miles or delivery/gate-code notes with nulls.
+     */
+    fun applyDoorDashCompletionSummary(
+        current: ShiftSnapshot,
+        summary: DoorDashCompletionSummary,
+    ): ShiftSnapshot {
+        if (!current.isActive) return current
+
+        val updatedEarnings = when {
+            summary.dashTotal != null -> maxOf(current.earningsUsd, summary.dashTotal.coerceAtLeast(0.0))
+            summary.offerPayout != null -> current.earningsUsd + summary.offerPayout.coerceAtLeast(0.0)
+            else -> current.earningsUsd
+        }
+        val updatedAcceptedOrders = summary.offersAccepted
+            ?.let { maxOf(current.acceptedOrders, it.coerceAtLeast(0)) }
+            ?: (current.acceptedOrders + 1)
+        val updatedNetPerHour = if (
+            summary.onlineTimeMinutes != null &&
+            summary.onlineTimeMinutes > 0 &&
+            updatedEarnings > 0.0
+        ) {
+            updatedEarnings / (summary.onlineTimeMinutes.toDouble() / 60.0)
+        } else {
+            current.netPerHourUsd
+        }
+        val updatedActiveOffer = current.activeOffer?.let { active ->
+            if (active.platform.equals("DoorDash", ignoreCase = true) && summary.offerPayout != null) {
+                active.copy(payoutUsd = summary.offerPayout.coerceAtLeast(0.0))
+            } else {
+                active
+            }
+        }
+
+        return current.copy(
+            earningsUsd = updatedEarnings,
+            netPerHourUsd = updatedNetPerHour,
+            acceptedOrders = updatedAcceptedOrders,
+            activeOffer = updatedActiveOffer,
+        )
+    }
+
+    @Synchronized
+    fun recordDoorDashCompletion(
+        context: Context,
+        summary: DoorDashCompletionSummary,
+    ): ShiftSnapshot {
+        val current = read(context)
+        if (!current.isActive) return current
+        val updated = applyDoorDashCompletionSummary(current, summary)
+        val editor = prefs(context).edit()
+            .putLong(KEY_EARNINGS_BITS, updated.earningsUsd.coerceAtLeast(0.0).toRawBits())
+            .putLong(KEY_NET_PER_HR_BITS, updated.netPerHourUsd.toRawBits())
+            .putInt(KEY_ACCEPTED_ORDERS, updated.acceptedOrders.coerceAtLeast(0))
+        if (updated.activeOffer != null && updated.activeOffer.payoutUsd != current.activeOffer?.payoutUsd) {
+            editor.putLong(KEY_OFFER_PAYOUT_BITS, updated.activeOffer.payoutUsd.toRawBits())
+        }
+        editor.apply()
         return read(context)
     }
 

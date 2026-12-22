@@ -145,9 +145,13 @@ class GigScreenReaderService : AccessibilityService() {
     )
     private val offerStateTracker = OfferStateTracker(registry = parserRegistry)
     private val completionGpsTrigger = CompletionGpsTrigger(registry = parserRegistry)
+    private var lastActiveShiftId: String? = null
 
     @Volatile
     var onAnonymizedCompletionPin: ((GigPlatform, AnonymizedPinCandidate) -> Unit)? = null
+
+    @Volatile
+    var onDoorDashCompletionReconciled: ((ResolvedOfferEvent) -> Unit)? = null
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
@@ -155,6 +159,10 @@ class GigScreenReaderService : AccessibilityService() {
         if (!GigPlatform.isAllowed(pkg)) return
 
         val shiftSnapshot = ShiftStateStore.read(this)
+        if (shiftSnapshot.isActive && shiftSnapshot.shiftId != lastActiveShiftId) {
+            offerStateTracker.resetShift()
+            lastActiveShiftId = shiftSnapshot.shiftId
+        }
         val root = rootInActiveWindow ?: return
         val visibleTexts = ArrayList<String>(48)
         val viewIdToText = LinkedHashMap<String, String>(32)
@@ -169,8 +177,21 @@ class GigScreenReaderService : AccessibilityService() {
             sourceEventType = event.eventType,
         )
 
-        // Track read-only offer state transitions in-memory
-        offerStateTracker.onScreenRead(screenContext)
+        // Track read-only offer state transitions & gated DoorDash completion summaries in-memory
+        val resolvedEvent = offerStateTracker.onScreenRead(
+            context = screenContext,
+            isShiftActive = shiftSnapshot.isActive,
+        )
+        if (shiftSnapshot.isActive &&
+            resolvedEvent?.outcome == OfferOutcome.COMPLETED &&
+            resolvedEvent.completionSummary != null
+        ) {
+            ShiftStateStore.recordDoorDashCompletion(
+                context = this,
+                summary = resolvedEvent.completionSummary,
+            )
+            onDoorDashCompletionReconciled?.invoke(resolvedEvent)
+        }
 
         // Silent GPS-on-completion (strictly gated by active shift; zero photo, zero raw text stored)
         val completedPlatform = completionGpsTrigger.shouldRequestCompletionGps(

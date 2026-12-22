@@ -8,6 +8,7 @@ enum class OfferOutcome {
     ACCEPTED,
     DECLINED,
     TIMED_OUT,
+    COMPLETED,
     UNKNOWN,
 }
 

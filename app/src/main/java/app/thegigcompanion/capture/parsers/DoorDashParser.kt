@@ -1,6 +1,7 @@
 package app.thegigcompanion.capture.parsers
 
 import app.thegigcompanion.capture.CaptureSource
+import app.thegigcompanion.capture.DoorDashCompletionSummary
 import app.thegigcompanion.capture.GigPlatform
 import app.thegigcompanion.capture.NotificationPayload
 import app.thegigcompanion.capture.OfferParser
@@ -13,8 +14,15 @@ import java.util.Locale
  * Read-only DoorDash Dasher (`com.dd.driver`) offer & drop-off note parser.
  * Processes visible text strictly in-memory; never logs or stores raw screen/notification text.
  */
-class DoorDashParser : OfferParser {
+class DoorDashParser(
+    private val completionSummaryParser: DoorDashCompletionSummaryParser = DoorDashCompletionSummaryParser(),
+) : OfferParser {
     override val platform: GigPlatform = GigPlatform.DOORDASH
+
+    fun parseCompletionSummary(
+        context: ScreenReadContext,
+        isShiftActive: Boolean,
+    ): DoorDashCompletionSummary? = completionSummaryParser.parse(context, isShiftActive)
 
     override fun parseNotification(payload: NotificationPayload): OfferSnapshot? {
         if (GigPlatform.fromPackage(payload.packageName) != platform) return null
