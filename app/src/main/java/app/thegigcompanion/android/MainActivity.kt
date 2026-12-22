@@ -2,15 +2,22 @@ package app.thegigcompanion.android
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.View
+import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -20,6 +27,11 @@ import app.thegigcompanion.android.auto.CarAlertCoordinator
 import app.thegigcompanion.android.auto.CarNotificationHelper
 import app.thegigcompanion.android.auto.CarTtsManager
 import app.thegigcompanion.android.data.DoorstepPinStore
+import app.thegigcompanion.android.feedback.AttachmentReadResult
+import app.thegigcompanion.android.feedback.FeedbackAttachment
+import app.thegigcompanion.android.feedback.FeedbackClient
+import app.thegigcompanion.android.feedback.FeedbackMetadata
+import app.thegigcompanion.android.feedback.FeedbackSubmitResult
 import app.thegigcompanion.android.location.ActiveOfferSnapshot
 import app.thegigcompanion.android.location.NativeLocationHelper
 import app.thegigcompanion.android.location.ShiftLocationService
@@ -27,8 +39,10 @@ import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.android.location.SimpleVehiclePreset
 import app.thegigcompanion.android.twa.GigCompanionBridge
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import java.util.Locale
+import java.util.concurrent.Executors
 
 /**
  * Native GigCompanion Shell (Simple Driver Mode by default; Advanced / Debug opt-in):
@@ -54,7 +68,27 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnPresetScooter: MaterialButton
     private lateinit var btnToggleTts: MaterialButton
     private lateinit var btnTestVoiceBanner: MaterialButton
+    private lateinit var btnSendFeedback: MaterialButton
     private lateinit var switchAdvancedDebug: MaterialSwitch
+
+    private val feedbackExecutor = Executors.newSingleThreadExecutor()
+    private var activeFeedbackAttachment: FeedbackAttachment? = null
+    private var activeFeedbackAttachmentCallback: ((AttachmentReadResult?) -> Unit)? = null
+
+    private val feedbackPhotoPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        feedbackExecutor.execute {
+            val result = FeedbackClient.readAttachmentFromUri(applicationContext, uri)
+            runOnUiThread {
+                if (result is AttachmentReadResult.Valid) {
+                    activeFeedbackAttachment = result.attachment
+                }
+                activeFeedbackAttachmentCallback?.invoke(result)
+            }
+        }
+    }
 
     private val shiftPrefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         runOnUiThread {
@@ -133,6 +167,7 @@ class MainActivity : AppCompatActivity() {
         btnPresetScooter = findViewById(R.id.btnPresetScooter)
         btnToggleTts = findViewById(R.id.btnToggleTts)
         btnTestVoiceBanner = findViewById(R.id.btnTestVoiceBanner)
+        btnSendFeedback = findViewById(R.id.btnSendFeedback)
         switchAdvancedDebug = findViewById(R.id.switchAdvancedDebug)
 
         CarTtsManager.init(this)
@@ -200,6 +235,10 @@ class MainActivity : AppCompatActivity() {
             } else {
                 dispatchTestVoiceAndBanner(notifyDenied = false)
             }
+        }
+
+        btnSendFeedback.setOnClickListener {
+            showFeedbackDialog()
         }
 
         switchAdvancedDebug.setOnCheckedChangeListener { _, isChecked ->
@@ -461,4 +500,164 @@ class MainActivity : AppCompatActivity() {
 
     private fun hasPermission(permission: String): Boolean =
         ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
+    private fun showFeedbackDialog() {
+        activeFeedbackAttachment = null
+        val dialogView = layoutInflater.inflate(R.layout.dialog_feedback, null)
+        val etDescription = dialogView.findViewById<EditText>(R.id.etFeedbackDescription)
+        val tvCharCount = dialogView.findViewById<TextView>(R.id.tvFeedbackCharCount)
+        val btnPickScreenshot = dialogView.findViewById<MaterialButton>(R.id.btnPickFeedbackScreenshot)
+        val btnRemoveScreenshot = dialogView.findViewById<MaterialButton>(R.id.btnRemoveFeedbackScreenshot)
+        val tvAttachmentInfo = dialogView.findViewById<TextView>(R.id.tvFeedbackAttachmentInfo)
+        val progressRow = dialogView.findViewById<View>(R.id.feedbackProgressRow)
+        val tvStatus = dialogView.findViewById<TextView>(R.id.tvFeedbackStatus)
+        val btnOpenIssue = dialogView.findViewById<MaterialButton>(R.id.btnOpenFeedbackIssue)
+        val btnCancel = dialogView.findViewById<MaterialButton>(R.id.btnCancelFeedback)
+        val btnSubmit = dialogView.findViewById<MaterialButton>(R.id.btnSubmitFeedback)
+
+        val emerald = ContextCompat.getColor(this, R.color.gc_emerald)
+        val crimson = ContextCompat.getColor(this, R.color.gc_crimson)
+        val muted = ContextCompat.getColor(this, R.color.gc_text_muted)
+
+        val dialog: AlertDialog = MaterialAlertDialogBuilder(this)
+            .setView(dialogView)
+            .setCancelable(true)
+            .create()
+
+        etDescription.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                val len = s?.length ?: 0
+                tvCharCount.text = String.format(Locale.US, "%d / %d", len, FeedbackClient.MAX_DESCRIPTION_CHARS)
+            }
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+
+        fun renderAttachmentUi(errorMessage: String? = null) {
+            val att = activeFeedbackAttachment
+            if (errorMessage != null) {
+                tvAttachmentInfo.text = errorMessage
+                tvAttachmentInfo.setTextColor(crimson)
+                btnRemoveScreenshot.visibility = if (att != null) View.VISIBLE else View.GONE
+            } else if (att != null) {
+                val kb = att.bytes.size / 1024.0
+                val sizeStr = if (kb >= 1024.0) {
+                    String.format(Locale.US, "%.2f MB", kb / 1024.0)
+                } else {
+                    String.format(Locale.US, "%.1f KB", kb)
+                }
+                tvAttachmentInfo.text = "Attached: ${att.fileName} ($sizeStr)"
+                tvAttachmentInfo.setTextColor(emerald)
+                btnRemoveScreenshot.visibility = View.VISIBLE
+            } else {
+                tvAttachmentInfo.text = getString(R.string.feedback_attachment_hint)
+                tvAttachmentInfo.setTextColor(muted)
+                btnRemoveScreenshot.visibility = View.GONE
+            }
+        }
+
+        activeFeedbackAttachmentCallback = { res ->
+            when (res) {
+                is AttachmentReadResult.Valid -> renderAttachmentUi(null)
+                is AttachmentReadResult.Invalid -> renderAttachmentUi(res.errorMessage)
+                null -> renderAttachmentUi(null)
+            }
+        }
+
+        btnPickScreenshot.setOnClickListener {
+            feedbackPhotoPickerLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+            )
+        }
+
+        btnRemoveScreenshot.setOnClickListener {
+            activeFeedbackAttachment = null
+            renderAttachmentUi(null)
+        }
+
+        btnCancel.setOnClickListener {
+            dialog.dismiss()
+        }
+
+        btnSubmit.setOnClickListener {
+            val cleanDesc = FeedbackClient.validateDescription(etDescription.text?.toString())
+            if (cleanDesc == null) {
+                tvStatus.visibility = View.VISIBLE
+                tvStatus.setTextColor(crimson)
+                tvStatus.text = "Please describe what happened (1 to ${FeedbackClient.MAX_DESCRIPTION_CHARS} characters)."
+                return@setOnClickListener
+            }
+
+            val snapshot = ShiftStateStore.read(this)
+            val deviceModel = listOf(Build.MANUFACTURER.orEmpty().trim(), Build.MODEL.orEmpty().trim())
+                .filter { it.isNotEmpty() }
+                .joinToString(" ")
+                .ifEmpty { "Android Device" }
+            val metadata = FeedbackMetadata(
+                appVersion = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                branch = "feat/v1.3-auto-capture",
+                androidVersion = Build.VERSION.RELEASE ?: Build.VERSION.SDK_INT.toString(),
+                deviceModel = deviceModel,
+                isShiftActive = snapshot.isActive,
+                currentRoute = "android/MainActivity",
+            )
+            val attachmentSnapshot = activeFeedbackAttachment
+
+            progressRow.visibility = View.VISIBLE
+            tvStatus.visibility = View.GONE
+            btnOpenIssue.visibility = View.GONE
+            etDescription.isEnabled = false
+            btnPickScreenshot.isEnabled = false
+            btnRemoveScreenshot.isEnabled = false
+            btnSubmit.isEnabled = false
+            btnCancel.isEnabled = false
+            dialog.setCancelable(false)
+
+            feedbackExecutor.execute {
+                val result = FeedbackClient.submitFeedback(
+                    description = cleanDesc,
+                    metadata = metadata,
+                    attachment = attachmentSnapshot,
+                )
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    progressRow.visibility = View.GONE
+                    btnCancel.isEnabled = true
+                    dialog.setCancelable(true)
+
+                    when (result) {
+                        is FeedbackSubmitResult.Success -> {
+                            tvStatus.visibility = View.VISIBLE
+                            tvStatus.setTextColor(emerald)
+                            val numSuffix = result.issueNumber?.let { " · Issue #$it" } ?: ""
+                            tvStatus.text = "Thanks! Feedback sent$numSuffix."
+                            if (!result.issueUrl.isNullOrBlank()) {
+                                btnOpenIssue.visibility = View.VISIBLE
+                                btnOpenIssue.setOnClickListener {
+                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(result.issueUrl)))
+                                }
+                            }
+                            btnSubmit.visibility = View.GONE
+                        }
+                        is FeedbackSubmitResult.Error -> {
+                            tvStatus.visibility = View.VISIBLE
+                            tvStatus.setTextColor(crimson)
+                            tvStatus.text = result.message
+                            etDescription.isEnabled = true
+                            btnPickScreenshot.isEnabled = true
+                            btnRemoveScreenshot.isEnabled = true
+                            btnSubmit.isEnabled = true
+                        }
+                    }
+                }
+            }
+        }
+
+        dialog.setOnDismissListener {
+            activeFeedbackAttachment = null
+            activeFeedbackAttachmentCallback = null
+        }
+
+        dialog.show()
+    }
 }

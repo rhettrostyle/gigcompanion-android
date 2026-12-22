@@ -29,6 +29,18 @@
     <string name="cta_test_voice_banner">Test Voice &amp; Banner</string>
     <string name="cta_tts_on">Voice Alerts: On</string>
     <string name="cta_tts_off">Voice Alerts: Muted</string>
+    <string name="cta_send_feedback">Send Feedback / Report Issue</string>
+    <string name="feedback_dialog_title">Send Feedback / Report Issue</string>
+    <string name="feedback_dialog_subtitle">Spot a bug or rough screen? Tell us and optionally attach a screenshot.</string>
+    <string name="feedback_description_label">What happened? *</string>
+    <string name="feedback_description_hint">Describe the issue or suggestion (max 2000 chars)...</string>
+    <string name="feedback_attach_screenshot">Attach Screenshot</string>
+    <string name="feedback_remove_screenshot">Remove</string>
+    <string name="feedback_attachment_hint">Optional PNG, JPEG, or WebP (max 5 MB). Uses Android Photo Picker.</string>
+    <string name="feedback_sending">Sending feedback...</string>
+    <string name="feedback_open_issue">Open Issue on GitHub</string>
+    <string name="feedback_cancel">Close</string>
+    <string name="feedback_submit">Send Feedback</string>
     <string name="accessibility_service_description">Read-only offer helper for DoorDash, Uber Eats, Instacart, Grubhub, and Walmart Spark. Reads visible offer payout, mileage, and drop-off notes to calculate net pay and show saved doorstep notes. Never auto-taps buttons and never reads personal messages.</string>
     <string name="asset_statements" translatable="false">[{
         \"relation\": [\"delegate_permission/common.handle_all_urls\"],

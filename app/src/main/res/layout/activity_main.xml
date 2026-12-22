@@ -340,5 +340,20 @@
                     android:visibility="gone" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
+
+        <!-- Send Feedback / Report Issue (Native Photo Picker, Zero Storage Permissions) -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnSendFeedback"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:layout_marginTop="14dp"
+            android:text="@string/cta_send_feedback"
+            android:textAllCaps="false"
+            android:textColor="@color/gc_emerald"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            app:cornerRadius="12dp"
+            app:strokeColor="@color/gc_surface_border" />
     </LinearLayout>
 </ScrollView>
