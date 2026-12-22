@@ -58,6 +58,24 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- In-app TWA Settings -> Native Auto-Capture & Permissions Controls -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="gigcompanion"
+                    android:host="gc-permissions" />
+            </intent-filter>
+            <!-- In-app TWA Settings -> Native Rerun Initial Setup (Full Permission Registry) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="gigcompanion"
+                    android:host="gc-rerun-setup" />
+            </intent-filter>
         </activity>
 
         <!-- Full-Screen Trusted Web Activity (TWA) wrapping https://thegigcompanion.app/app -->

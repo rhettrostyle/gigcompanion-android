@@ -23,6 +23,12 @@ object GigCompanionBridge {
     const val CUSTOM_SCHEME = "gigcompanion"
     const val GPS_REQUEST_HOST = "gc-request-gps"
     const val SHIFT_SYNC_HOST = "gc-shift-sync"
+    const val PERMISSIONS_HOST = "gc-permissions"
+    const val RERUN_SETUP_HOST = "gc-rerun-setup"
+    const val EXTRA_OPEN_MODE = "gc_open_mode"
+    const val EXTRA_RETURN_URL = "gc_return_url"
+    const val OPEN_MODE_PERMISSIONS = "permissions"
+    const val OPEN_MODE_RERUN_SETUP = "rerun_setup"
     const val FRAGMENT_LAT_KEY = "gc_lat"
     const val FRAGMENT_LNG_KEY = "gc_lng"
     const val FRAGMENT_ACC_KEY = "gc_acc"
@@ -137,6 +143,16 @@ object GigCompanionBridge {
     fun isShiftSyncUri(scheme: String?, host: String?): Boolean {
         return scheme.equals(CUSTOM_SCHEME, ignoreCase = true) &&
             host.equals(SHIFT_SYNC_HOST, ignoreCase = true)
+    }
+
+    fun isPermissionsUri(scheme: String?, host: String?): Boolean {
+        return scheme.equals(CUSTOM_SCHEME, ignoreCase = true) &&
+            host.equals(PERMISSIONS_HOST, ignoreCase = true)
+    }
+
+    fun isRerunSetupUri(scheme: String?, host: String?): Boolean {
+        return scheme.equals(CUSTOM_SCHEME, ignoreCase = true) &&
+            host.equals(RERUN_SETUP_HOST, ignoreCase = true)
     }
 
     fun resolveSafeReturnUrl(rawReturnUrl: String?): String {

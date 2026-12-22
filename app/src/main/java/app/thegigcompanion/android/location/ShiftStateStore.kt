@@ -114,6 +114,7 @@ object ShiftStateStore {
     private const val KEY_WEAR_RATE_PER_MILE_BITS = "wear_rate_per_mile_bits"
     private const val KEY_AUTO_CAPTURE_DISCLOSURE_ACCEPTED = "auto_capture_disclosure_accepted"
     private const val KEY_AUTO_CAPTURE_DISCLOSURE_ACCEPTED_AT = "auto_capture_disclosure_accepted_at_ms"
+    private const val KEY_DISMISSED_PERMISSION_IDS = "dismissed_permission_ids"
     const val DEFAULT_WEAR_RATE_PER_MILE_USD = 0.10
     private const val KEY_HAS_OFFER = "has_active_offer"
     private const val KEY_OFFER_TITLE = "offer_title"
@@ -249,6 +250,27 @@ object ShiftStateStore {
         prefs(context).edit()
             .putBoolean(KEY_AUTO_CAPTURE_DISCLOSURE_ACCEPTED, false)
             .remove(KEY_AUTO_CAPTURE_DISCLOSURE_ACCEPTED_AT)
+            .apply()
+    }
+
+    fun getDismissedPermissionIds(context: Context): Set<String> {
+        val raw = prefs(context).getStringSet(KEY_DISMISSED_PERMISSION_IDS, emptySet())
+        return raw?.toSet() ?: emptySet()
+    }
+
+    @Synchronized
+    fun markPermissionDismissed(context: Context, permissionId: String): Set<String> {
+        val next = getDismissedPermissionIds(context) + permissionId
+        prefs(context).edit()
+            .putStringSet(KEY_DISMISSED_PERMISSION_IDS, next)
+            .apply()
+        return next
+    }
+
+    @Synchronized
+    fun clearDismissedPermissionIds(context: Context) {
+        prefs(context).edit()
+            .remove(KEY_DISMISSED_PERMISSION_IDS)
             .apply()
     }
 
