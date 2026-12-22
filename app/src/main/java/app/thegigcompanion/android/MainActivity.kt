@@ -38,6 +38,9 @@ import app.thegigcompanion.android.location.ShiftLocationService
 import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.android.location.SimpleVehiclePreset
 import app.thegigcompanion.android.twa.GigCompanionBridge
+import app.thegigcompanion.capture.AutoCaptureConsentManager
+import app.thegigcompanion.capture.AutoCapturePermissionType
+import app.thegigcompanion.capture.PermissionTapAction
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
@@ -70,6 +73,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnTestVoiceBanner: MaterialButton
     private lateinit var btnSendFeedback: MaterialButton
     private lateinit var switchAdvancedDebug: MaterialSwitch
+    private lateinit var rowPermAccessibility: View
+    private lateinit var rowPermNotificationListener: View
+    private lateinit var rowPermOverlayFallback: View
+    private lateinit var tvPermAccessibilityStatus: TextView
+    private lateinit var tvPermNotificationListenerStatus: TextView
+    private lateinit var tvPermOverlayFallbackStatus: TextView
 
     private val feedbackExecutor = Executors.newSingleThreadExecutor()
     private var activeFeedbackAttachment: FeedbackAttachment? = null
@@ -169,6 +178,12 @@ class MainActivity : AppCompatActivity() {
         btnTestVoiceBanner = findViewById(R.id.btnTestVoiceBanner)
         btnSendFeedback = findViewById(R.id.btnSendFeedback)
         switchAdvancedDebug = findViewById(R.id.switchAdvancedDebug)
+        rowPermAccessibility = findViewById(R.id.rowPermAccessibility)
+        rowPermNotificationListener = findViewById(R.id.rowPermNotificationListener)
+        rowPermOverlayFallback = findViewById(R.id.rowPermOverlayFallback)
+        tvPermAccessibilityStatus = findViewById(R.id.tvPermAccessibilityStatus)
+        tvPermNotificationListenerStatus = findViewById(R.id.tvPermNotificationListenerStatus)
+        tvPermOverlayFallbackStatus = findViewById(R.id.tvPermOverlayFallbackStatus)
 
         CarTtsManager.init(this)
         CarNotificationHelper.ensureAlertChannel(this)
@@ -241,6 +256,16 @@ class MainActivity : AppCompatActivity() {
             showFeedbackDialog()
         }
 
+        rowPermAccessibility.setOnClickListener {
+            handleAutoCapturePermissionTap(AutoCapturePermissionType.ACCESSIBILITY)
+        }
+        rowPermNotificationListener.setOnClickListener {
+            handleAutoCapturePermissionTap(AutoCapturePermissionType.NOTIFICATION_LISTENER)
+        }
+        rowPermOverlayFallback.setOnClickListener {
+            handleAutoCapturePermissionTap(AutoCapturePermissionType.OVERLAY_FALLBACK)
+        }
+
         switchAdvancedDebug.setOnCheckedChangeListener { _, isChecked ->
             if (ShiftStateStore.isAdvancedDebugMode(this) != isChecked) {
                 ShiftStateStore.setAdvancedDebugMode(this, isChecked)
@@ -256,6 +281,12 @@ class MainActivity : AppCompatActivity() {
         renderShiftState()
         renderVehiclePresets()
         renderDebugAndVoiceControls()
+        renderAutoCapturePermissionStatus()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        renderAutoCapturePermissionStatus()
     }
 
     override fun onStop() {
@@ -500,6 +531,78 @@ class MainActivity : AppCompatActivity() {
 
     private fun hasPermission(permission: String): Boolean =
         ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
+    private fun renderAutoCapturePermissionStatus() {
+        val status = AutoCaptureConsentManager.readPermissionStatus(this)
+        bindPermissionPill(tvPermAccessibilityStatus, status.accessibilityEnabled)
+        bindPermissionPill(tvPermNotificationListenerStatus, status.notificationListenerEnabled)
+        bindPermissionPill(tvPermOverlayFallbackStatus, status.overlayFallbackEnabled)
+    }
+
+    private fun bindPermissionPill(view: TextView, enabled: Boolean) {
+        val emerald = ContextCompat.getColor(this, R.color.gc_emerald)
+        val amber = ContextCompat.getColor(this, R.color.gc_amber)
+        view.text = getString(if (enabled) R.string.perm_status_on else R.string.perm_status_off)
+        view.setTextColor(if (enabled) emerald else amber)
+    }
+
+    private fun handleAutoCapturePermissionTap(target: AutoCapturePermissionType) {
+        val status = AutoCaptureConsentManager.readPermissionStatus(this)
+        val isEnabled = when (target) {
+            AutoCapturePermissionType.ACCESSIBILITY -> status.accessibilityEnabled
+            AutoCapturePermissionType.NOTIFICATION_LISTENER -> status.notificationListenerEnabled
+            AutoCapturePermissionType.OVERLAY_FALLBACK -> status.overlayFallbackEnabled
+        }
+
+        when (AutoCaptureConsentManager.resolveToggleTapAction(isEnabled)) {
+            PermissionTapAction.OPEN_SETTINGS_DIRECTLY -> {
+                launchAndroidPermissionSettings(
+                    AutoCaptureConsentManager.buildSettingsIntent(this, target),
+                )
+            }
+            PermissionTapAction.SHOW_PROMINENT_DISCLOSURE -> {
+                showProminentDisclosureDialog(target)
+            }
+        }
+    }
+
+    private fun showProminentDisclosureDialog(target: AutoCapturePermissionType) {
+        val dialogView = layoutInflater.inflate(R.layout.dialog_prominent_disclosure, null)
+        val btnAgree = dialogView.findViewById<MaterialButton>(R.id.btnDisclosureAgree)
+        val btnNotNow = dialogView.findViewById<MaterialButton>(R.id.btnDisclosureNotNow)
+
+        val dialog: AlertDialog = MaterialAlertDialogBuilder(this)
+            .setView(dialogView)
+            .setCancelable(true)
+            .create()
+
+        btnNotNow.setOnClickListener {
+            // Play Policy pol-2: Never record consent on "Not Now"; keep all manual flows 100% functional.
+            AutoCaptureConsentManager.onDisclosureDeclined()
+            dialog.dismiss()
+        }
+
+        btnAgree.setOnClickListener {
+            // Play Policy pol-1: Record explicit disclosure acceptance, then open requested Settings screen.
+            val intent = AutoCaptureConsentManager.recordAcceptedAndBuildIntent(this, target)
+            dialog.dismiss()
+            launchAndroidPermissionSettings(intent)
+        }
+
+        dialog.show()
+    }
+
+    private fun launchAndroidPermissionSettings(intent: Intent) {
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+            Toast.makeText(
+                this,
+                "Unable to open this Android Settings screen on this device.",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
 
     private fun showFeedbackDialog() {
         activeFeedbackAttachment = null

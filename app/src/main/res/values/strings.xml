@@ -41,6 +41,28 @@
     <string name="feedback_open_issue">Open Issue on GitHub</string>
     <string name="feedback_cancel">Close</string>
     <string name="feedback_submit">Send Feedback</string>
+    <string name="card_auto_capture_title">Auto-Capture &amp; Overlay Permissions</string>
+    <string name="card_auto_capture_note">Optional read-only helpers active only during a started shift. Tap any row to review or change permission.</string>
+    <string name="perm_screen_reader_title">Screen Reader</string>
+    <string name="perm_screen_reader_subtitle">GigScreenReaderService · Accessibility</string>
+    <string name="perm_notifications_title">Offer Notifications</string>
+    <string name="perm_notifications_subtitle">GigNotificationListenerService · Notification Access</string>
+    <string name="perm_overlay_title">Floating Overlay Fallback</string>
+    <string name="perm_overlay_subtitle">Display Over Other Apps · Optional</string>
+    <string name="perm_status_on">ON</string>
+    <string name="perm_status_off">OFF</string>
+    <string name="disclosure_badge">PROMINENT DISCLOSURE · READ-ONLY</string>
+    <string name="disclosure_title">Before Opening Android Settings</string>
+    <string name="disclosure_supported_apps">Supported apps only: DoorDash, Uber Eats, Instacart, Grubhub, and Walmart Spark.</string>
+    <string name="disclosure_what_is_read_heading">What GigCompanion reads (active shift only)</string>
+    <string name="disclosure_what_is_read_body">Strictly while an active shift is running (Shift Active), GigCompanion reads incoming offer cards, order completion summaries, payouts, miles, estimated time, and drop-off notes or gate codes on DoorDash, Uber Eats, Instacart, Grubhub, and Walmart Spark.</string>
+    <string name="disclosure_what_is_not_done_heading">What GigCompanion never does</string>
+    <string name="disclosure_what_is_not_done_body">• Zero automated taps, swipes, or gestures — strictly read-only.\n• Zero off-duty screen reading when your shift is off.\n• Unrelated notifications (SMS, OTP codes, banking, personal chats) are ignored and dropped immediately.</string>
+    <string name="disclosure_data_handling_heading">Local on-device data handling</string>
+    <string name="disclosure_data_handling_body">Offer details are processed locally on your device to calculate $/mi and $/hr and display the Green / Yellow / Red Offer Overlay. No personal customer data is sold or shared.</string>
+    <string name="disclosure_manual_note">This permission is optional. If you tap Not Now, manual Offer Check and Doorstep Pins remain 100% functional.</string>
+    <string name="disclosure_cta_agree">I Agree &amp; Open Settings</string>
+    <string name="disclosure_cta_not_now">Not Now</string>
     <string name="accessibility_service_description">Read-only offer helper for DoorDash, Uber Eats, Instacart, Grubhub, and Walmart Spark. Reads visible offer payout, mileage, and drop-off notes to calculate net pay and show saved doorstep notes. Never auto-taps buttons and never reads personal messages.</string>
     <string name="asset_statements" translatable="false">[{
         \"relation\": [\"delegate_permission/common.handle_all_urls\"],

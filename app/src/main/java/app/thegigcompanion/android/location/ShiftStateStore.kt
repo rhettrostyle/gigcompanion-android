@@ -112,6 +112,8 @@ object ShiftStateStore {
     private const val KEY_ADVANCED_DEBUG_MODE = "advanced_debug_mode"
     private const val KEY_SIMPLE_VEHICLE_PRESET = "simple_vehicle_preset"
     private const val KEY_WEAR_RATE_PER_MILE_BITS = "wear_rate_per_mile_bits"
+    private const val KEY_AUTO_CAPTURE_DISCLOSURE_ACCEPTED = "auto_capture_disclosure_accepted"
+    private const val KEY_AUTO_CAPTURE_DISCLOSURE_ACCEPTED_AT = "auto_capture_disclosure_accepted_at_ms"
     const val DEFAULT_WEAR_RATE_PER_MILE_USD = 0.10
     private const val KEY_HAS_OFFER = "has_active_offer"
     private const val KEY_OFFER_TITLE = "offer_title"
@@ -222,6 +224,32 @@ object ShiftStateStore {
             .putLong(KEY_WEAR_RATE_PER_MILE_BITS, safe.toRawBits())
             .apply()
         return safe
+    }
+
+    fun isAutoCaptureDisclosureAccepted(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_AUTO_CAPTURE_DISCLOSURE_ACCEPTED, false)
+
+    fun getAutoCaptureDisclosureAcceptedAtMs(context: Context): Long =
+        prefs(context).getLong(KEY_AUTO_CAPTURE_DISCLOSURE_ACCEPTED_AT, 0L)
+
+    @Synchronized
+    fun recordAutoCaptureDisclosureAccepted(
+        context: Context,
+        acceptedAtMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        prefs(context).edit()
+            .putBoolean(KEY_AUTO_CAPTURE_DISCLOSURE_ACCEPTED, true)
+            .putLong(KEY_AUTO_CAPTURE_DISCLOSURE_ACCEPTED_AT, acceptedAtMs)
+            .apply()
+        return true
+    }
+
+    @Synchronized
+    fun clearAutoCaptureDisclosureAccepted(context: Context) {
+        prefs(context).edit()
+            .putBoolean(KEY_AUTO_CAPTURE_DISCLOSURE_ACCEPTED, false)
+            .remove(KEY_AUTO_CAPTURE_DISCLOSURE_ACCEPTED_AT)
+            .apply()
     }
 
     fun isTtsEnabled(context: Context): Boolean =
