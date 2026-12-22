@@ -2,9 +2,13 @@ package app.thegigcompanion.capture
 
 import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import app.thegigcompanion.android.data.DoorstepPinStore
 import app.thegigcompanion.android.location.ShiftStateStore
+import app.thegigcompanion.capture.overlay.FloatingOfferOverlayManager
+import app.thegigcompanion.capture.overlay.OfferOverlayMapper
 import app.thegigcompanion.capture.parsers.DoorDashParser
 import app.thegigcompanion.capture.parsers.GrubhubParser
 import app.thegigcompanion.capture.parsers.InstacartParser
@@ -123,14 +127,15 @@ class CompletionGpsTrigger(
 }
 
 /**
- * Read-only v1.3 AccessibilityService scaffold (intentionally NOT registered in AndroidManifest.xml
- * yet so the v1.2.0 Play Store release stays untouched).
+ * Read-only v1.3 AccessibilityService for DoorDash, Uber Eats, Instacart, Grubhub, and Walmart Spark.
  *
- * Strictly read-only:
+ * Strictly read-only (Play Policy compliant):
+ * - `canPerformGestures="false"`, `isAccessibilityTool` unset (false).
  * - Zero gesture injection, zero auto-tapping.
  * - Zero camera frame or drop-off photo scraping from gig apps.
  * - Zero raw screen text logging or persistence.
- * - Silent GPS-on-completion is gated strictly on `ShiftStateStore.read(this).isActive == true`.
+ * - Floating Offer Overlay and Silent GPS-on-completion are gated strictly on
+ *   `ShiftStateStore.read(this).isActive == true`.
  */
 class GigScreenReaderService : AccessibilityService() {
 
@@ -156,9 +161,18 @@ class GigScreenReaderService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         val pkg = event.packageName?.toString() ?: return
-        if (!GigPlatform.isAllowed(pkg)) return
+        val platform = GigPlatform.fromPackage(pkg)
+        if (platform == null) {
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                FloatingOfferOverlayManager.dismiss()
+            }
+            return
+        }
 
         val shiftSnapshot = ShiftStateStore.read(this)
+        if (!shiftSnapshot.isActive) {
+            FloatingOfferOverlayManager.dismiss()
+        }
         if (shiftSnapshot.isActive && shiftSnapshot.shiftId != lastActiveShiftId) {
             offerStateTracker.resetShift()
             lastActiveShiftId = shiftSnapshot.shiftId
@@ -193,6 +207,35 @@ class GigScreenReaderService : AccessibilityService() {
             onDoorDashCompletionReconciled?.invoke(resolvedEvent)
         }
 
+        // Drive non-blocking floating Offer Overlay strictly while shift is active
+        val parser = parserRegistry.parserFor(platform)
+        val detectedState = parser?.detectScreenState(screenContext) ?: ScreenState.OTHER
+        if (shiftSnapshot.isActive && detectedState == ScreenState.OFFER_CARD) {
+            val activeOffer = offerStateTracker.getPendingOffer(platform)
+            val evaluation = activeOffer?.let { offer ->
+                OfferEvaluator.evaluate(
+                    offer = offer,
+                    vehiclePreset = shiftSnapshot.vehiclePreset,
+                    wearRatePerMileUsd = ShiftStateStore.getWearRatePerMileUsd(this),
+                )
+            }
+            if (activeOffer != null && evaluation != null) {
+                val overlayState = OfferOverlayMapper.toOverlayState(
+                    offer = activeOffer,
+                    evaluation = evaluation,
+                    savedPins = DoorstepPinStore.readSavedPins(this),
+                )
+                FloatingOfferOverlayManager.show(
+                    context = this,
+                    platform = platform,
+                    state = overlayState,
+                    isShiftActive = shiftSnapshot.isActive,
+                )
+            }
+        } else {
+            FloatingOfferOverlayManager.dismissIfPlatform(platform)
+        }
+
         // Silent GPS-on-completion (strictly gated by active shift; zero photo, zero raw text stored)
         val completedPlatform = completionGpsTrigger.shouldRequestCompletionGps(
             context = screenContext,
@@ -204,7 +247,17 @@ class GigScreenReaderService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
-        // Pure read-only service — nothing to interrupt.
+        FloatingOfferOverlayManager.dismiss()
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        FloatingOfferOverlayManager.dismiss()
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        FloatingOfferOverlayManager.dismiss()
+        super.onDestroy()
     }
 
     @SuppressLint("MissingPermission")

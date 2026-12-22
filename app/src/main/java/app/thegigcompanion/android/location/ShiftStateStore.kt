@@ -111,6 +111,8 @@ object ShiftStateStore {
     private const val KEY_TTS_ENABLED = "tts_enabled"
     private const val KEY_ADVANCED_DEBUG_MODE = "advanced_debug_mode"
     private const val KEY_SIMPLE_VEHICLE_PRESET = "simple_vehicle_preset"
+    private const val KEY_WEAR_RATE_PER_MILE_BITS = "wear_rate_per_mile_bits"
+    const val DEFAULT_WEAR_RATE_PER_MILE_USD = 0.10
     private const val KEY_HAS_OFFER = "has_active_offer"
     private const val KEY_OFFER_TITLE = "offer_title"
     private const val KEY_OFFER_PLATFORM = "offer_platform"
@@ -201,6 +203,25 @@ object ShiftStateStore {
             .putString(KEY_SIMPLE_VEHICLE_PRESET, preset.wireKey)
             .apply()
         return preset
+    }
+
+    fun getWearRatePerMileUsd(context: Context): Double {
+        val raw = Double.fromBits(
+            prefs(context).getLong(
+                KEY_WEAR_RATE_PER_MILE_BITS,
+                DEFAULT_WEAR_RATE_PER_MILE_USD.toRawBits(),
+            ),
+        )
+        return if (raw.isFinite() && raw in 0.0..2.0) raw else DEFAULT_WEAR_RATE_PER_MILE_USD
+    }
+
+    @Synchronized
+    fun setWearRatePerMileUsd(context: Context, rateUsd: Double): Double {
+        val safe = if (rateUsd.isFinite()) rateUsd.coerceIn(0.0, 2.0) else DEFAULT_WEAR_RATE_PER_MILE_USD
+        prefs(context).edit()
+            .putLong(KEY_WEAR_RATE_PER_MILE_BITS, safe.toRawBits())
+            .apply()
+        return safe
     }
 
     fun isTtsEnabled(context: Context): Boolean =

@@ -56,7 +56,7 @@ class TwaLocationDelegationTest {
     }
 
     @Test
-    fun androidManifest_declaresLocationPermissionsAndTwaDelegationServiceWithoutAccessibilityRegistration() {
+    fun androidManifest_declaresLocationPermissionsTwaDelegationAndReadOnlyCaptureServices() {
         val manifestFile = listOf(
             File("src/main/AndroidManifest.xml"),
             File("app/src/main/AndroidManifest.xml"),
@@ -72,8 +72,11 @@ class TwaLocationDelegationTest {
         assertTrue(xml.contains("android.support.customtabs.trusted.ADDITIONAL_TRUSTED_ORIGINS"))
         assertTrue(xml.contains("android:scheme=\"gigcompanion\""))
         assertTrue(xml.contains("android:host=\"gc-request-gps\""))
-        // Keep v1.3 accessibility service unregistered in manifest on this branch
-        assertFalse(xml.contains("GigScreenReaderService"))
+        // v1.3 read-only capture services registered with Play-compliant permissions
+        assertTrue(xml.contains("app.thegigcompanion.capture.GigScreenReaderService"))
+        assertTrue(xml.contains("android.permission.BIND_ACCESSIBILITY_SERVICE"))
+        assertTrue(xml.contains("app.thegigcompanion.capture.GigNotificationListenerService"))
+        assertTrue(xml.contains("android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"))
     }
 
     @Test

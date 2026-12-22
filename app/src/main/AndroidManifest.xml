@@ -25,6 +25,9 @@
     <!-- Android Auto Car App Library map templates (PlaceListMapTemplate) -->
     <uses-permission android:name="androidx.car.app.MAP_TEMPLATES" />
 
+    <!-- Optional fallback overlay permission when TYPE_ACCESSIBILITY_OVERLAY is unavailable -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
@@ -143,6 +146,31 @@
             <intent-filter>
                 <action android:name="androidx.car.app.CarAppService" />
                 <category android:name="androidx.car.app.category.POI" />
+            </intent-filter>
+        </service>
+
+        <!-- Read-Only Gig Offer Screen Reader (canPerformGestures="false", isAccessibilityTool unset) -->
+        <service
+            android:name="app.thegigcompanion.capture.GigScreenReaderService"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+
+        <!-- Read-Only Gig Offer Notification Listener (5 Allowlisted Gig Apps Only) -->
+        <service
+            android:name="app.thegigcompanion.capture.GigNotificationListenerService"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
     </application>

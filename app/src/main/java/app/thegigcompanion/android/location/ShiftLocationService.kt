@@ -20,6 +20,7 @@ import app.thegigcompanion.android.MainActivity
 import app.thegigcompanion.android.R
 import app.thegigcompanion.android.auto.CarAlertCoordinator
 import app.thegigcompanion.android.data.DoorstepPinStore
+import app.thegigcompanion.capture.overlay.FloatingOfferOverlayManager
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
@@ -253,6 +254,7 @@ class ShiftLocationService : Service() {
         }
 
         fun stop(context: Context) {
+            FloatingOfferOverlayManager.dismiss()
             val intent = Intent(context, ShiftLocationService::class.java).apply {
                 action = ACTION_STOP_SHIFT
             }
