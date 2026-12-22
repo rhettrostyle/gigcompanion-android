@@ -2,6 +2,20 @@
 
 All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) are documented in this file.
 
+## [Unreleased — `feat/v1.3-auto-capture`] — 2026-12-22
+
+### Milestone v1.3 — Read-Only Multi-App Offer Capture, Floating Offer Overlay & In-App Feedback
+- **Read-Only Floating Offer Overlay & Canonical Offer Evaluator (`e99172e`):** Added `OfferEvaluator` (reusing `SimpleVehiclePreset`, user vehicle wear rate in `ShiftStateStore`, and `AutoCompanionHelper.resolveTierColorKey`), threshold-free `OfferOverlayMapper` (`GREEN`/`YELLOW`/`RED` 1:1 tint mapping + matched Doorstep Pin / gate code notes), non-blocking `FloatingOfferOverlayManager` + `overlay_offer_card.xml` (`TYPE_ACCESSIBILITY_OVERLAY` with `SYSTEM_ALERT_WINDOW` fallback, `FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCH_MODAL`, translucent stoplight tint/border wash, gated on `isShiftActive == true`, auto-dismiss on offer leave / 30–45s timeout / tap), `GigNotificationListenerService`, and Play-compliant `AndroidManifest.xml` registration for both `GigScreenReaderService` and `GigNotificationListenerService` (`canPerformGestures="false"`, `isAccessibilityTool` unset, all 5 gig apps named in `accessibility_service_description`; **62/62** unit tests passing via `.\gradlew.bat testDebugUnitTest`).
+- **In-App "Send Feedback / Report Issue" Dialog (`e1fde98`):** Added `FeedbackClient.kt`, `dialog_feedback.xml`, and `MainActivity.kt` integration wired to `POST https://thegigcompanion.app/api/feedback` (`X-GigCompanion-Client: gigcompanion-android`) using Android's native Photo Picker (`ActivityResultContracts.PickVisualMedia`, zero broad storage permissions, PNG/JPEG/WebP <= 5 MB magic-byte validation), auto-attached device/shift metadata JSON, clear submitting/success/error states, and `FeedbackClientTest.kt` (**57/57** unit tests passing at `e1fde98`).
+- **DoorDash Order-Completion Summary Parser & Reconciliation (`a589977`):** Added `DoorDashCompletionSummary`, `DoorDashCompletionSummaryParser` (`com.dd.driver`, `isShiftActive == true`, `"This dash so far"` + `"Continue dashing"` anchors, multi-hour online time, expanded nullable Base Pay / Tip, Platinum priority tier), `(dashTotal, onlineTimeMinutes, offersAccepted, offerPayout)` redraw deduplication, `OfferOutcome.COMPLETED` reconciliation preserving pre-order miles & gate codes, `ShiftStateStore.applyDoorDashCompletionSummary`, and `DoorDashCompletionSummaryParserTest.kt` (**53/53** unit tests passing at `a589977`).
+- **5-App Modular Read-Only Capture Suite & Pin-on-Shutter (`1064086`, `c5f6741`, `ffbbd20`, `16fed62`):** Implemented isolated read-only parsers for DoorDash (`com.dd.driver`), Uber Eats (`com.ubercab.driver`), Instacart (`com.instacart.client.shopper`), Grubhub (`com.grubhub.driver`), and Walmart Spark (`com.walmart.sparkdriver`), `OfferStateTracker`, `PinCaptureCoordinator`, `CompletionGpsTrigger`, and native FusedLocationProvider TWA GPS handoff (`083aaa8`).
+
+### Pending on `feat/v1.3-auto-capture`
+- Reinstall debug APK on emulator/device and clear QA checklist items `cap-1`–`cap-7` and `pol-1`–`pol-4`.
+- Implement remaining 4 platform order-completion summary parsers (Uber Eats, Instacart, Grubhub, Walmart Spark).
+- Bridge reconciled `CompletedOrderLedgerEntry` events to the TWA cockpit (`GigCompanionBridge` / `TwaLauncherActivity`).
+- Complete pre-submission checklist items `core-3` (battery saver / 2+ hr kill recovery), `sub-1` (60–90s Unlisted YouTube declaration video), and `sub-3` (Play Console App Access demo notes).
+
 ## [1.2.0] (Build 15) — 2026-12-20
 
 ### Milestone v1.1b — Simple Driver Mode (Zero-Jargon Consumer Polish)
