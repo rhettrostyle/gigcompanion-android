@@ -39,6 +39,7 @@ import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.android.location.SimpleVehiclePreset
 import app.thegigcompanion.android.twa.GigCompanionBridge
 import app.thegigcompanion.capture.AutoCaptureConsentManager
+import app.thegigcompanion.capture.AutoCaptureDiagnostics
 import app.thegigcompanion.capture.AutoCapturePermissionType
 import app.thegigcompanion.capture.PermissionTapAction
 import com.google.android.material.button.MaterialButton
@@ -79,6 +80,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvPermAccessibilityStatus: TextView
     private lateinit var tvPermNotificationListenerStatus: TextView
     private lateinit var tvPermOverlayFallbackStatus: TextView
+    private lateinit var autoCaptureDiagnosticsContainer: View
+    private lateinit var tvAutoCaptureDiagnosticsToggle: TextView
+    private lateinit var tvAutoCaptureDiagnosticsBody: TextView
+    private var diagnosticsExpanded = false
 
     private val feedbackExecutor = Executors.newSingleThreadExecutor()
     private var activeFeedbackAttachment: FeedbackAttachment? = null
@@ -184,6 +189,9 @@ class MainActivity : AppCompatActivity() {
         tvPermAccessibilityStatus = findViewById(R.id.tvPermAccessibilityStatus)
         tvPermNotificationListenerStatus = findViewById(R.id.tvPermNotificationListenerStatus)
         tvPermOverlayFallbackStatus = findViewById(R.id.tvPermOverlayFallbackStatus)
+        autoCaptureDiagnosticsContainer = findViewById(R.id.autoCaptureDiagnosticsContainer)
+        tvAutoCaptureDiagnosticsToggle = findViewById(R.id.tvAutoCaptureDiagnosticsToggle)
+        tvAutoCaptureDiagnosticsBody = findViewById(R.id.tvAutoCaptureDiagnosticsBody)
 
         CarTtsManager.init(this)
         CarNotificationHelper.ensureAlertChannel(this)
@@ -265,12 +273,17 @@ class MainActivity : AppCompatActivity() {
         rowPermOverlayFallback.setOnClickListener {
             handleAutoCapturePermissionTap(AutoCapturePermissionType.OVERLAY_FALLBACK)
         }
+        tvAutoCaptureDiagnosticsToggle.setOnClickListener {
+            diagnosticsExpanded = !diagnosticsExpanded
+            renderAutoCaptureDiagnostics()
+        }
 
         switchAdvancedDebug.setOnCheckedChangeListener { _, isChecked ->
             if (ShiftStateStore.isAdvancedDebugMode(this) != isChecked) {
                 ShiftStateStore.setAdvancedDebugMode(this, isChecked)
                 renderShiftState()
                 renderDebugAndVoiceControls()
+                renderAutoCaptureDiagnostics()
             }
         }
     }
@@ -537,6 +550,25 @@ class MainActivity : AppCompatActivity() {
         bindPermissionPill(tvPermAccessibilityStatus, status.accessibilityEnabled)
         bindPermissionPill(tvPermNotificationListenerStatus, status.notificationListenerEnabled)
         bindPermissionPill(tvPermOverlayFallbackStatus, status.overlayFallbackEnabled)
+        renderAutoCaptureDiagnostics()
+    }
+
+    private fun renderAutoCaptureDiagnostics() {
+        val visible = BuildConfig.DEBUG || ShiftStateStore.isAdvancedDebugMode(this)
+        autoCaptureDiagnosticsContainer.visibility = if (visible) View.VISIBLE else View.GONE
+        if (!visible) return
+
+        tvAutoCaptureDiagnosticsToggle.text = getString(
+            if (diagnosticsExpanded) R.string.diagnostics_toggle_expanded else R.string.diagnostics_toggle_collapsed,
+        )
+        tvAutoCaptureDiagnosticsBody.visibility = if (diagnosticsExpanded) View.VISIBLE else View.GONE
+        if (diagnosticsExpanded) {
+            val shiftActive = ShiftStateStore.read(this).isActive
+            tvAutoCaptureDiagnosticsBody.text = AutoCaptureDiagnostics.formatSummary(
+                diag = AutoCaptureDiagnostics.read(),
+                isShiftActive = shiftActive,
+            )
+        }
     }
 
     private fun bindPermissionPill(view: TextView, enabled: Boolean) {

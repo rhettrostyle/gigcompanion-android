@@ -1,13 +1,17 @@
 package app.thegigcompanion.android.twa
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import androidx.core.content.ContextCompat
 import app.thegigcompanion.android.auto.CarAlertCoordinator
 import app.thegigcompanion.android.data.DoorstepPinStore
 import app.thegigcompanion.android.location.ActiveOfferSnapshot
 import app.thegigcompanion.android.location.NativeGpsFix
 import app.thegigcompanion.android.location.NativeLocationHelper
+import app.thegigcompanion.android.location.ShiftLocationService
 import app.thegigcompanion.android.location.ShiftStateStore
 import com.google.androidbrowserhelper.trusted.LauncherActivity
 
@@ -29,6 +33,9 @@ class TwaLauncherActivity : LauncherActivity() {
     private var awaitingNativeGpsFetch: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (isShiftSyncIntent(intent)) {
+            handleShiftSyncUri(intent?.data)
+        }
         awaitingNativeGpsFetch = isGpsRefreshIntent(intent)
         super.onCreate(savedInstanceState)
 
@@ -49,6 +56,13 @@ class TwaLauncherActivity : LauncherActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (isShiftSyncIntent(intent)) {
+            handleShiftSyncUri(intent.data)
+            if (!isFinishing && !isDestroyed) {
+                launchTwa()
+            }
+            return
+        }
         if (isGpsRefreshIntent(intent)) {
             pendingReturnUrl = GigCompanionBridge.resolveSafeReturnUrl(
                 intent.data?.getQueryParameter("return_url"),
@@ -95,7 +109,59 @@ class TwaLauncherActivity : LauncherActivity() {
         return GigCompanionBridge.isGpsRequestUri(data.scheme, data.host)
     }
 
+    private fun isShiftSyncIntent(targetIntent: Intent?): Boolean {
+        val data = targetIntent?.data ?: return false
+        return GigCompanionBridge.isShiftSyncUri(data.scheme, data.host)
+    }
+
+    private fun handleShiftSyncUri(uri: Uri?) {
+        if (uri == null) return
+        pendingReturnUrl = GigCompanionBridge.resolveSafeReturnUrl(
+            uri.getQueryParameter("return_url"),
+        )
+        val state = uri.getQueryParameter("state")?.trim()?.lowercase().orEmpty()
+        val platform = uri.getQueryParameter("platform")?.trim().orEmpty().ifEmpty { "Multi-App" }
+        applyBridgeShiftState(state, platform)
+    }
+
+    private fun applyBridgeShiftState(state: String, platform: String) {
+        val hasLocation = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+            ) == PackageManager.PERMISSION_GRANTED
+
+        when (state) {
+            "start", "dash_now" -> {
+                ShiftStateStore.startShift(this, platform)
+                if (hasLocation) {
+                    try {
+                        ShiftLocationService.start(this, platform)
+                    } catch (_: Exception) {
+                        // ShiftStateStore.isActive is already synced even if FGS start is restricted
+                    }
+                }
+            }
+            "stop", "end_dash" -> {
+                ShiftStateStore.stopShift(this)
+                try {
+                    ShiftLocationService.stop(this)
+                } catch (_: Exception) {
+                    // Already stopped
+                }
+            }
+        }
+    }
+
     private fun ingestBridgeQueryParams(uri: Uri) {
+        val bridgeState = uri.getQueryParameter("bridge_state")?.trim()?.lowercase().orEmpty()
+        if (bridgeState.isNotEmpty()) {
+            val bridgePlatform = uri.getQueryParameter("bridge_platform")?.trim().orEmpty().ifEmpty { "Multi-App" }
+            applyBridgeShiftState(bridgeState, bridgePlatform)
+        }
         val pinAddr = uri.getQueryParameter("sync_pin_addr")?.trim().orEmpty()
         val pinLat = uri.getQueryParameter("sync_pin_lat")?.toDoubleOrNull()
         val pinLng = uri.getQueryParameter("sync_pin_lng")?.toDoubleOrNull()

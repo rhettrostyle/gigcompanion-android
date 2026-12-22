@@ -22,6 +22,7 @@ object GigCompanionBridge {
     const val BRIDGE_SOURCE = "native_twa"
     const val CUSTOM_SCHEME = "gigcompanion"
     const val GPS_REQUEST_HOST = "gc-request-gps"
+    const val SHIFT_SYNC_HOST = "gc-shift-sync"
     const val FRAGMENT_LAT_KEY = "gc_lat"
     const val FRAGMENT_LNG_KEY = "gc_lng"
     const val FRAGMENT_ACC_KEY = "gc_acc"
@@ -131,6 +132,11 @@ object GigCompanionBridge {
     fun isGpsRequestUri(scheme: String?, host: String?): Boolean {
         return scheme.equals(CUSTOM_SCHEME, ignoreCase = true) &&
             host.equals(GPS_REQUEST_HOST, ignoreCase = true)
+    }
+
+    fun isShiftSyncUri(scheme: String?, host: String?): Boolean {
+        return scheme.equals(CUSTOM_SCHEME, ignoreCase = true) &&
+            host.equals(SHIFT_SYNC_HOST, ignoreCase = true)
     }
 
     fun resolveSafeReturnUrl(rawReturnUrl: String?): String {

@@ -158,11 +158,17 @@ class GigScreenReaderService : AccessibilityService() {
     @Volatile
     var onDoorDashCompletionReconciled: ((ResolvedOfferEvent) -> Unit)? = null
 
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        AutoCaptureDiagnostics.setAccessibilityBound(true)
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         val pkg = event.packageName?.toString() ?: return
         val platform = GigPlatform.fromPackage(pkg)
         if (platform == null) {
+            AutoCaptureDiagnostics.recordNonAllowlistedDrop()
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
                 FloatingOfferOverlayManager.dismiss()
             }
@@ -172,14 +178,20 @@ class GigScreenReaderService : AccessibilityService() {
         val shiftSnapshot = ShiftStateStore.read(this)
         if (!shiftSnapshot.isActive) {
             FloatingOfferOverlayManager.dismiss()
+            AutoCaptureDiagnostics.recordAllowlistedEvent(pkg, "a11y", "Ignored: off-duty")
+            return
         }
-        if (shiftSnapshot.isActive && shiftSnapshot.shiftId != lastActiveShiftId) {
+        if (shiftSnapshot.shiftId != lastActiveShiftId) {
             offerStateTracker.resetShift()
             lastActiveShiftId = shiftSnapshot.shiftId
         }
-        val root = rootInActiveWindow ?: return
-        val visibleTexts = ArrayList<String>(48)
-        val viewIdToText = LinkedHashMap<String, String>(32)
+        val root = rootInActiveWindow
+        if (root == null) {
+            AutoCaptureDiagnostics.recordAllowlistedEvent(pkg, "a11y", "Ignored: null active window")
+            return
+        }
+        val visibleTexts = ArrayList<String>(64)
+        val viewIdToText = LinkedHashMap<String, String>(40)
         collectVisibleTexts(root, visibleTexts, viewIdToText, depth = 0)
 
         val screenContext = ScreenReadContext(
@@ -196,44 +208,60 @@ class GigScreenReaderService : AccessibilityService() {
             context = screenContext,
             isShiftActive = shiftSnapshot.isActive,
         )
-        if (shiftSnapshot.isActive &&
-            resolvedEvent?.outcome == OfferOutcome.COMPLETED &&
+        if (resolvedEvent?.outcome == OfferOutcome.COMPLETED &&
             resolvedEvent.completionSummary != null
         ) {
             ShiftStateStore.recordDoorDashCompletion(
                 context = this,
                 summary = resolvedEvent.completionSummary,
             )
+            val totalStr = resolvedEvent.completionSummary.offerPayout
+                ?.let { String.format(Locale.US, "$%.2f", it) }
+                ?: "summary"
+            AutoCaptureDiagnostics.recordAllowlistedEvent(pkg, "a11y", "Completion: $totalStr")
             onDoorDashCompletionReconciled?.invoke(resolvedEvent)
         }
 
         // Drive non-blocking floating Offer Overlay strictly while shift is active
         val parser = parserRegistry.parserFor(platform)
         val detectedState = parser?.detectScreenState(screenContext) ?: ScreenState.OTHER
-        if (shiftSnapshot.isActive && detectedState == ScreenState.OFFER_CARD) {
+        if (detectedState == ScreenState.OFFER_CARD) {
             val activeOffer = offerStateTracker.getPendingOffer(platform)
-            val evaluation = activeOffer?.let { offer ->
-                OfferEvaluator.evaluate(
-                    offer = offer,
+            if (activeOffer == null) {
+                AutoCaptureDiagnostics.recordAllowlistedEvent(pkg, "a11y", "Parse failed: no offer snapshot")
+            } else {
+                val evaluation = OfferEvaluator.evaluate(
+                    offer = activeOffer,
                     vehiclePreset = shiftSnapshot.vehiclePreset,
                     wearRatePerMileUsd = ShiftStateStore.getWearRatePerMileUsd(this),
                 )
-            }
-            if (activeOffer != null && evaluation != null) {
-                val overlayState = OfferOverlayMapper.toOverlayState(
-                    offer = activeOffer,
-                    evaluation = evaluation,
-                    savedPins = DoorstepPinStore.readSavedPins(this),
-                )
-                FloatingOfferOverlayManager.show(
-                    context = this,
-                    platform = platform,
-                    state = overlayState,
-                    isShiftActive = shiftSnapshot.isActive,
-                )
+                val parseReason = AutoCaptureDiagnostics.formatOfferParseReason(activeOffer)
+                if (evaluation != null) {
+                    val overlayState = OfferOverlayMapper.toOverlayState(
+                        offer = activeOffer,
+                        evaluation = evaluation,
+                        savedPins = DoorstepPinStore.readSavedPins(this),
+                    )
+                    val shown = FloatingOfferOverlayManager.show(
+                        context = this,
+                        platform = platform,
+                        state = overlayState,
+                        isShiftActive = shiftSnapshot.isActive,
+                    )
+                    AutoCaptureDiagnostics.recordAllowlistedEvent(
+                        pkg,
+                        "a11y",
+                        if (shown) parseReason else "$parseReason · Overlay blocked",
+                    )
+                } else {
+                    AutoCaptureDiagnostics.recordAllowlistedEvent(pkg, "a11y", parseReason)
+                }
             }
         } else {
             FloatingOfferOverlayManager.dismissIfPlatform(platform)
+            if (resolvedEvent?.outcome != OfferOutcome.COMPLETED) {
+                AutoCaptureDiagnostics.recordAllowlistedEvent(pkg, "a11y", "State: ${detectedState.name}")
+            }
         }
 
         // Silent GPS-on-completion (strictly gated by active shift; zero photo, zero raw text stored)
@@ -251,11 +279,13 @@ class GigScreenReaderService : AccessibilityService() {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        AutoCaptureDiagnostics.setAccessibilityBound(false)
         FloatingOfferOverlayManager.dismiss()
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
+        AutoCaptureDiagnostics.setAccessibilityBound(false)
         FloatingOfferOverlayManager.dismiss()
         super.onDestroy()
     }
@@ -292,7 +322,7 @@ class GigScreenReaderService : AccessibilityService() {
         viewIdToText: MutableMap<String, String>,
         depth: Int,
     ) {
-        if (node == null || depth > 14 || texts.size >= 80) return
+        if (node == null || depth > 24 || texts.size >= 140) return
         val label = node.text?.toString()?.trim().orEmpty()
         val desc = node.contentDescription?.toString()?.trim().orEmpty()
         val value = label.ifEmpty { desc }

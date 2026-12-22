@@ -34,14 +34,24 @@ class GigNotificationListenerService : NotificationListenerService() {
         ),
     )
 
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        AutoCaptureDiagnostics.setNotificationListenerBound(true)
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
         val pkg = sbn.packageName ?: return
-        val platform = GigPlatform.fromPackage(pkg) ?: return
+        val platform = GigPlatform.fromPackage(pkg)
+        if (platform == null) {
+            AutoCaptureDiagnostics.recordNonAllowlistedDrop()
+            return
+        }
 
         val shiftSnapshot = ShiftStateStore.read(this)
         if (!shiftSnapshot.isActive) {
             FloatingOfferOverlayManager.dismiss()
+            AutoCaptureDiagnostics.recordAllowlistedEvent(pkg, "notif", "Ignored: off-duty")
             return
         }
 
@@ -57,23 +67,37 @@ class GigNotificationListenerService : NotificationListenerService() {
         )
 
         val parser = parserRegistry.parserFor(platform) ?: return
-        val offer = parser.parseNotification(payload) ?: return
+        val offer = parser.parseNotification(payload)
+        if (offer == null) {
+            AutoCaptureDiagnostics.recordAllowlistedEvent(pkg, "notif", "Ignored: non-offer notification")
+            return
+        }
+        val parseReason = AutoCaptureDiagnostics.formatOfferParseReason(offer)
         val evaluation = OfferEvaluator.evaluate(
             offer = offer,
             vehiclePreset = shiftSnapshot.vehiclePreset,
             wearRatePerMileUsd = ShiftStateStore.getWearRatePerMileUsd(this),
-        ) ?: return
+        )
+        if (evaluation == null) {
+            AutoCaptureDiagnostics.recordAllowlistedEvent(pkg, "notif", parseReason)
+            return
+        }
 
         val overlayState = OfferOverlayMapper.toOverlayState(
             offer = offer,
             evaluation = evaluation,
             savedPins = DoorstepPinStore.readSavedPins(this),
         )
-        FloatingOfferOverlayManager.show(
+        val shown = FloatingOfferOverlayManager.show(
             context = this,
             platform = platform,
             state = overlayState,
             isShiftActive = shiftSnapshot.isActive,
+        )
+        AutoCaptureDiagnostics.recordAllowlistedEvent(
+            pkg,
+            "notif",
+            if (shown) parseReason else "$parseReason · Overlay permission needed",
         )
     }
 
@@ -84,11 +108,13 @@ class GigNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
+        AutoCaptureDiagnostics.setNotificationListenerBound(false)
         FloatingOfferOverlayManager.dismiss()
         super.onListenerDisconnected()
     }
 
     override fun onDestroy() {
+        AutoCaptureDiagnostics.setNotificationListenerBound(false)
         FloatingOfferOverlayManager.dismiss()
         super.onDestroy()
     }

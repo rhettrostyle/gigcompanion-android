@@ -63,6 +63,8 @@
     <string name="disclosure_manual_note">This permission is optional. If you tap Not Now, manual Offer Check and Doorstep Pins remain 100% functional.</string>
     <string name="disclosure_cta_agree">I Agree &amp; Open Settings</string>
     <string name="disclosure_cta_not_now">Not Now</string>
+    <string name="diagnostics_toggle_collapsed">Auto-Capture Diagnostics ▸</string>
+    <string name="diagnostics_toggle_expanded">Auto-Capture Diagnostics ▾</string>
     <string name="accessibility_service_description">Read-only offer helper for DoorDash, Uber Eats, Instacart, Grubhub, and Walmart Spark. Reads visible offer payout, mileage, and drop-off notes to calculate net pay and show saved doorstep notes. Never auto-taps buttons and never reads personal messages.</string>
     <string name="asset_statements" translatable="false">[{
         \"relation\": [\"delegate_permission/common.handle_all_urls\"],

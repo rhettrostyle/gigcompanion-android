@@ -143,6 +143,38 @@ object DoorstepPinStore {
         return record
     }
 
+    /**
+     * Creator direct edit parity with `PATCH /api/pins/:id`.
+     * Updates label, notes, and/or coordinates for an existing pin by id and refreshes `updatedAt`.
+     */
+    @Synchronized
+    fun updatePin(
+        context: Context,
+        id: String,
+        label: String? = null,
+        notes: String? = null,
+        lat: Double? = null,
+        lng: Double? = null,
+    ): DoorstepPinRecord? {
+        val existing = readSavedPins(context)
+        val idx = existing.indexOfFirst { it.id == id }
+        if (idx < 0) return null
+        val current = existing[idx]
+        val nextLat = if (lat != null && lng != null && isValidCoordinate(lat, lng)) lat else current.lat
+        val nextLng = if (lat != null && lng != null && isValidCoordinate(lat, lng)) lng else current.lng
+        val updated = current.copy(
+            label = label?.trim()?.take(80)?.ifEmpty { null } ?: current.label,
+            notes = notes?.trim()?.take(500)?.ifEmpty { null } ?: current.notes,
+            lat = nextLat,
+            lng = nextLng,
+            updatedAt = System.currentTimeMillis().toString(),
+        )
+        val next = existing.toMutableList()
+        next[idx] = updated
+        savePins(context, next)
+        return updated
+    }
+
     fun buildOneTapAddressKey(
         lat: Double,
         lng: Double,

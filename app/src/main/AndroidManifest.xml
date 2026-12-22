@@ -111,6 +111,15 @@
                     android:scheme="gigcompanion"
                     android:host="gc-request-gps" />
             </intent-filter>
+            <!-- Bidirectional TWA-to-native shift active state sync -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="gigcompanion"
+                    android:host="gc-shift-sync" />
+            </intent-filter>
         </activity>
 
         <!-- TWA Geolocation & Notification Delegation Service -->

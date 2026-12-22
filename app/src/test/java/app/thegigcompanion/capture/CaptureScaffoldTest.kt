@@ -52,10 +52,13 @@ class CaptureScaffoldTest {
 
     @Test
     fun allowlistMatchesAllFiveGigPackagesAndRejectsOthers() {
-        assertEquals(5, GigPlatform.allowedPackages.size)
+        assertEquals(5, GigPlatform.entries.size)
+        assertEquals(7, GigPlatform.allowedPackages.size)
         assertEquals(GigPlatform.DOORDASH, GigPlatform.fromPackage("com.dd.driver"))
+        assertEquals(GigPlatform.DOORDASH, GigPlatform.fromPackage("com.doordash.driverapp"))
         assertEquals(GigPlatform.UBER_EATS, GigPlatform.fromPackage("com.ubercab.driver"))
         assertEquals(GigPlatform.INSTACART, GigPlatform.fromPackage("com.instacart.client.shopper"))
+        assertEquals(GigPlatform.INSTACART, GigPlatform.fromPackage("com.instacart.shopper"))
         assertEquals(GigPlatform.GRUBHUB, GigPlatform.fromPackage("com.grubhub.driver"))
         assertEquals(GigPlatform.WALMART_SPARK, GigPlatform.fromPackage("com.walmart.sparkdriver"))
 
