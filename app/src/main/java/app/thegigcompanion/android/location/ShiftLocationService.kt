@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import androidx.core.app.NotificationCompat
@@ -20,7 +21,9 @@ import app.thegigcompanion.android.MainActivity
 import app.thegigcompanion.android.R
 import app.thegigcompanion.android.auto.CarAlertCoordinator
 import app.thegigcompanion.android.data.DoorstepPinStore
+import app.thegigcompanion.android.twa.TwaLauncherActivity
 import app.thegigcompanion.capture.overlay.FloatingOfferOverlayManager
+import app.thegigcompanion.capture.overlay.FloatingQuickMenuManager
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
@@ -48,6 +51,20 @@ class ShiftLocationService : Service() {
     private lateinit var fusedLocationClient: FusedLocationProviderClient
     private var locationUpdatesActive = false
     private val announcedArrivalPinIds = mutableSetOf<String>()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val periodicCheckRunnable = object : Runnable {
+        override fun run() {
+            val snapshot = ShiftStateStore.read(this@ShiftLocationService)
+            if (!snapshot.isActive) {
+                stopTrackingAndShutdown()
+                return
+            }
+            updateNotification(snapshot)
+            evaluateAndNotifyReminders(snapshot)
+            mainHandler.postDelayed(this, PERIODIC_CHECK_INTERVAL_MS)
+        }
+    }
 
     private val locationCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
@@ -59,9 +76,32 @@ class ShiftLocationService : Service() {
                     accuracyMeters = loc.accuracy,
                 )
                 updateNotification(updated)
+                evaluateAndNotifyReminders(updated)
                 checkDoorstepArrivalGeofence(loc.latitude, loc.longitude)
             }
         }
+    }
+
+    private fun evaluateAndNotifyReminders(snapshot: ShiftSnapshot) {
+        val decision = ShiftReminderEvaluator.evaluate(
+            ShiftReminderInput(
+                isActive = snapshot.isActive,
+                startedAtMs = snapshot.startedAtMs,
+                nowMs = System.currentTimeMillis(),
+                offersLoggedCount = snapshot.acceptedOrders,
+                idleAnchorLat = snapshot.idleAnchorLat,
+                idleAnchorLng = snapshot.idleAnchorLng,
+                idleAnchorAtMs = snapshot.idleAnchorAtMs,
+                lastLat = snapshot.lastLat,
+                lastLng = snapshot.lastLng,
+                idleReminderSent = snapshot.idleReminderSent,
+                checkin8hSent = snapshot.checkin8hSent,
+                checkin12hSent = snapshot.checkin12hSent,
+            ),
+        )
+        val kind = decision.kind ?: return
+        ShiftStateStore.markReminderSent(this, kind)
+        ShiftReminderNotifier.postReminder(this, decision)
     }
 
     private fun checkDoorstepArrivalGeofence(lat: Double, lng: Double) {
@@ -89,12 +129,21 @@ class ShiftLocationService : Service() {
                 stopTrackingAndShutdown()
                 return START_NOT_STICKY
             }
+            ACTION_DISMISS_REMINDER -> {
+                ShiftReminderNotifier.cancel(this)
+                ShiftStateStore.resetIdleTimer(this)
+                return START_STICKY
+            }
             ACTION_START_SHIFT, null -> {
                 announcedArrivalPinIds.clear()
                 val platform = intent?.getStringExtra(EXTRA_PLATFORM) ?: "Multi-App"
                 val snapshot = ShiftStateStore.startShift(this, platform)
+                isTrackingActive = true
+                ShiftReminderNotifier.ensureChannel(this)
                 startForegroundWithNotification(snapshot)
                 startLocationUpdates()
+                startPeriodicCheckLoop()
+                FloatingQuickMenuManager.show(this, isShiftActive = true)
                 return START_STICKY
             }
             else -> return START_STICKY
@@ -102,8 +151,20 @@ class ShiftLocationService : Service() {
     }
 
     override fun onDestroy() {
+        isTrackingActive = false
+        stopPeriodicCheckLoop()
         stopLocationUpdates()
+        FloatingQuickMenuManager.dismiss()
         super.onDestroy()
+    }
+
+    private fun startPeriodicCheckLoop() {
+        mainHandler.removeCallbacks(periodicCheckRunnable)
+        mainHandler.postDelayed(periodicCheckRunnable, PERIODIC_CHECK_INTERVAL_MS)
+    }
+
+    private fun stopPeriodicCheckLoop() {
+        mainHandler.removeCallbacks(periodicCheckRunnable)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -173,7 +234,12 @@ class ShiftLocationService : Service() {
     }
 
     private fun stopTrackingAndShutdown() {
+        isTrackingActive = false
+        stopPeriodicCheckLoop()
         stopLocationUpdates()
+        ShiftReminderNotifier.cancel(this)
+        FloatingOfferOverlayManager.dismiss()
+        FloatingQuickMenuManager.dismiss()
         ShiftStateStore.stopShift(this)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -185,7 +251,8 @@ class ShiftLocationService : Service() {
     }
 
     private fun buildNotification(snapshot: ShiftSnapshot): Notification {
-        val openIntent = Intent(this, MainActivity::class.java).apply {
+        val openIntent = Intent(this, TwaLauncherActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val openPending = PendingIntent.getActivity(
@@ -206,18 +273,33 @@ class ShiftLocationService : Service() {
         )
 
         val milesFormatted = String.format(Locale.US, "%.2f mi", snapshot.totalMiles)
+        val elapsedMs = if (snapshot.startedAtMs > 0L) {
+            (System.currentTimeMillis() - snapshot.startedAtMs).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        val elapsedFormatted = ShiftReminderEvaluator.formatElapsedDuration(elapsedMs)
+        val earningsSuffix = if (snapshot.earningsUsd > 0.0) {
+            String.format(Locale.US, " · $%.2f", snapshot.earningsUsd)
+        } else {
+            ""
+        }
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_shift_location)
-            .setContentTitle("GigCompanion shift tracking active · Stop Shift")
-            .setContentText("$milesFormatted tracked (${snapshot.platform})")
+            .setContentTitle("Shift Active · $elapsedFormatted")
+            .setContentText("$milesFormatted tracked (${snapshot.platform})$earningsSuffix")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(openPending)
-            .addAction(0, "Stop Shift", stopPending)
-            .build()
+            .addAction(0, "End Shift", stopPending)
+
+        if (snapshot.startedAtMs > 0L) {
+            builder.setWhen(snapshot.startedAtMs).setUsesChronometer(true)
+        }
+        return builder.build()
     }
 
     private fun ensureNotificationChannel() {
@@ -237,11 +319,17 @@ class ShiftLocationService : Service() {
     }
 
     companion object {
+        @Volatile
+        var isTrackingActive: Boolean = false
+            private set
+
         const val CHANNEL_ID = "gc_shift_tracking"
         const val NOTIFICATION_ID = 1101
         const val ACTION_START_SHIFT = "app.thegigcompanion.android.action.START_SHIFT"
         const val ACTION_STOP_SHIFT = "app.thegigcompanion.android.action.STOP_SHIFT"
+        const val ACTION_DISMISS_REMINDER = "app.thegigcompanion.android.action.DISMISS_REMINDER"
         const val EXTRA_PLATFORM = "extra_platform"
+        private const val PERIODIC_CHECK_INTERVAL_MS = 60_000L
         // ~100 meters (0.062 mi) arrival geofence for spoken doorstep gate-note readouts
         private const val ARRIVAL_GEOFENCE_MILES = 0.062
 
@@ -254,11 +342,19 @@ class ShiftLocationService : Service() {
         }
 
         fun stop(context: Context) {
+            isTrackingActive = false
+            ShiftReminderNotifier.cancel(context)
             FloatingOfferOverlayManager.dismiss()
+            FloatingQuickMenuManager.dismiss()
+            ShiftStateStore.stopShift(context)
             val intent = Intent(context, ShiftLocationService::class.java).apply {
                 action = ACTION_STOP_SHIFT
             }
-            context.startService(intent)
+            try {
+                context.startService(intent)
+            } catch (_: Exception) {
+                // Service already stopped
+            }
         }
     }
 }

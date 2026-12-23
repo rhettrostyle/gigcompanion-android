@@ -12,6 +12,7 @@ import app.thegigcompanion.android.location.ActiveOfferSnapshot
 import app.thegigcompanion.android.location.NativeGpsFix
 import app.thegigcompanion.android.location.NativeLocationHelper
 import app.thegigcompanion.android.location.ShiftLocationService
+import app.thegigcompanion.android.location.ShiftPendingActionsStore
 import app.thegigcompanion.android.location.ShiftStateStore
 import com.google.androidbrowserhelper.trusted.LauncherActivity
 
@@ -30,6 +31,7 @@ class TwaLauncherActivity : LauncherActivity() {
 
     private var pendingNativeFix: NativeGpsFix? = null
     private var pendingReturnUrl: String? = null
+    private var pendingQuickAction: String? = null
     private var awaitingNativeGpsFetch: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -82,13 +84,22 @@ class TwaLauncherActivity : LauncherActivity() {
 
     override fun getLaunchingUrl(): Uri {
         val baseUri = resolveBaseLaunchingUrl()
-        val existingFragment = baseUri.encodedFragment.orEmpty()
-        if (existingFragment.contains("${GigCompanionBridge.FRAGMENT_LAT_KEY}=")) {
-            return baseUri
-        }
         val nativeFix = pendingNativeFix
             ?: NativeLocationHelper.readCachedShiftFix(this)
-        return GigCompanionBridge.appendNativeGpsFragment(baseUri, nativeFix)
+        val shiftSnapshot = ShiftStateStore.read(this)
+        val quickAction = pendingQuickAction ?: baseUri.getQueryParameter("gc_action")
+        pendingQuickAction = null
+        val pendingTips = ShiftPendingActionsStore.drainCashTips(this)
+        val pendingNotes = ShiftPendingActionsStore.drainQuickNotes(this)
+        return GigCompanionBridge.appendNativeBridgeFragment(
+            baseUri = baseUri,
+            fix = nativeFix,
+            shiftSnapshot = shiftSnapshot,
+            backgroundGpsRunning = ShiftLocationService.isTrackingActive,
+            quickAction = quickAction,
+            pendingCashTips = pendingTips,
+            pendingQuickNotes = pendingNotes,
+        )
     }
 
     private fun resolveBaseLaunchingUrl(): Uri {
@@ -119,9 +130,22 @@ class TwaLauncherActivity : LauncherActivity() {
         pendingReturnUrl = GigCompanionBridge.resolveSafeReturnUrl(
             uri.getQueryParameter("return_url"),
         )
+        pendingQuickAction = uri.getQueryParameter("action")?.trim()?.ifBlank { null }
         val state = uri.getQueryParameter("state")?.trim()?.lowercase().orEmpty()
         val platform = uri.getQueryParameter("platform")?.trim().orEmpty().ifEmpty { "Multi-App" }
+        val earnings = uri.getQueryParameter("earnings")?.toDoubleOrNull()
+        val netHr = uri.getQueryParameter("net_hr")?.toDoubleOrNull()
+        val orders = uri.getQueryParameter("orders")?.toIntOrNull()
         applyBridgeShiftState(state, platform)
+        if (earnings != null || netHr != null || orders != null) {
+            val current = ShiftStateStore.read(this)
+            ShiftStateStore.updateCockpitMetrics(
+                context = this,
+                earningsUsd = earnings ?: current.earningsUsd,
+                netPerHourUsd = netHr ?: current.netPerHourUsd,
+                acceptedOrders = orders ?: current.acceptedOrders,
+            )
+        }
     }
 
     private fun applyBridgeShiftState(state: String, platform: String) {
@@ -152,6 +176,9 @@ class TwaLauncherActivity : LauncherActivity() {
                 } catch (_: Exception) {
                     // Already stopped
                 }
+            }
+            "query", "sync" -> {
+                // Read-only state sync: return authoritative native ShiftStateStore snapshot via fragment
             }
         }
     }

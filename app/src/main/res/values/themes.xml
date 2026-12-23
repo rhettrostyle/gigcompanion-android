@@ -7,4 +7,11 @@
         <item name="colorPrimary">@color/gc_emerald</item>
         <item name="colorSurface">@color/gc_surface</item>
     </style>
+    <style name="Theme.GigCompanion.TranslucentDialog" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="colorPrimary">@color/gc_emerald</item>
+        <item name="colorSurface">@color/gc_surface</item>
+    </style>
 </resources>

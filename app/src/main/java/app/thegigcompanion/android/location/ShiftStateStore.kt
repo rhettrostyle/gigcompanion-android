@@ -83,6 +83,14 @@ data class ShiftSnapshot(
     val advancedDebugMode: Boolean,
     val vehiclePreset: SimpleVehiclePreset,
     val activeOffer: ActiveOfferSnapshot?,
+    val cashTipsUsd: Double = 0.0,
+    val idleAnchorLat: Double? = null,
+    val idleAnchorLng: Double? = null,
+    val idleAnchorAtMs: Long = 0L,
+    val idleReminderSent: Boolean = false,
+    val checkin8hSent: Boolean = false,
+    val checkin12hSent: Boolean = false,
+    val quickNotesCount: Int = 0,
 )
 
 /**
@@ -127,6 +135,15 @@ object ShiftStateStore {
     private const val KEY_OFFER_HAS_COORDS = "offer_has_coords"
     private const val KEY_OFFER_LAT_BITS = "offer_lat_bits"
     private const val KEY_OFFER_LNG_BITS = "offer_lng_bits"
+    private const val KEY_CASH_TIPS_BITS = "cash_tips_usd_bits"
+    private const val KEY_HAS_IDLE_ANCHOR = "has_idle_anchor"
+    private const val KEY_IDLE_ANCHOR_LAT_BITS = "idle_anchor_lat_bits"
+    private const val KEY_IDLE_ANCHOR_LNG_BITS = "idle_anchor_lng_bits"
+    private const val KEY_IDLE_ANCHOR_AT = "idle_anchor_at_ms"
+    private const val KEY_IDLE_REMINDER_SENT = "idle_reminder_sent"
+    private const val KEY_CHECKIN_8H_SENT = "checkin_8h_sent"
+    private const val KEY_CHECKIN_12H_SENT = "checkin_12h_sent"
+    private const val KEY_QUICK_NOTES_COUNT = "quick_notes_count"
 
     // Filter out stationary GPS jitter (< ~26 ft) and implausible GPS teleport spikes (> 2 mi / tick)
     private const val MAX_ACCEPTABLE_ACCURACY_METERS = 50f
@@ -140,6 +157,7 @@ object ShiftStateStore {
     fun read(context: Context): ShiftSnapshot {
         val p = prefs(context)
         val hasFix = p.getBoolean(KEY_HAS_LAST_FIX, false)
+        val hasIdleAnchor = p.getBoolean(KEY_HAS_IDLE_ANCHOR, false)
         val hasOffer = p.getBoolean(KEY_HAS_OFFER, false)
         val offer = if (hasOffer) {
             val offerHasCoords = p.getBoolean(KEY_OFFER_HAS_COORDS, false)
@@ -177,6 +195,14 @@ object ShiftStateStore {
                 p.getString(KEY_SIMPLE_VEHICLE_PRESET, SimpleVehiclePreset.GAS_CAR.wireKey),
             ),
             activeOffer = offer,
+            cashTipsUsd = Double.fromBits(p.getLong(KEY_CASH_TIPS_BITS, 0.0.toRawBits())),
+            idleAnchorLat = if (hasIdleAnchor) Double.fromBits(p.getLong(KEY_IDLE_ANCHOR_LAT_BITS, 0L)) else null,
+            idleAnchorLng = if (hasIdleAnchor) Double.fromBits(p.getLong(KEY_IDLE_ANCHOR_LNG_BITS, 0L)) else null,
+            idleAnchorAtMs = p.getLong(KEY_IDLE_ANCHOR_AT, 0L),
+            idleReminderSent = p.getBoolean(KEY_IDLE_REMINDER_SENT, false),
+            checkin8hSent = p.getBoolean(KEY_CHECKIN_8H_SENT, false),
+            checkin12hSent = p.getBoolean(KEY_CHECKIN_12H_SENT, false),
+            quickNotesCount = p.getInt(KEY_QUICK_NOTES_COUNT, 0),
         )
     }
 
@@ -292,27 +318,155 @@ object ShiftStateStore {
     }
 
     @Synchronized
-    fun startShift(context: Context, platform: String = "Multi-App"): ShiftSnapshot {
+    fun startShift(
+        context: Context,
+        platform: String = "Multi-App",
+        nowMs: Long = System.currentTimeMillis(),
+    ): ShiftSnapshot {
         val current = read(context)
         if (current.isActive) return current
 
-        val now = System.currentTimeMillis()
         val newShiftId = "shift_${UUID.randomUUID().toString().replace("-", "").take(12)}"
         prefs(context).edit()
             .putBoolean(KEY_ACTIVE, true)
             .putString(KEY_SHIFT_ID, newShiftId)
             .putString(KEY_PLATFORM, platform.ifBlank { "Multi-App" }.take(64))
-            .putLong(KEY_STARTED_AT, now)
+            .putLong(KEY_STARTED_AT, nowMs)
             .putLong(KEY_TOTAL_MILES_BITS, 0.0.toRawBits())
             .putLong(KEY_EARNINGS_BITS, 0.0.toRawBits())
             .putLong(KEY_NET_PER_HR_BITS, 0.0.toRawBits())
+            .putLong(KEY_CASH_TIPS_BITS, 0.0.toRawBits())
             .putInt(KEY_ACCEPTED_ORDERS, 0)
+            .putInt(KEY_QUICK_NOTES_COUNT, 0)
             .putBoolean(KEY_HAS_LAST_FIX, false)
             .remove(KEY_LAST_GEOHASH)
             .putLong(KEY_LAST_FIX_AT, 0L)
             .putInt(KEY_FIX_COUNT, 0)
+            .putBoolean(KEY_HAS_IDLE_ANCHOR, false)
+            .putLong(KEY_IDLE_ANCHOR_AT, nowMs)
+            .putBoolean(KEY_IDLE_REMINDER_SENT, false)
+            .putBoolean(KEY_CHECKIN_8H_SENT, false)
+            .putBoolean(KEY_CHECKIN_12H_SENT, false)
             .apply()
         return read(context)
+    }
+
+    fun computeLiveHourlyRate(snapshot: ShiftSnapshot, nowMs: Long = System.currentTimeMillis()): Double {
+        if (snapshot.netPerHourUsd.isFinite() && snapshot.netPerHourUsd > 0.0) {
+            return snapshot.netPerHourUsd
+        }
+        if (!snapshot.isActive || snapshot.startedAtMs <= 0L || snapshot.earningsUsd <= 0.0) {
+            return 0.0
+        }
+        val elapsedHours = ((nowMs - snapshot.startedAtMs).coerceAtLeast(300_000L)).toDouble() / 3_600_000.0
+        return snapshot.earningsUsd / elapsedHours
+    }
+
+    @Synchronized
+    fun recordCashTip(
+        context: Context,
+        amountUsd: Double,
+        platform: String? = null,
+        nowMs: Long = System.currentTimeMillis(),
+    ): ShiftSnapshot {
+        val safeAmount = if (amountUsd.isFinite()) amountUsd.coerceAtLeast(0.0) else 0.0
+        if (safeAmount <= 0.0) return read(context)
+
+        val current = read(context)
+        val resolvedPlatform = platform?.trim()?.ifBlank { null } ?: current.platform
+        val nextEarnings = current.earningsUsd + safeAmount
+        val nextCashTips = current.cashTipsUsd + safeAmount
+        val elapsedHours = if (current.startedAtMs > 0L) {
+            ((nowMs - current.startedAtMs).coerceAtLeast(300_000L)).toDouble() / 3_600_000.0
+        } else {
+            1.0
+        }
+        val nextHourly = nextEarnings / elapsedHours
+
+        prefs(context).edit()
+            .putLong(KEY_EARNINGS_BITS, nextEarnings.toRawBits())
+            .putLong(KEY_CASH_TIPS_BITS, nextCashTips.toRawBits())
+            .putLong(KEY_NET_PER_HR_BITS, nextHourly.toRawBits())
+            .putLong(KEY_IDLE_ANCHOR_AT, nowMs)
+            .putBoolean(KEY_IDLE_REMINDER_SENT, false)
+            .apply()
+
+        ShiftPendingActionsStore.enqueueCashTip(
+            context = context,
+            item = PendingCashTipAction(
+                id = "cash_${UUID.randomUUID().toString().replace("-", "").take(10)}",
+                shiftId = current.shiftId,
+                amountUsd = safeAmount,
+                platform = resolvedPlatform,
+                recordedAtMs = nowMs,
+            ),
+        )
+        return read(context)
+    }
+
+    @Synchronized
+    fun recordQuickNote(
+        context: Context,
+        noteText: String,
+        addressOrDrop: String? = null,
+        platform: String? = null,
+        lat: Double? = null,
+        lng: Double? = null,
+        nowMs: Long = System.currentTimeMillis(),
+    ): ShiftSnapshot {
+        val cleanText = noteText.trim().take(240)
+        if (cleanText.isEmpty()) return read(context)
+        val current = read(context)
+        val resolvedPlatform = platform?.trim()?.ifBlank { null } ?: current.platform
+        val resolvedLat = lat ?: current.lastLat
+        val resolvedLng = lng ?: current.lastLng
+
+        prefs(context).edit()
+            .putInt(KEY_QUICK_NOTES_COUNT, current.quickNotesCount + 1)
+            .putLong(KEY_IDLE_ANCHOR_AT, nowMs)
+            .putBoolean(KEY_IDLE_REMINDER_SENT, false)
+            .apply()
+
+        ShiftPendingActionsStore.enqueueQuickNote(
+            context = context,
+            item = PendingQuickNoteAction(
+                id = "note_${UUID.randomUUID().toString().replace("-", "").take(10)}",
+                shiftId = current.shiftId,
+                text = cleanText,
+                addressOrDrop = addressOrDrop?.trim()?.ifBlank { null } ?: current.activeOffer?.title,
+                platform = resolvedPlatform,
+                lat = resolvedLat,
+                lng = resolvedLng,
+                recordedAtMs = nowMs,
+            ),
+        )
+        return read(context)
+    }
+
+    @Synchronized
+    fun markReminderSent(context: Context, kind: ShiftReminderKind) {
+        val editor = prefs(context).edit()
+        when (kind) {
+            ShiftReminderKind.IDLE_STATIONARY -> editor.putBoolean(KEY_IDLE_REMINDER_SENT, true)
+            ShiftReminderKind.DURATION_8H -> editor.putBoolean(KEY_CHECKIN_8H_SENT, true)
+            ShiftReminderKind.DURATION_12H -> editor.putBoolean(KEY_CHECKIN_12H_SENT, true)
+        }
+        editor.apply()
+    }
+
+    @Synchronized
+    fun resetIdleTimer(context: Context, nowMs: Long = System.currentTimeMillis()) {
+        val current = read(context)
+        val editor = prefs(context).edit()
+            .putLong(KEY_IDLE_ANCHOR_AT, nowMs)
+            .putBoolean(KEY_IDLE_REMINDER_SENT, false)
+        if (current.lastLat != null && current.lastLng != null) {
+            editor
+                .putBoolean(KEY_HAS_IDLE_ANCHOR, true)
+                .putLong(KEY_IDLE_ANCHOR_LAT_BITS, current.lastLat.toRawBits())
+                .putLong(KEY_IDLE_ANCHOR_LNG_BITS, current.lastLng.toRawBits())
+        }
+        editor.apply()
     }
 
     @Synchronized
@@ -441,15 +595,39 @@ object ShiftStateStore {
         }
 
         val geohash = GeoMath.encodeGeohash(lat, lng, precision = 7)
-        prefs(context).edit()
+        val nowMs = System.currentTimeMillis()
+        val editor = prefs(context).edit()
             .putLong(KEY_TOTAL_MILES_BITS, updatedMiles.toRawBits())
             .putBoolean(KEY_HAS_LAST_FIX, true)
             .putLong(KEY_LAST_LAT_BITS, lat.toRawBits())
             .putLong(KEY_LAST_LNG_BITS, lng.toRawBits())
             .putString(KEY_LAST_GEOHASH, geohash)
-            .putLong(KEY_LAST_FIX_AT, System.currentTimeMillis())
+            .putLong(KEY_LAST_FIX_AT, nowMs)
             .putInt(KEY_FIX_COUNT, current.fixCount + 1)
-            .apply()
+
+        if (current.idleAnchorLat == null || current.idleAnchorLng == null) {
+            editor
+                .putBoolean(KEY_HAS_IDLE_ANCHOR, true)
+                .putLong(KEY_IDLE_ANCHOR_LAT_BITS, lat.toRawBits())
+                .putLong(KEY_IDLE_ANCHOR_LNG_BITS, lng.toRawBits())
+                .putLong(KEY_IDLE_ANCHOR_AT, if (current.idleAnchorAtMs > 0L) current.idleAnchorAtMs else nowMs)
+        } else {
+            val distFromAnchor = GeoMath.haversineMiles(
+                current.idleAnchorLat,
+                current.idleAnchorLng,
+                lat,
+                lng,
+            )
+            if (distFromAnchor >= ShiftReminderEvaluator.IDLE_DISTANCE_THRESHOLD_MILES) {
+                editor
+                    .putBoolean(KEY_HAS_IDLE_ANCHOR, true)
+                    .putLong(KEY_IDLE_ANCHOR_LAT_BITS, lat.toRawBits())
+                    .putLong(KEY_IDLE_ANCHOR_LNG_BITS, lng.toRawBits())
+                    .putLong(KEY_IDLE_ANCHOR_AT, nowMs)
+                    .putBoolean(KEY_IDLE_REMINDER_SENT, false)
+            }
+        }
+        editor.apply()
         return read(context)
     }
 

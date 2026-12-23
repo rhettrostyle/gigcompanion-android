@@ -28,6 +28,17 @@
     <!-- Optional fallback overlay permission when TYPE_ACCESSIBILITY_OVERLAY is unavailable -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
+    <!-- Android 11+ read-only package visibility for 1-tap Multi-App Jump switcher (5 gig apps only) -->
+    <queries>
+        <package android:name="com.doordash.driverapp" />
+        <package android:name="com.dd.driver" />
+        <package android:name="com.ubercab.driver" />
+        <package android:name="com.walmart.sparkdriver" />
+        <package android:name="com.instacart.shopper" />
+        <package android:name="com.instacart.client.shopper" />
+        <package android:name="com.grubhub.driver" />
+    </queries>
+
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
@@ -158,6 +169,14 @@
             android:name="com.google.androidbrowserhelper.locationdelegation.PermissionRequestActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Lightweight translucent dialog for floating Quick Note (text/voice) & Cash Tip -->
+        <activity
+            android:name="app.thegigcompanion.capture.overlay.QuickActionDialogActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.GigCompanion.TranslucentDialog" />
 
         <!-- Continuous Background Shift GPS Foreground Service -->
         <service

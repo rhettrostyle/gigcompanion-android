@@ -8,6 +8,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import app.thegigcompanion.android.data.DoorstepPinStore
 import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.capture.overlay.FloatingOfferOverlayManager
+import app.thegigcompanion.capture.overlay.FloatingQuickMenuManager
 import app.thegigcompanion.capture.overlay.OfferOverlayMapper
 import app.thegigcompanion.capture.parsers.DoorDashParser
 import app.thegigcompanion.capture.parsers.GrubhubParser
@@ -178,8 +179,12 @@ class GigScreenReaderService : AccessibilityService() {
         val shiftSnapshot = ShiftStateStore.read(this)
         if (!shiftSnapshot.isActive) {
             FloatingOfferOverlayManager.dismiss()
+            FloatingQuickMenuManager.dismiss()
             AutoCaptureDiagnostics.recordAllowlistedEvent(pkg, "a11y", "Ignored: off-duty")
             return
+        }
+        if (!FloatingQuickMenuManager.isShowing()) {
+            FloatingQuickMenuManager.show(this, isShiftActive = true)
         }
         if (shiftSnapshot.shiftId != lastActiveShiftId) {
             offerStateTracker.resetShift()
@@ -276,17 +281,20 @@ class GigScreenReaderService : AccessibilityService() {
 
     override fun onInterrupt() {
         FloatingOfferOverlayManager.dismiss()
+        FloatingQuickMenuManager.dismiss()
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
         AutoCaptureDiagnostics.setAccessibilityBound(false)
         FloatingOfferOverlayManager.dismiss()
+        FloatingQuickMenuManager.dismiss()
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
         AutoCaptureDiagnostics.setAccessibilityBound(false)
         FloatingOfferOverlayManager.dismiss()
+        FloatingQuickMenuManager.dismiss()
         super.onDestroy()
     }
 

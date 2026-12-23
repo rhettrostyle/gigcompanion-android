@@ -39,6 +39,7 @@ import app.thegigcompanion.android.feedback.FeedbackSubmitResult
 import app.thegigcompanion.android.location.ActiveOfferSnapshot
 import app.thegigcompanion.android.location.NativeLocationHelper
 import app.thegigcompanion.android.location.ShiftLocationService
+import app.thegigcompanion.android.location.ShiftReminderEvaluator
 import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.android.location.SimpleVehiclePreset
 import app.thegigcompanion.android.twa.GigCompanionBridge
@@ -516,13 +517,25 @@ class MainActivity : AppCompatActivity() {
         tvTrackedMiles.text = milesText
 
         if (snapshot.isActive) {
-            tvShiftStatus.text = getString(R.string.status_active_shift)
-            tvShiftStatus.setTextColor(ContextCompat.getColor(this, R.color.gc_emerald))
-            tvShiftMeta.text = if (snapshot.advancedDebugMode) {
-                val geo = snapshot.lastGeohash?.let { " · $it" } ?: ""
-                "Tracking shift miles · ${snapshot.fixCount} GPS updates$geo"
+            val elapsedMs = if (snapshot.startedAtMs > 0L) {
+                (System.currentTimeMillis() - snapshot.startedAtMs).coerceAtLeast(0L)
             } else {
-                "Tracking your tax miles automatically while you deliver."
+                0L
+            }
+            val elapsedLabel = ShiftReminderEvaluator.formatElapsedDuration(elapsedMs)
+            val isOver12h = ShiftReminderEvaluator.isShiftOver12Hours(snapshot)
+            tvShiftStatus.text = "${getString(R.string.status_active_shift)} · $elapsedLabel"
+            tvShiftStatus.setTextColor(
+                ContextCompat.getColor(this, if (isOver12h) R.color.gc_amber else R.color.gc_emerald),
+            )
+            tvShiftMeta.text = when {
+                isOver12h ->
+                    "Shift active for $elapsedLabel — open GigCompanion to trim end time or end shift."
+                snapshot.advancedDebugMode -> {
+                    val geo = snapshot.lastGeohash?.let { " · $it" } ?: ""
+                    "Tracking shift miles · ${snapshot.fixCount} GPS updates$geo"
+                }
+                else -> "Tracking your tax miles automatically while you deliver."
             }
             btnToggleShift.text = getString(R.string.cta_stop_shift)
             btnToggleShift.backgroundTintList =

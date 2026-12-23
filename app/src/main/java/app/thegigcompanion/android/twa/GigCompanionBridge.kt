@@ -5,7 +5,14 @@ import android.content.Intent
 import android.net.Uri
 import app.thegigcompanion.android.data.DoorstepPinStore
 import app.thegigcompanion.android.location.NativeGpsFix
+import app.thegigcompanion.android.location.PendingCashTipAction
+import app.thegigcompanion.android.location.PendingQuickNoteAction
+import app.thegigcompanion.android.location.ShiftLocationService
+import app.thegigcompanion.android.location.ShiftSnapshot
+import app.thegigcompanion.android.location.ShiftStateStore
+import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URLEncoder
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -34,6 +41,18 @@ object GigCompanionBridge {
     const val FRAGMENT_ACC_KEY = "gc_acc"
     const val FRAGMENT_TS_KEY = "gc_ts"
     const val FRAGMENT_SRC_KEY = "gc_src"
+    const val FRAGMENT_SHIFT_ACTIVE_KEY = "gc_shift_active"
+    const val FRAGMENT_SHIFT_ID_KEY = "gc_shift_id"
+    const val FRAGMENT_SHIFT_START_KEY = "gc_shift_start"
+    const val FRAGMENT_SHIFT_PLATFORM_KEY = "gc_shift_platform"
+    const val FRAGMENT_SHIFT_MILES_KEY = "gc_shift_miles"
+    const val FRAGMENT_SHIFT_EARNINGS_KEY = "gc_shift_earnings"
+    const val FRAGMENT_SHIFT_NET_HR_KEY = "gc_shift_net_hr"
+    const val FRAGMENT_BG_GPS_KEY = "gc_bg_gps"
+    const val FRAGMENT_SHIFT_TS_KEY = "gc_shift_ts"
+    const val FRAGMENT_QUICK_ACTION_KEY = "gc_quick_action"
+    const val FRAGMENT_PENDING_TIPS_KEY = "gc_pending_tips"
+    const val FRAGMENT_PENDING_NOTES_KEY = "gc_pending_notes"
 
     enum class ShiftBridgeState(val wireValue: String) {
         START("start"),
@@ -119,6 +138,161 @@ object GigCompanionBridge {
     }
 
     /**
+     * Pure-Kotlin formatter for the authoritative native shift state fragment
+     * handed to the TWA web cockpit so Start/End Shift, timer, and Background Shift GPS
+     * never desync from native Android.
+     */
+    fun buildNativeShiftFragmentString(
+        snapshot: ShiftSnapshot,
+        backgroundGpsRunning: Boolean,
+        syncedAtMs: Long = System.currentTimeMillis(),
+        quickAction: String? = null,
+        pendingCashTips: List<PendingCashTipAction> = emptyList(),
+        pendingQuickNotes: List<PendingQuickNoteAction> = emptyList(),
+    ): String {
+        val parts = mutableListOf(
+            "$FRAGMENT_SHIFT_ACTIVE_KEY=${if (snapshot.isActive) "1" else "0"}",
+            "$FRAGMENT_SHIFT_PLATFORM_KEY=${urlEncode(snapshot.platform.ifBlank { "Multi-App" })}",
+            "$FRAGMENT_SHIFT_MILES_KEY=${String.format(Locale.US, "%.2f", snapshot.totalMiles)}",
+            "$FRAGMENT_SHIFT_EARNINGS_KEY=${String.format(Locale.US, "%.2f", snapshot.earningsUsd)}",
+            "$FRAGMENT_SHIFT_NET_HR_KEY=${String.format(Locale.US, "%.2f", ShiftStateStore.computeLiveHourlyRate(snapshot, syncedAtMs))}",
+            "$FRAGMENT_BG_GPS_KEY=${if (backgroundGpsRunning && snapshot.isActive) "1" else "0"}",
+            "$FRAGMENT_SHIFT_TS_KEY=$syncedAtMs",
+            "$FRAGMENT_SRC_KEY=$BRIDGE_SOURCE",
+        )
+        if (!snapshot.shiftId.isNullOrBlank()) {
+            parts.add("$FRAGMENT_SHIFT_ID_KEY=${urlEncode(snapshot.shiftId)}")
+        }
+        if (snapshot.startedAtMs > 0L) {
+            parts.add("$FRAGMENT_SHIFT_START_KEY=${snapshot.startedAtMs}")
+        }
+        if (!quickAction.isNullOrBlank()) {
+            parts.add("$FRAGMENT_QUICK_ACTION_KEY=${urlEncode(quickAction.trim())}")
+        }
+        if (pendingCashTips.isNotEmpty()) {
+            val tipsJson = pendingCashTips.takeLast(12).joinToString(prefix = "[", postfix = "]") { tip ->
+                buildString {
+                    append("{\"id\":").append(jsonQuote(tip.id))
+                    append(",\"amount\":").append(String.format(Locale.US, "%.2f", tip.amountUsd))
+                    append(",\"platform\":").append(jsonQuote(tip.platform))
+                    append(",\"ts\":").append(tip.recordedAtMs)
+                    append('}')
+                }
+            }
+            parts.add("$FRAGMENT_PENDING_TIPS_KEY=${urlEncode(tipsJson)}")
+        }
+        if (pendingQuickNotes.isNotEmpty()) {
+            val notesJson = pendingQuickNotes.takeLast(12).joinToString(prefix = "[", postfix = "]") { note ->
+                buildString {
+                    append("{\"id\":").append(jsonQuote(note.id))
+                    append(",\"text\":").append(jsonQuote(note.text.take(180)))
+                    if (!note.addressOrDrop.isNullOrBlank()) {
+                        append(",\"addr\":").append(jsonQuote(note.addressOrDrop.take(80)))
+                    }
+                    append(",\"platform\":").append(jsonQuote(note.platform))
+                    if (note.lat != null && note.lng != null) {
+                        append(",\"lat\":").append(String.format(Locale.US, "%.6f", note.lat))
+                        append(",\"lng\":").append(String.format(Locale.US, "%.6f", note.lng))
+                    }
+                    append(",\"ts\":").append(note.recordedAtMs)
+                    append('}')
+                }
+            }
+            parts.add("$FRAGMENT_PENDING_NOTES_KEY=${urlEncode(notesJson)}")
+        }
+        return parts.joinToString("&")
+    }
+
+    /**
+     * Combines local-only native GPS coordinates and authoritative native shift state into
+     * the URL hash fragment on [baseUri] without leaking data to the server.
+     */
+    fun appendNativeBridgeFragment(
+        baseUri: Uri,
+        fix: NativeGpsFix?,
+        shiftSnapshot: ShiftSnapshot?,
+        backgroundGpsRunning: Boolean = false,
+        quickAction: String? = null,
+        pendingCashTips: List<PendingCashTipAction> = emptyList(),
+        pendingQuickNotes: List<PendingQuickNoteAction> = emptyList(),
+    ): Uri {
+        val sections = mutableListOf<String>()
+        val existing = baseUri.encodedFragment.orEmpty().trim()
+        if (existing.isNotEmpty()) {
+            sections.add(existing)
+        }
+        if (fix != null &&
+            DoorstepPinStore.isValidCoordinate(fix.lat, fix.lng) &&
+            !existing.contains("$FRAGMENT_LAT_KEY=")
+        ) {
+            sections.add(
+                buildNativeGpsFragmentString(
+                    lat = fix.lat,
+                    lng = fix.lng,
+                    accuracyMeters = fix.accuracyMeters,
+                    timestampMs = fix.timestampMs,
+                ),
+            )
+        }
+        if (shiftSnapshot != null && !existing.contains("$FRAGMENT_SHIFT_ACTIVE_KEY=")) {
+            sections.add(
+                buildNativeShiftFragmentString(
+                    snapshot = shiftSnapshot,
+                    backgroundGpsRunning = backgroundGpsRunning,
+                    quickAction = quickAction,
+                    pendingCashTips = pendingCashTips,
+                    pendingQuickNotes = pendingQuickNotes,
+                ),
+            )
+        }
+        if (sections.isEmpty()) return baseUri
+        return baseUri.buildUpon().encodedFragment(sections.joinToString("&")).build()
+    }
+
+    fun buildShiftStateSyncJsCall(
+        snapshot: ShiftSnapshot,
+        backgroundGpsRunning: Boolean,
+        syncedAtMs: Long = System.currentTimeMillis(),
+    ): String {
+        val shiftIdVal = snapshot.shiftId?.let { jsonQuote(it) } ?: "null"
+        val startVal = if (snapshot.startedAtMs > 0L) snapshot.startedAtMs.toString() else "null"
+        val payload = buildString {
+            append('{')
+            append("\"isShiftActive\":").append(snapshot.isActive)
+            append(",\"activeShiftId\":").append(shiftIdVal)
+            append(",\"shiftStartTimeMs\":").append(startVal)
+            append(",\"platform\":").append(jsonQuote(snapshot.platform.ifBlank { "Multi-App" }))
+            append(",\"trackedMiles\":").append(String.format(Locale.US, "%.2f", snapshot.totalMiles))
+            append(",\"earningsUsd\":").append(String.format(Locale.US, "%.2f", snapshot.earningsUsd))
+            append(",\"netPerHourUsd\":").append(String.format(Locale.US, "%.2f", ShiftStateStore.computeLiveHourlyRate(snapshot, syncedAtMs)))
+            append(",\"backgroundGpsRunning\":").append(backgroundGpsRunning && snapshot.isActive)
+            append(",\"syncedAtMs\":").append(syncedAtMs)
+            append(",\"source\":").append(jsonQuote(BRIDGE_SOURCE))
+            append('}')
+        }
+        return "window.gigCompanionBridge?.syncNativeShiftState($payload);"
+    }
+
+    private fun jsonQuote(value: String): String {
+        val sb = StringBuilder(value.length + 2)
+        sb.append('"')
+        for (ch in value) {
+            when (ch) {
+                '\\' -> sb.append("\\\\")
+                '"' -> sb.append("\\\"")
+                '\n' -> sb.append("\\n")
+                '\r' -> sb.append("\\r")
+                '\t' -> sb.append("\\t")
+                else -> sb.append(ch)
+            }
+        }
+        sb.append('"')
+        return sb.toString()
+    }
+
+    private fun urlEncode(value: String): String = URLEncoder.encode(value, "UTF-8")
+
+    /**
      * Appends native GPS coordinates as a URL fragment (`#gc_lat=...&gc_lng=...&gc_acc=...`)
      * onto [baseUri]. Returns [baseUri] unchanged if coordinates are invalid.
      */
@@ -167,18 +341,29 @@ object GigCompanionBridge {
     }
 
     /**
-     * Launches the full-screen Trusted Web Activity at [uri], optionally carrying
-     * a native [NativeGpsFix] in the local URL fragment (`#gc_lat=...`).
+     * Launches the full-screen Trusted Web Activity at [uri], carrying both native GPS fix
+     * and authoritative native shift state in the local URL fragment (`#gc_lat=...&gc_shift_active=...`).
      */
     fun openTwa(
         context: Context,
         uri: Uri = Uri.parse(PWA_APP_URL),
         nativeFix: NativeGpsFix? = null,
+        quickAction: String? = null,
     ) {
-        val finalUri = appendNativeGpsFragment(uri, nativeFix)
+        val snapshot = ShiftStateStore.read(context)
+        val finalUri = appendNativeBridgeFragment(
+            baseUri = uri,
+            fix = nativeFix,
+            shiftSnapshot = snapshot,
+            backgroundGpsRunning = ShiftLocationService.isTrackingActive,
+            quickAction = quickAction,
+        )
         val intent = Intent(context, TwaLauncherActivity::class.java).apply {
             action = Intent.ACTION_VIEW
             data = finalUri
+            if (context !is android.app.Activity) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
         }
         context.startActivity(intent)
     }

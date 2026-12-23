@@ -24,6 +24,8 @@
     </string-array>
     <string name="shift_channel_name">Shift GPS Tracking</string>
     <string name="shift_channel_desc">Persistent notification while GigCompanion tracks business shift mileage.</string>
+    <string name="shift_reminder_channel_name">Forgotten-Shift Reminders</string>
+    <string name="shift_reminder_channel_desc">High-priority check-in alerts if your shift stays idle or runs past 8 or 12 hours.</string>
     <string name="car_alert_channel_name">Driver Voice &amp; Heads-Up Alerts</string>
     <string name="car_alert_channel_desc">High-priority offer verdicts and saved doorstep gate notes displayed over Google Maps on Android Auto.</string>
     <string name="cta_test_voice_banner">Test Voice &amp; Banner</string>

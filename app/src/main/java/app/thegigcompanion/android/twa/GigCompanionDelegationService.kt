@@ -9,6 +9,8 @@ import android.util.Log
 import androidx.browser.trusted.TrustedWebActivityCallbackRemote
 import androidx.core.content.ContextCompat
 import app.thegigcompanion.android.location.NativeLocationHelper
+import app.thegigcompanion.android.location.ShiftLocationService
+import app.thegigcompanion.android.location.ShiftStateStore
 import com.google.androidbrowserhelper.locationdelegation.LocationDelegationExtraCommandHandler
 import com.google.androidbrowserhelper.trusted.DelegationService
 import com.google.androidbrowserhelper.trusted.ExtraCommandHandler
@@ -60,6 +62,26 @@ internal class GigCompanionLocationCommandHandler(
         args: Bundle,
         callback: TrustedWebActivityCallbackRemote?,
     ): Bundle {
+        if (commandName == GC_GET_SHIFT_STATE_COMMAND && callback != null) {
+            try {
+                val snap = ShiftStateStore.read(context)
+                val result = Bundle().apply {
+                    putBoolean("isShiftActive", snap.isActive)
+                    putString("activeShiftId", snap.shiftId)
+                    putLong("shiftStartTimeMs", snap.startedAtMs)
+                    putString("platform", snap.platform)
+                    putDouble("trackedMiles", snap.totalMiles)
+                    putDouble("earningsUsd", snap.earningsUsd)
+                    putDouble("netPerHourUsd", ShiftStateStore.computeLiveHourlyRate(snap))
+                    putBoolean("backgroundGpsRunning", ShiftLocationService.isTrackingActive && snap.isActive)
+                    putBoolean(KEY_SUCCESS, true)
+                }
+                callback.runExtraCallback(GC_GET_SHIFT_STATE_COMMAND, result)
+            } catch (err: RemoteException) {
+                Log.w(TAG, "Failed to deliver gcGetShiftState to TWA", err)
+            }
+            return Bundle().apply { putBoolean(KEY_SUCCESS, true) }
+        }
         if (commandName == GC_REQUEST_GPS_COMMAND && callback != null) {
             NativeLocationHelper.fetchFreshOrCachedFix(context) { fix ->
                 try {
@@ -98,6 +120,7 @@ internal class GigCompanionLocationCommandHandler(
 
     companion object {
         private const val TAG = "GigLocationDelegation"
+        const val GC_GET_SHIFT_STATE_COMMAND = "gcGetShiftState"
         const val GC_REQUEST_GPS_COMMAND = "gcRequestGps"
         const val CHECK_LOCATION_PERMISSION_COMMAND = "checkAndroidLocationPermission"
         const val START_LOCATION_COMMAND = "startLocation"

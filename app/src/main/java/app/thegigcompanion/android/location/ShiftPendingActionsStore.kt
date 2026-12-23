@@ -1,0 +1,166 @@
+package app.thegigcompanion.android.location
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class PendingCashTipAction(
+    val id: String,
+    val shiftId: String?,
+    val amountUsd: Double,
+    val platform: String,
+    val recordedAtMs: Long,
+)
+
+data class PendingQuickNoteAction(
+    val id: String,
+    val shiftId: String?,
+    val text: String,
+    val addressOrDrop: String?,
+    val platform: String,
+    val lat: Double?,
+    val lng: Double?,
+    val recordedAtMs: Long,
+)
+
+/**
+ * Lightweight local queue for cash tips & quick notes captured from the floating quick-action
+ * overlay so they immediately update native shift stats AND sync cleanly into the TWA web cockpit
+ * on next resume without requiring any network login.
+ */
+object ShiftPendingActionsStore {
+    private const val PREFS_NAME = "gc_pending_actions_v1"
+    private const val KEY_CASH_TIPS_JSON = "pending_cash_tips_json"
+    private const val KEY_QUICK_NOTES_JSON = "pending_quick_notes_json"
+    private const val MAX_QUEUED_ITEMS = 40
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    @Synchronized
+    fun enqueueCashTip(context: Context, item: PendingCashTipAction) {
+        val list = readCashTips(context).toMutableList()
+        list.add(item)
+        val trimmed = list.takeLast(MAX_QUEUED_ITEMS)
+        val arr = JSONArray()
+        for (entry in trimmed) {
+            arr.put(
+                JSONObject().apply {
+                    put("id", entry.id)
+                    put("shiftId", entry.shiftId ?: JSONObject.NULL)
+                    put("amountUsd", entry.amountUsd)
+                    put("platform", entry.platform)
+                    put("recordedAtMs", entry.recordedAtMs)
+                },
+            )
+        }
+        prefs(context).edit().putString(KEY_CASH_TIPS_JSON, arr.toString()).apply()
+    }
+
+    @Synchronized
+    fun readCashTips(context: Context): List<PendingCashTipAction> {
+        val raw = prefs(context).getString(KEY_CASH_TIPS_JSON, null) ?: return emptyList()
+        return parseCashTipsJson(raw)
+    }
+
+    @Synchronized
+    fun drainCashTips(context: Context): List<PendingCashTipAction> {
+        val items = readCashTips(context)
+        if (items.isNotEmpty()) {
+            prefs(context).edit().remove(KEY_CASH_TIPS_JSON).apply()
+        }
+        return items
+    }
+
+    @Synchronized
+    fun enqueueQuickNote(context: Context, item: PendingQuickNoteAction) {
+        val list = readQuickNotes(context).toMutableList()
+        list.add(item)
+        val trimmed = list.takeLast(MAX_QUEUED_ITEMS)
+        val arr = JSONArray()
+        for (entry in trimmed) {
+            arr.put(
+                JSONObject().apply {
+                    put("id", entry.id)
+                    put("shiftId", entry.shiftId ?: JSONObject.NULL)
+                    put("text", entry.text.take(240))
+                    put("addressOrDrop", entry.addressOrDrop?.take(120) ?: JSONObject.NULL)
+                    put("platform", entry.platform)
+                    if (entry.lat != null && entry.lng != null) {
+                        put("lat", entry.lat)
+                        put("lng", entry.lng)
+                    }
+                    put("recordedAtMs", entry.recordedAtMs)
+                },
+            )
+        }
+        prefs(context).edit().putString(KEY_QUICK_NOTES_JSON, arr.toString()).apply()
+    }
+
+    @Synchronized
+    fun readQuickNotes(context: Context): List<PendingQuickNoteAction> {
+        val raw = prefs(context).getString(KEY_QUICK_NOTES_JSON, null) ?: return emptyList()
+        return parseQuickNotesJson(raw)
+    }
+
+    @Synchronized
+    fun drainQuickNotes(context: Context): List<PendingQuickNoteAction> {
+        val items = readQuickNotes(context)
+        if (items.isNotEmpty()) {
+            prefs(context).edit().remove(KEY_QUICK_NOTES_JSON).apply()
+        }
+        return items
+    }
+
+    fun parseCashTipsJson(raw: String): List<PendingCashTipAction> {
+        return try {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val amt = obj.optDouble("amountUsd", 0.0)
+                    if (!amt.isFinite() || amt <= 0.0) continue
+                    add(
+                        PendingCashTipAction(
+                            id = obj.optString("id", "cash_$i"),
+                            shiftId = obj.optString("shiftId").ifBlank { null },
+                            amountUsd = amt,
+                            platform = obj.optString("platform", "Multi-App"),
+                            recordedAtMs = obj.optLong("recordedAtMs", 0L),
+                        ),
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun parseQuickNotesJson(raw: String): List<PendingQuickNoteAction> {
+        return try {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val text = obj.optString("text", "").trim()
+                    if (text.isEmpty()) continue
+                    val hasCoords = obj.has("lat") && obj.has("lng")
+                    add(
+                        PendingQuickNoteAction(
+                            id = obj.optString("id", "note_$i"),
+                            shiftId = obj.optString("shiftId").ifBlank { null },
+                            text = text,
+                            addressOrDrop = obj.optString("addressOrDrop").ifBlank { null },
+                            platform = obj.optString("platform", "Multi-App"),
+                            lat = if (hasCoords) obj.optDouble("lat") else null,
+                            lng = if (hasCoords) obj.optDouble("lng") else null,
+                            recordedAtMs = obj.optLong("recordedAtMs", 0L),
+                        ),
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+}
