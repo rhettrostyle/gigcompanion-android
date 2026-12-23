@@ -46,6 +46,7 @@ import app.thegigcompanion.capture.AutoCaptureConsentManager
 import app.thegigcompanion.capture.AutoCaptureDiagnostics
 import app.thegigcompanion.capture.BrokenHealthGate
 import app.thegigcompanion.capture.CaptureHealthEvaluator
+import app.thegigcompanion.capture.overlay.FloatingQuickMenuManager
 import app.thegigcompanion.permissions.FeaturePermissionRegistry
 import app.thegigcompanion.permissions.FeaturePermissionSpec
 import app.thegigcompanion.permissions.OnboardingStepOutcome
@@ -305,6 +306,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        FloatingQuickMenuManager.markGigCompanionForegrounded()
         renderAutoCapturePermissionStatus()
         if (awaitingSettingsReturnForSetup && activeSetupSession != null) {
             awaitingSettingsReturnForSetup = false

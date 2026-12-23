@@ -57,6 +57,7 @@ object MultiAppLauncher {
             launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
             return try {
                 context.startActivity(launchIntent)
+                FloatingQuickMenuManager.onGigAppLaunched(pkg)
                 true
             } catch (_: Exception) {
                 false

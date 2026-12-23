@@ -79,6 +79,22 @@ object FloatingQuickMenuManager {
 
     private var gestureController: FloatingButtonGestureController? = null
     private var pendingSingleTapRunnable: Runnable? = null
+    private val doubleTapToggleController = DoubleTapAppToggleController()
+
+    val lastGigAppPackage: String?
+        get() = doubleTapToggleController.lastGigAppPackage
+
+    fun onForegroundPackageChanged(packageName: String?) {
+        doubleTapToggleController.onForegroundPackageChanged(packageName)
+    }
+
+    fun markGigCompanionForegrounded() {
+        doubleTapToggleController.onGigCompanionForegrounded()
+    }
+
+    fun onGigAppLaunched(packageName: String?) {
+        doubleTapToggleController.onGigAppLaunched(packageName)
+    }
 
     private val liveStatusTickRunnable = object : Runnable {
         override fun run() {
@@ -121,7 +137,8 @@ object FloatingQuickMenuManager {
     }
 
     /**
-     * Builds the foreground launch intent used when double-tapping the floating shortcut button.
+     * Builds the foreground launch intent used when double-tapping the floating shortcut button
+     * from outside GigCompanion.
      */
     fun buildOpenGigCompanionIntent(context: Context): Intent {
         return Intent(context, MainActivity::class.java).apply {
@@ -133,13 +150,61 @@ object FloatingQuickMenuManager {
         }
     }
 
-    private fun openGigCompanionForeground(context: Context) {
+    /**
+     * Resolves the launch intent for returning to the previously active gig app (or DoorDash
+     * fallback) when double-tapping the floating shortcut button from inside GigCompanion.
+     */
+    fun buildReturnToGigAppIntent(
+        context: Context,
+        targetPackages: List<String>,
+    ): Intent? {
+        val pm = context.packageManager
+        for (pkg in targetPackages) {
+            val launchIntent = pm.getLaunchIntentForPackage(pkg) ?: continue
+            launchIntent.addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED,
+            )
+            return launchIntent
+        }
+        return null
+    }
+
+    private fun handleDoubleTapToggle(context: Context) {
         collapseMenuInternal()
         dismissInlineModalInternal()
-        try {
-            context.startActivity(buildOpenGigCompanionIntent(context))
-        } catch (_: Exception) {
-            Toast.makeText(context, "Unable to open GigCompanion", Toast.LENGTH_SHORT).show()
+
+        val liveForegroundPkg = GigScreenReaderService.getActiveInstance()?.getCurrentForegroundPackage()
+        when (val action = doubleTapToggleController.onDoubleTap(liveForegroundPkg)) {
+            is DoubleTapToggleAction.OpenGigCompanion -> {
+                try {
+                    context.startActivity(buildOpenGigCompanionIntent(context))
+                } catch (_: Exception) {
+                    Toast.makeText(context, "Unable to open GigCompanion", Toast.LENGTH_SHORT).show()
+                }
+            }
+            is DoubleTapToggleAction.ReturnToGigApp -> {
+                val launchIntent = buildReturnToGigAppIntent(context, action.targetPackages)
+                if (launchIntent == null) {
+                    doubleTapToggleController.onGigCompanionForegrounded()
+                    Toast.makeText(
+                        context,
+                        DoubleTapAppToggleController.NO_PREVIOUS_GIG_APP_TOAST,
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                    return
+                }
+                try {
+                    context.startActivity(launchIntent)
+                } catch (_: Exception) {
+                    doubleTapToggleController.onGigCompanionForegrounded()
+                    Toast.makeText(
+                        context,
+                        DoubleTapAppToggleController.NO_PREVIOUS_GIG_APP_TOAST,
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
         }
     }
 
@@ -258,7 +323,7 @@ object FloatingQuickMenuManager {
                 }
             },
             onDoubleTap = {
-                openGigCompanionForeground(context)
+                handleDoubleTapToggle(context)
             },
         )
         gestureController = controller

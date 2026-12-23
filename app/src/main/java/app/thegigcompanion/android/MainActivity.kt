@@ -15,6 +15,7 @@ import app.thegigcompanion.android.location.NativeLocationHelper
 import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.android.twa.GigCompanionBridge
 import app.thegigcompanion.capture.AutoCaptureConsentManager
+import app.thegigcompanion.capture.overlay.FloatingQuickMenuManager
 import com.google.android.material.button.MaterialButton
 
 /**
@@ -32,6 +33,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        FloatingQuickMenuManager.markGigCompanionForegrounded()
 
         // Deep links targeting permissions/setup route directly to CompanionSettingsActivity
         if (forwardSettingsDeepLinkIfNeeded(intent)) {
@@ -83,6 +85,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        FloatingQuickMenuManager.markGigCompanionForegrounded()
         renderGreeting()
     }
 

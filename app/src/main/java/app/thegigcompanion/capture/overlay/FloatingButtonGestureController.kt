@@ -1,6 +1,127 @@
 package app.thegigcompanion.capture.overlay
 
+import app.thegigcompanion.capture.GigPlatform
 import kotlin.math.abs
+
+/**
+ * Outcome of double-tapping the floating shortcut button:
+ * - [OpenGigCompanion]: bring `MainActivity` to the foreground when outside GigCompanion.
+ * - [ReturnToGigApp]: launch the previously active gig app (or DoorDash fallback) when inside GigCompanion.
+ */
+sealed class DoubleTapToggleAction {
+    data object OpenGigCompanion : DoubleTapToggleAction()
+    data class ReturnToGigApp(val targetPackages: List<String>) : DoubleTapToggleAction()
+}
+
+/**
+ * Pure, unit-testable smart toggle state machine for double-tapping the floating shortcut button
+ * between the active gig app (e.g., DoorDash Dasher) and GigCompanion.
+ *
+ * - Tracks [lastGigAppPackage] whenever a non-GigCompanion known gig app is observed in the foreground.
+ * - Tracks whether GigCompanion (including its full-screen Trusted Web Activity browser host)
+ *   is currently in the foreground so double-tapping from inside the TWA toggles straight back
+ *   to the previous gig app.
+ */
+class DoubleTapAppToggleController(
+    private val gigCompanionPackage: String = GIGCOMPANION_PACKAGE,
+    private val isKnownGigApp: (String?) -> Boolean = { GigPlatform.isAllowed(it) },
+) {
+    @Volatile
+    var lastGigAppPackage: String? = null
+        private set
+
+    @Volatile
+    var isGigCompanionSessionForeground: Boolean = false
+        private set
+
+    fun onForegroundPackageChanged(packageName: String?) {
+        val normalized = packageName?.trim()?.ifEmpty { null } ?: return
+        if (normalized == gigCompanionPackage) {
+            isGigCompanionSessionForeground = true
+            return
+        }
+        if (isKnownGigApp(normalized)) {
+            lastGigAppPackage = normalized
+            isGigCompanionSessionForeground = false
+            return
+        }
+        if (!isTwaHostBrowserPackage(normalized)) {
+            isGigCompanionSessionForeground = false
+        }
+    }
+
+    fun onGigCompanionForegrounded() {
+        isGigCompanionSessionForeground = true
+    }
+
+    fun onGigAppLaunched(packageName: String?) {
+        val normalized = packageName?.trim()?.ifEmpty { null }
+        if (normalized != null && normalized != gigCompanionPackage && isKnownGigApp(normalized)) {
+            lastGigAppPackage = normalized
+        }
+        isGigCompanionSessionForeground = false
+    }
+
+    fun isGigCompanionInForeground(currentForegroundPackage: String?): Boolean {
+        val normalized = currentForegroundPackage?.trim()?.ifEmpty { null }
+        if (normalized != null) {
+            if (normalized == gigCompanionPackage) return true
+            if (isKnownGigApp(normalized)) return false
+            if (isTwaHostBrowserPackage(normalized)) return isGigCompanionSessionForeground
+            return false
+        }
+        return isGigCompanionSessionForeground
+    }
+
+    fun onDoubleTap(currentForegroundPackage: String?): DoubleTapToggleAction {
+        val normalized = currentForegroundPackage?.trim()?.ifEmpty { null }
+        if (isGigCompanionInForeground(normalized)) {
+            isGigCompanionSessionForeground = false
+            val saved = lastGigAppPackage
+            val candidates = if (saved != null) {
+                listOf(saved)
+            } else {
+                listOf(DEFAULT_FALLBACK_GIG_APP_PACKAGE, DOORDASH_PLAY_PACKAGE)
+            }
+            return DoubleTapToggleAction.ReturnToGigApp(candidates)
+        }
+
+        if (normalized != null && normalized != gigCompanionPackage && isKnownGigApp(normalized)) {
+            lastGigAppPackage = normalized
+        }
+        isGigCompanionSessionForeground = true
+        return DoubleTapToggleAction.OpenGigCompanion
+    }
+
+    fun reset() {
+        lastGigAppPackage = null
+        isGigCompanionSessionForeground = false
+    }
+
+    companion object {
+        const val GIGCOMPANION_PACKAGE = "app.thegigcompanion.android"
+        const val DEFAULT_FALLBACK_GIG_APP_PACKAGE = "com.dd.driver"
+        const val DOORDASH_PLAY_PACKAGE = "com.doordash.driverapp"
+        const val NO_PREVIOUS_GIG_APP_TOAST = "No previous gig app found"
+
+        private val TWA_BROWSER_PACKAGES = setOf(
+            "com.android.chrome",
+            "com.chrome.beta",
+            "com.chrome.dev",
+            "com.chrome.canary",
+            "com.sec.android.app.sbrowser",
+            "org.mozilla.firefox",
+            "com.microsoft.emmx",
+            "com.brave.browser",
+            "com.opera.browser",
+        )
+
+        fun isTwaHostBrowserPackage(packageName: String?): Boolean {
+            if (packageName.isNullOrBlank()) return false
+            return packageName.trim() in TWA_BROWSER_PACKAGES
+        }
+    }
+}
 
 /**
  * Pure gesture outcome returned synchronously by [FloatingButtonGestureController].

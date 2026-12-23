@@ -9,6 +9,7 @@ import app.thegigcompanion.android.location.ActiveOfferSnapshot
 import app.thegigcompanion.android.location.NativeGpsFix
 import app.thegigcompanion.android.location.NativeLocationHelper
 import app.thegigcompanion.android.location.ShiftStateStore
+import app.thegigcompanion.capture.overlay.FloatingQuickMenuManager
 import com.google.androidbrowserhelper.trusted.LauncherActivity
 
 /**
@@ -31,6 +32,7 @@ class TwaLauncherActivity : LauncherActivity() {
     private var awaitingNativeGpsFetch: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        FloatingQuickMenuManager.markGigCompanionForegrounded()
         ShiftStateStore.setWelcomeCompleted(this, true)
         if (isShiftSyncIntent(intent)) {
             val dispatched = ShiftBridgeActionProcessor.handleShiftSyncUri(this, intent?.data)
@@ -52,6 +54,11 @@ class TwaLauncherActivity : LauncherActivity() {
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        FloatingQuickMenuManager.markGigCompanionForegrounded()
     }
 
     override fun shouldLaunchImmediately(): Boolean {

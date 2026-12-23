@@ -188,6 +188,7 @@ class GigScreenReaderService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         val pkg = event.packageName?.toString() ?: return
+        FloatingQuickMenuManager.onForegroundPackageChanged(pkg)
         val platform = GigPlatform.fromPackage(pkg)
         if (platform == null) {
             AutoCaptureDiagnostics.recordNonAllowlistedDrop()
@@ -460,6 +461,19 @@ class GigScreenReaderService : AccessibilityService() {
         for (i in 0 until childCount) {
             val child = node.getChild(i) ?: continue
             collectVisibleTexts(child, texts, viewIdToText, depth + 1)
+        }
+    }
+
+    /**
+     * Read-only lookup of the currently active window's package name (if available).
+     * Used strictly by the floating shortcut double-tap toggle to know whether GigCompanion
+     * or a gig app is currently in the foreground.
+     */
+    fun getCurrentForegroundPackage(): String? {
+        return try {
+            rootInActiveWindow?.packageName?.toString()?.trim()?.ifEmpty { null }
+        } catch (_: Exception) {
+            null
         }
     }
 
