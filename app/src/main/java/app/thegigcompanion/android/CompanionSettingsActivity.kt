@@ -1,0 +1,986 @@
+package app.thegigcompanion.android
+
+import android.Manifest
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import android.widget.EditText
+import android.widget.ImageButton
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import app.thegigcompanion.android.auto.AutoCompanionHelper
+import app.thegigcompanion.android.auto.CarAlertCoordinator
+import app.thegigcompanion.android.auto.CarNotificationHelper
+import app.thegigcompanion.android.auto.CarTtsManager
+import app.thegigcompanion.android.data.DoorstepPinStore
+import app.thegigcompanion.android.feedback.AttachmentReadResult
+import app.thegigcompanion.android.feedback.FeedbackAttachment
+import app.thegigcompanion.android.feedback.FeedbackClient
+import app.thegigcompanion.android.feedback.FeedbackMetadata
+import app.thegigcompanion.android.feedback.FeedbackSubmitResult
+import app.thegigcompanion.android.location.ActiveOfferSnapshot
+import app.thegigcompanion.android.location.NativeLocationHelper
+import app.thegigcompanion.android.location.ShiftLocationService
+import app.thegigcompanion.android.location.ShiftStateStore
+import app.thegigcompanion.android.location.SimpleVehiclePreset
+import app.thegigcompanion.android.twa.GigCompanionBridge
+import app.thegigcompanion.capture.AutoCaptureConsentManager
+import app.thegigcompanion.capture.AutoCaptureDiagnostics
+import app.thegigcompanion.capture.BrokenHealthGate
+import app.thegigcompanion.capture.CaptureHealthEvaluator
+import app.thegigcompanion.permissions.FeaturePermissionRegistry
+import app.thegigcompanion.permissions.FeaturePermissionSpec
+import app.thegigcompanion.permissions.OnboardingStepOutcome
+import app.thegigcompanion.permissions.PermissionSetupSession
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.materialswitch.MaterialSwitch
+import java.util.Locale
+import java.util.concurrent.Executors
+
+/**
+ * Dedicated native Companion Settings screen housing all Android-only controls:
+ * - Auto-Capture & Permissions (`FeaturePermissionRegistry` + Prominent Disclosure + live ON/OFF)
+ * - Opt-in "Prompt to start shift when a gig app opens" toggle (default OFF)
+ * - Vehicle Preset (`Gas Car`, `Hybrid`, `EV`, `Scooter`)
+ * - Voice & Android Auto controls + gated `Advanced / Debug` mode
+ * - Optional local-only greeting name (zero login) & native Photo Picker feedback dialog
+ *
+ * Also handles `gigcompanion://gc-permissions` and `gigcompanion://gc-rerun-setup` deep links
+ * directly from the TWA without ever launching [MainActivity].
+ */
+class CompanionSettingsActivity : AppCompatActivity() {
+
+    private lateinit var settingsScrollView: ScrollView
+    private lateinit var cardAutoCapturePermissions: View
+    private lateinit var tvVehiclePresetSummary: TextView
+    private lateinit var tvPermissionSummary: TextView
+    private lateinit var btnPresetGas: MaterialButton
+    private lateinit var btnPresetHybrid: MaterialButton
+    private lateinit var btnPresetEv: MaterialButton
+    private lateinit var btnPresetScooter: MaterialButton
+    private lateinit var btnToggleTts: MaterialButton
+    private lateinit var btnTestVoiceBanner: MaterialButton
+    private lateinit var btnSendFeedback: MaterialButton
+    private lateinit var btnRerunInitialSetup: MaterialButton
+    private lateinit var switchAdvancedDebug: MaterialSwitch
+    private lateinit var switchPromptOnGigAppOpen: MaterialSwitch
+    private lateinit var etLocalDisplayName: EditText
+    private lateinit var btnSaveDisplayName: MaterialButton
+    private lateinit var rowPermLocation: View
+    private lateinit var rowPermAccessibility: View
+    private lateinit var rowPermNotificationListener: View
+    private lateinit var rowPermOverlayFallback: View
+    private lateinit var tvPermLocationStatus: TextView
+    private lateinit var tvPermAccessibilityStatus: TextView
+    private lateinit var tvPermNotificationListenerStatus: TextView
+    private lateinit var tvPermOverlayFallbackStatus: TextView
+    private lateinit var dynamicExtraPermissionsContainer: LinearLayout
+    private lateinit var autoCaptureDiagnosticsContainer: View
+    private lateinit var tvAutoCaptureDiagnosticsToggle: TextView
+    private lateinit var tvAutoCaptureDiagnosticsBody: TextView
+
+    private var diagnosticsExpanded = false
+    private var activeSetupSession: PermissionSetupSession? = null
+    private var awaitingSettingsReturnForSetup = false
+    private var awaitingDirectGateReturn = false
+    private var pendingReturnUrl: String? = null
+
+    private val feedbackExecutor = Executors.newSingleThreadExecutor()
+    private var activeFeedbackAttachment: FeedbackAttachment? = null
+    private var activeFeedbackAttachmentCallback: ((AttachmentReadResult?) -> Unit)? = null
+
+    private val feedbackPhotoPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        feedbackExecutor.execute {
+            val result = FeedbackClient.readAttachmentFromUri(applicationContext, uri)
+            runOnUiThread {
+                if (result is AttachmentReadResult.Valid) {
+                    activeFeedbackAttachment = result.attachment
+                }
+                activeFeedbackAttachmentCallback?.invoke(result)
+            }
+        }
+    }
+
+    private val shiftPrefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        runOnUiThread {
+            renderVehiclePresets()
+            renderDebugAndVoiceControls()
+        }
+    }
+
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        renderDebugAndVoiceControls()
+        dispatchTestVoiceAndBanner(notifyDenied = !granted)
+    }
+
+    private val setupRuntimePermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        renderDebugAndVoiceControls()
+        renderAutoCapturePermissionStatus()
+        if (activeSetupSession != null) {
+            advanceSetupSessionAndShowNext()
+        } else if (awaitingDirectGateReturn) {
+            awaitingDirectGateReturn = false
+            returnToTwaWithFreshHealthIfPending()
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_companion_settings)
+
+        applySystemBarInsets(findViewById(R.id.settingsContentContainer))
+
+        settingsScrollView = findViewById(R.id.settingsScrollView)
+        cardAutoCapturePermissions = findViewById(R.id.cardAutoCapturePermissions)
+        tvVehiclePresetSummary = findViewById(R.id.tvVehiclePresetSummary)
+        tvPermissionSummary = findViewById(R.id.tvPermissionSummary)
+        btnPresetGas = findViewById(R.id.btnPresetGas)
+        btnPresetHybrid = findViewById(R.id.btnPresetHybrid)
+        btnPresetEv = findViewById(R.id.btnPresetEv)
+        btnPresetScooter = findViewById(R.id.btnPresetScooter)
+        btnToggleTts = findViewById(R.id.btnToggleTts)
+        btnTestVoiceBanner = findViewById(R.id.btnTestVoiceBanner)
+        btnSendFeedback = findViewById(R.id.btnSendFeedback)
+        btnRerunInitialSetup = findViewById(R.id.btnRerunInitialSetup)
+        switchAdvancedDebug = findViewById(R.id.switchAdvancedDebug)
+        switchPromptOnGigAppOpen = findViewById(R.id.switchPromptOnGigAppOpen)
+        etLocalDisplayName = findViewById(R.id.etLocalDisplayName)
+        btnSaveDisplayName = findViewById(R.id.btnSaveDisplayName)
+        rowPermLocation = findViewById(R.id.rowPermLocation)
+        rowPermAccessibility = findViewById(R.id.rowPermAccessibility)
+        rowPermNotificationListener = findViewById(R.id.rowPermNotificationListener)
+        rowPermOverlayFallback = findViewById(R.id.rowPermOverlayFallback)
+        tvPermLocationStatus = findViewById(R.id.tvPermLocationStatus)
+        tvPermAccessibilityStatus = findViewById(R.id.tvPermAccessibilityStatus)
+        tvPermNotificationListenerStatus = findViewById(R.id.tvPermNotificationListenerStatus)
+        tvPermOverlayFallbackStatus = findViewById(R.id.tvPermOverlayFallbackStatus)
+        dynamicExtraPermissionsContainer = findViewById(R.id.dynamicExtraPermissionsContainer)
+        autoCaptureDiagnosticsContainer = findViewById(R.id.autoCaptureDiagnosticsContainer)
+        tvAutoCaptureDiagnosticsToggle = findViewById(R.id.tvAutoCaptureDiagnosticsToggle)
+        tvAutoCaptureDiagnosticsBody = findViewById(R.id.tvAutoCaptureDiagnosticsBody)
+
+        CarTtsManager.init(this)
+        CarNotificationHelper.ensureAlertChannel(this)
+
+        findViewById<ImageButton>(R.id.btnSettingsBack).setOnClickListener {
+            finish()
+        }
+
+        etLocalDisplayName.setText(ShiftStateStore.getLocalDisplayName(this).orEmpty())
+        btnSaveDisplayName.setOnClickListener {
+            val saved = ShiftStateStore.setLocalDisplayName(this, etLocalDisplayName.text?.toString())
+            etLocalDisplayName.setText(saved.orEmpty())
+            Toast.makeText(
+                this,
+                if (saved != null) "Greeting set to Welcome, $saved" else "Greeting reset to Welcome",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+
+        btnPresetGas.setOnClickListener { selectVehiclePreset(SimpleVehiclePreset.GAS_CAR) }
+        btnPresetHybrid.setOnClickListener { selectVehiclePreset(SimpleVehiclePreset.HYBRID) }
+        btnPresetEv.setOnClickListener { selectVehiclePreset(SimpleVehiclePreset.EV) }
+        btnPresetScooter.setOnClickListener { selectVehiclePreset(SimpleVehiclePreset.SCOOTER) }
+
+        btnToggleTts.setOnClickListener {
+            val enabled = ShiftStateStore.toggleTtsEnabled(this)
+            if (!enabled) CarTtsManager.stop()
+            renderDebugAndVoiceControls()
+            Toast.makeText(
+                this,
+                if (enabled) "Voice alerts on" else "Voice alerts muted",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+
+        btnTestVoiceBanner.setOnClickListener {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !hasPermission(Manifest.permission.POST_NOTIFICATIONS)
+            ) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                dispatchTestVoiceAndBanner(notifyDenied = false)
+            }
+        }
+
+        btnSendFeedback.setOnClickListener {
+            showFeedbackDialog()
+        }
+
+        btnRerunInitialSetup.setOnClickListener {
+            startRerunInitialSetup()
+        }
+
+        rowPermLocation.setOnClickListener {
+            FeaturePermissionRegistry.findById(FeaturePermissionRegistry.ID_LOCATION)?.let {
+                handleRegistryPermissionTap(it)
+            }
+        }
+        rowPermAccessibility.setOnClickListener {
+            FeaturePermissionRegistry.findById(FeaturePermissionRegistry.ID_ACCESSIBILITY)?.let {
+                handleRegistryPermissionTap(it)
+            }
+        }
+        rowPermNotificationListener.setOnClickListener {
+            FeaturePermissionRegistry.findById(FeaturePermissionRegistry.ID_NOTIFICATION_LISTENER)?.let {
+                handleRegistryPermissionTap(it)
+            }
+        }
+        rowPermOverlayFallback.setOnClickListener {
+            FeaturePermissionRegistry.findById(FeaturePermissionRegistry.ID_OVERLAY_FALLBACK)?.let {
+                handleRegistryPermissionTap(it)
+            }
+        }
+        tvAutoCaptureDiagnosticsToggle.setOnClickListener {
+            diagnosticsExpanded = !diagnosticsExpanded
+            renderAutoCaptureDiagnostics()
+        }
+
+        switchAdvancedDebug.setOnCheckedChangeListener { _, isChecked ->
+            if (ShiftStateStore.isAdvancedDebugMode(this) != isChecked) {
+                ShiftStateStore.setAdvancedDebugMode(this, isChecked)
+                renderDebugAndVoiceControls()
+                renderAutoCaptureDiagnostics()
+            }
+        }
+
+        switchPromptOnGigAppOpen.setOnCheckedChangeListener { _, isChecked ->
+            if (ShiftStateStore.isPromptShiftOnGigAppOpenEnabled(this) != isChecked) {
+                ShiftStateStore.setPromptShiftOnGigAppOpenEnabled(this, isChecked)
+                if (isChecked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    !hasPermission(Manifest.permission.POST_NOTIFICATIONS)
+                ) {
+                    setupRuntimePermissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+                }
+                Toast.makeText(
+                    this,
+                    if (isChecked) "Shift launch prompt enabled" else "Shift launch prompt off",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+
+        handleDeepLinkIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleDeepLinkIntent(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        ShiftStateStore.registerListener(this, shiftPrefListener)
+        renderVehiclePresets()
+        renderDebugAndVoiceControls()
+        renderAutoCapturePermissionStatus()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        renderAutoCapturePermissionStatus()
+        if (awaitingSettingsReturnForSetup && activeSetupSession != null) {
+            awaitingSettingsReturnForSetup = false
+            advanceSetupSessionAndShowNext()
+        } else if (awaitingDirectGateReturn) {
+            awaitingDirectGateReturn = false
+            returnToTwaWithFreshHealthIfPending()
+        }
+    }
+
+    override fun onStop() {
+        ShiftStateStore.unregisterListener(this, shiftPrefListener)
+        super.onStop()
+    }
+
+    private fun selectVehiclePreset(preset: SimpleVehiclePreset) {
+        ShiftStateStore.setVehiclePreset(this, preset)
+        renderVehiclePresets()
+        Toast.makeText(
+            this,
+            "${preset.displayName} selected · \$0.76/mi IRS rate active",
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+
+    private fun applySystemBarInsets(container: View) {
+        val baseLeft = container.paddingLeft
+        val baseTop = container.paddingTop
+        val baseRight = container.paddingRight
+        val baseBottom = container.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(container) { view, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
+            )
+            view.setPadding(
+                baseLeft + bars.left,
+                baseTop + bars.top,
+                baseRight + bars.right,
+                baseBottom + bars.bottom,
+            )
+            insets
+        }
+        ViewCompat.requestApplyInsets(container)
+    }
+
+    private fun dispatchTestVoiceAndBanner(notifyDenied: Boolean) {
+        val snapshot = ShiftStateStore.read(this)
+        val anchorLat = snapshot.lastLat ?: AutoCompanionHelper.DEFAULT_ANCHOR_LAT
+        val anchorLng = snapshot.lastLng ?: AutoCompanionHelper.DEFAULT_ANCHOR_LNG
+        val sampleOffer = snapshot.activeOffer ?: ActiveOfferSnapshot(
+            title = "Dining Corridor",
+            platform = snapshot.platform,
+            payoutUsd = 26.50,
+            miles = 4.6,
+            netPerHourUsd = 86.0,
+            gradeLetter = "S",
+            notes = "Test voice & heads-up banner",
+            lat = anchorLat + 0.008,
+            lng = anchorLng + 0.006,
+        )
+        val (spoke, posted) = CarAlertCoordinator.announceOffer(
+            context = this,
+            offer = sampleOffer,
+            forceSpeak = true,
+        )
+        val msg = when {
+            spoke && posted -> "Spoken verdict + Android Auto banner sent"
+            notifyDenied -> "Spoken verdict played (grant Notifications for heads-up banner)"
+            spoke -> "Spoken verdict played"
+            else -> "Alert triggered"
+        }
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun renderVehiclePresets() {
+        val active = ShiftStateStore.getVehiclePreset(this)
+        val emerald = ContextCompat.getColor(this, R.color.gc_emerald)
+        val border = ContextCompat.getColor(this, R.color.gc_surface_border)
+        val primaryText = ContextCompat.getColor(this, R.color.gc_text_primary)
+        val mutedText = ContextCompat.getColor(this, R.color.gc_text_muted)
+
+        val mapping = listOf(
+            btnPresetGas to SimpleVehiclePreset.GAS_CAR,
+            btnPresetHybrid to SimpleVehiclePreset.HYBRID,
+            btnPresetEv to SimpleVehiclePreset.EV,
+            btnPresetScooter to SimpleVehiclePreset.SCOOTER,
+        )
+        for ((btn, preset) in mapping) {
+            val selected = preset == active
+            btn.strokeColor = ColorStateList.valueOf(if (selected) emerald else border)
+            btn.setTextColor(if (selected) emerald else mutedText.takeIf { !selected } ?: primaryText)
+        }
+
+        tvVehiclePresetSummary.text = String.format(
+            Locale.US,
+            "%s · %.0f MPG est. · $%.2f/mi IRS · $%.0f/hr target",
+            active.displayName,
+            active.mpg,
+            active.irsMileageRate2026H2,
+            active.targetHourlyUsd,
+        )
+    }
+
+    private fun renderDebugAndVoiceControls() {
+        val advancedDebug = ShiftStateStore.isAdvancedDebugMode(this)
+        if (switchAdvancedDebug.isChecked != advancedDebug) {
+            switchAdvancedDebug.isChecked = advancedDebug
+        }
+        val promptOnLaunch = ShiftStateStore.isPromptShiftOnGigAppOpenEnabled(this)
+        if (switchPromptOnGigAppOpen.isChecked != promptOnLaunch) {
+            switchPromptOnGigAppOpen.isChecked = promptOnLaunch
+        }
+
+        val ttsEnabled = ShiftStateStore.isTtsEnabled(this)
+        btnToggleTts.text = getString(if (ttsEnabled) R.string.cta_tts_on else R.string.cta_tts_off)
+
+        val debugVis = if (advancedDebug) View.VISIBLE else View.GONE
+        btnTestVoiceBanner.visibility = debugVis
+        tvPermissionSummary.visibility = debugVis
+
+        if (advancedDebug) {
+            val fine = if (hasPermission(Manifest.permission.ACCESS_FINE_LOCATION)) "Granted" else "Needed"
+            val notif = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                hasPermission(Manifest.permission.POST_NOTIFICATIONS)
+            ) {
+                "Granted"
+            } else {
+                "Needed"
+            }
+            val savedPins = DoorstepPinStore.readSavedPins(this).size
+            val pinLabel = if (savedPins > 0) "$savedPins saved" else "Sample preview"
+            val voiceLabel = if (ttsEnabled) "On" else "Muted"
+            val snapshot = ShiftStateStore.read(this)
+            val coordLabel = if (snapshot.lastLat != null && snapshot.lastLng != null) {
+                String.format(Locale.US, " · %.4f, %.4f", snapshot.lastLat, snapshot.lastLng)
+            } else {
+                ""
+            }
+            tvPermissionSummary.text =
+                "Location: $fine · Notifications: $notif · Voice: $voiceLabel · Pins: $pinLabel$coordLabel"
+        }
+    }
+
+    private fun hasPermission(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
+    private fun renderAutoCapturePermissionStatus() {
+        val items = FeaturePermissionRegistry.getSettingsItems()
+        val staticPillById = mapOf(
+            FeaturePermissionRegistry.ID_LOCATION to tvPermLocationStatus,
+            FeaturePermissionRegistry.ID_ACCESSIBILITY to tvPermAccessibilityStatus,
+            FeaturePermissionRegistry.ID_NOTIFICATION_LISTENER to tvPermNotificationListenerStatus,
+            FeaturePermissionRegistry.ID_OVERLAY_FALLBACK to tvPermOverlayFallbackStatus,
+        )
+
+        dynamicExtraPermissionsContainer.removeAllViews()
+        for (spec in items) {
+            val granted = spec.isGranted(this)
+            val staticPill = staticPillById[spec.id]
+            if (staticPill != null) {
+                bindPermissionPill(staticPill, granted)
+            } else {
+                dynamicExtraPermissionsContainer.addView(buildDynamicPermissionRow(spec, granted))
+            }
+        }
+        renderAutoCaptureDiagnostics()
+    }
+
+    private fun buildDynamicPermissionRow(spec: FeaturePermissionSpec, granted: Boolean): View {
+        val density = resources.displayMetrics.density
+        val padH = (12 * density).toInt()
+        val padV = (8 * density).toInt()
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = (52 * density).toInt()
+            setBackgroundColor(ContextCompat.getColor(this@CompanionSettingsActivity, R.color.gc_obsidian_bg))
+            setPadding(padH, padV, padH, padV)
+            isClickable = true
+            isFocusable = true
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = (8 * density).toInt()
+            }
+            setOnClickListener { handleRegistryPermissionTap(spec) }
+        }
+        val textCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val titleTv = TextView(this).apply {
+            text = spec.title
+            textSize = 14f
+            setTextColor(ContextCompat.getColor(this@CompanionSettingsActivity, R.color.gc_text_primary))
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        val subtitleTv = TextView(this).apply {
+            text = spec.subtitle
+            textSize = 11f
+            setTextColor(ContextCompat.getColor(this@CompanionSettingsActivity, R.color.gc_text_muted))
+        }
+        textCol.addView(titleTv)
+        textCol.addView(subtitleTv)
+
+        val statusTv = TextView(this).apply {
+            textSize = 12f
+            typeface = android.graphics.Typeface.MONOSPACE
+            setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
+        }
+        bindPermissionPill(statusTv, granted)
+
+        row.addView(textCol)
+        row.addView(statusTv)
+        return row
+    }
+
+    private fun handleDeepLinkIntent(incomingIntent: Intent?) {
+        val data = incomingIntent?.data ?: return
+        val returnParam = data.getQueryParameter("return_url")
+            ?: incomingIntent.getStringExtra(GigCompanionBridge.EXTRA_RETURN_URL)
+        if (!returnParam.isNullOrBlank()) {
+            pendingReturnUrl = GigCompanionBridge.resolveSafeReturnUrl(returnParam)
+        }
+
+        val modeParam = data.getQueryParameter("mode")?.trim()?.lowercase(Locale.US)
+        val gateParam = data.getQueryParameter("gate")?.trim()?.lowercase(Locale.US)
+        when {
+            GigCompanionBridge.isRerunSetupUri(data.scheme, data.host) ||
+                (GigCompanionBridge.isPermissionsUri(data.scheme, data.host) &&
+                    modeParam == GigCompanionBridge.OPEN_MODE_RERUN_SETUP) -> {
+                focusPermissionsCard()
+                settingsScrollView.post { startRerunInitialSetup() }
+            }
+            GigCompanionBridge.isPermissionsUri(data.scheme, data.host) && !gateParam.isNullOrEmpty() -> {
+                focusPermissionsCard()
+                settingsScrollView.post { handleDirectHealthGateFix(gateParam) }
+            }
+            GigCompanionBridge.isPermissionsUri(data.scheme, data.host) -> {
+                focusPermissionsCard()
+            }
+        }
+    }
+
+    private fun handleDirectHealthGateFix(gateWireKey: String) {
+        when (gateWireKey) {
+            BrokenHealthGate.ACCESSIBILITY.wireKey -> {
+                awaitingDirectGateReturn = true
+                FeaturePermissionRegistry.findById(FeaturePermissionRegistry.ID_ACCESSIBILITY)?.let {
+                    handleRegistryPermissionTap(it)
+                }
+            }
+            BrokenHealthGate.NOTIFICATION_LISTENER.wireKey -> {
+                awaitingDirectGateReturn = true
+                FeaturePermissionRegistry.findById(FeaturePermissionRegistry.ID_NOTIFICATION_LISTENER)?.let {
+                    handleRegistryPermissionTap(it)
+                }
+            }
+            BrokenHealthGate.PRECISE_LOCATION.wireKey -> {
+                awaitingDirectGateReturn = true
+                val fineGranted = CaptureHealthEvaluator.isPreciseLocationGranted(this)
+                if (!fineGranted) {
+                    setupRuntimePermissionLauncher.launch(
+                        arrayOf(
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION,
+                        ),
+                    )
+                } else {
+                    returnToTwaWithFreshHealthIfPending()
+                }
+            }
+            BrokenHealthGate.SHIFT_SYNC.wireKey -> {
+                val snap = ShiftStateStore.read(this)
+                if (snap.isActive && CaptureHealthEvaluator.isPreciseLocationGranted(this)) {
+                    try {
+                        ShiftLocationService.start(this, snap.platform)
+                    } catch (_: Exception) {
+                        // Ignore restricted start
+                    }
+                    returnToTwaWithFreshHealthIfPending()
+                } else {
+                    awaitingDirectGateReturn = true
+                    setupRuntimePermissionLauncher.launch(
+                        arrayOf(
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun returnToTwaWithFreshHealthIfPending() {
+        val returnUrl = pendingReturnUrl ?: return
+        val cachedFix = NativeLocationHelper.readCachedShiftFix(this)
+        GigCompanionBridge.openTwa(this, Uri.parse(returnUrl), nativeFix = cachedFix)
+        finish()
+    }
+
+    private fun focusPermissionsCard() {
+        renderAutoCapturePermissionStatus()
+        settingsScrollView.post {
+            settingsScrollView.smoothScrollTo(0, cardAutoCapturePermissions.top)
+        }
+    }
+
+    private fun startRerunInitialSetup() {
+        awaitingSettingsReturnForSetup = false
+        activeSetupSession = FeaturePermissionRegistry.startRerunSetupSession(this)
+        showCurrentSetupStep()
+    }
+
+    private fun advanceSetupSessionAndShowNext() {
+        val current = activeSetupSession ?: return
+        val next = current.advance()
+        if (next.isComplete) {
+            activeSetupSession = null
+            ShiftStateStore.setWelcomeCompleted(this, true)
+            renderAutoCapturePermissionStatus()
+            Toast.makeText(this, "Initial setup complete", Toast.LENGTH_SHORT).show()
+            val returnUrl = pendingReturnUrl
+            if (returnUrl != null) {
+                MaterialAlertDialogBuilder(this)
+                    .setTitle("Permissions Setup Complete")
+                    .setMessage("Manual Offer Check, Doorstep Pins, and any enabled auto-capture helpers are ready.")
+                    .setPositiveButton("Return to GigCompanion") { dialog, _ ->
+                        dialog.dismiss()
+                        val cachedFix = NativeLocationHelper.readCachedShiftFix(this)
+                        GigCompanionBridge.openTwa(this, Uri.parse(returnUrl), nativeFix = cachedFix)
+                        finish()
+                    }
+                    .setNegativeButton("Stay Here", null)
+                    .show()
+            }
+            return
+        }
+        activeSetupSession = next
+        showCurrentSetupStep()
+    }
+
+    private fun showCurrentSetupStep() {
+        val session = activeSetupSession ?: return
+        val spec = session.currentSpec ?: run {
+            advanceSetupSessionAndShowNext()
+            return
+        }
+        val stepNumber = session.currentIndex + 1
+        val currentlyGranted = spec.isGranted(this)
+        val statusLabel = if (currentlyGranted) "Currently ON" else "Currently OFF"
+        val primaryLabel = if (currentlyGranted) "Review / Keep On" else "Turn It On"
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Step $stepNumber of ${session.totalSteps} · ${spec.title}")
+            .setMessage("${spec.introHeading} ($statusLabel)\n\n${spec.introBody}\n\nOptional: tapping Not Now keeps manual Offer Check and Doorstep Pins 100% functional.")
+            .setCancelable(true)
+            .setPositiveButton(primaryLabel) { dialog, _ ->
+                dialog.dismiss()
+                if (currentlyGranted) {
+                    advanceSetupSessionAndShowNext()
+                    return@setPositiveButton
+                }
+                when (FeaturePermissionRegistry.resolveOptInTurnOnAction(spec)) {
+                    OnboardingStepOutcome.SHOW_PROMINENT_DISCLOSURE -> {
+                        showProminentDisclosureDialog(spec, fromSetupSession = true)
+                    }
+                    OnboardingStepOutcome.LAUNCH_RUNTIME_PROMPT -> {
+                        if (spec.runtimePermissions.isNotEmpty()) {
+                            setupRuntimePermissionLauncher.launch(spec.runtimePermissions.toTypedArray())
+                        } else {
+                            advanceSetupSessionAndShowNext()
+                        }
+                    }
+                    OnboardingStepOutcome.OPEN_SETTINGS_DIRECTLY -> {
+                        val settingsIntent = buildIntentForSpec(spec)
+                        if (settingsIntent != null) {
+                            awaitingSettingsReturnForSetup = true
+                            launchAndroidPermissionSettings(settingsIntent)
+                        } else {
+                            advanceSetupSessionAndShowNext()
+                        }
+                    }
+                    OnboardingStepOutcome.SKIPPED_NOT_NOW -> advanceSetupSessionAndShowNext()
+                }
+            }
+            .setNegativeButton(getString(R.string.disclosure_cta_not_now)) { dialog, _ ->
+                dialog.dismiss()
+                ShiftStateStore.markPermissionDismissed(this, spec.id)
+                AutoCaptureConsentManager.onDisclosureDeclined()
+                advanceSetupSessionAndShowNext()
+            }
+            .setOnCancelListener {
+                activeSetupSession = null
+                awaitingSettingsReturnForSetup = false
+            }
+            .show()
+    }
+
+    private fun renderAutoCaptureDiagnostics() {
+        val visible = BuildConfig.DEBUG || ShiftStateStore.isAdvancedDebugMode(this)
+        autoCaptureDiagnosticsContainer.visibility = if (visible) View.VISIBLE else View.GONE
+        if (!visible) return
+
+        tvAutoCaptureDiagnosticsToggle.text = getString(
+            if (diagnosticsExpanded) R.string.diagnostics_toggle_expanded else R.string.diagnostics_toggle_collapsed,
+        )
+        tvAutoCaptureDiagnosticsBody.visibility = if (diagnosticsExpanded) View.VISIBLE else View.GONE
+        if (diagnosticsExpanded) {
+            val shiftActive = ShiftStateStore.read(this).isActive
+            tvAutoCaptureDiagnosticsBody.text = AutoCaptureDiagnostics.formatSummary(
+                diag = AutoCaptureDiagnostics.read(),
+                isShiftActive = shiftActive,
+            )
+        }
+    }
+
+    private fun bindPermissionPill(view: TextView, enabled: Boolean) {
+        val emerald = ContextCompat.getColor(this, R.color.gc_emerald)
+        val amber = ContextCompat.getColor(this, R.color.gc_amber)
+        view.text = getString(if (enabled) R.string.perm_status_on else R.string.perm_status_off)
+        view.setTextColor(if (enabled) emerald else amber)
+    }
+
+    private fun handleRegistryPermissionTap(spec: FeaturePermissionSpec) {
+        val isEnabled = spec.isGranted(this)
+        when (FeaturePermissionRegistry.resolveSettingsRowAction(spec, isEnabled)) {
+            OnboardingStepOutcome.SHOW_PROMINENT_DISCLOSURE -> {
+                showProminentDisclosureDialog(spec, fromSetupSession = false)
+            }
+            OnboardingStepOutcome.LAUNCH_RUNTIME_PROMPT -> {
+                if (spec.runtimePermissions.isNotEmpty()) {
+                    setupRuntimePermissionLauncher.launch(spec.runtimePermissions.toTypedArray())
+                }
+            }
+            OnboardingStepOutcome.OPEN_SETTINGS_DIRECTLY -> {
+                val intent = buildIntentForSpec(spec)
+                    ?: Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:$packageName"),
+                    )
+                launchAndroidPermissionSettings(intent)
+            }
+            OnboardingStepOutcome.SKIPPED_NOT_NOW -> Unit
+        }
+    }
+
+    private fun buildIntentForSpec(spec: FeaturePermissionSpec): Intent? {
+        spec.settingsIntentFactory?.let { return it(this) }
+        spec.autoCaptureType?.let { return AutoCaptureConsentManager.buildSettingsIntent(this, it) }
+        return null
+    }
+
+    private fun showProminentDisclosureDialog(
+        spec: FeaturePermissionSpec,
+        fromSetupSession: Boolean,
+    ) {
+        val dialogView = layoutInflater.inflate(R.layout.dialog_prominent_disclosure, null)
+        val btnAgree = dialogView.findViewById<MaterialButton>(R.id.btnDisclosureAgree)
+        val btnNotNow = dialogView.findViewById<MaterialButton>(R.id.btnDisclosureNotNow)
+
+        val dialog: AlertDialog = MaterialAlertDialogBuilder(this)
+            .setView(dialogView)
+            .setCancelable(true)
+            .create()
+
+        btnNotNow.setOnClickListener {
+            // Play Policy pol-2: Never record consent on "Not Now"; keep all manual flows 100% functional.
+            ShiftStateStore.markPermissionDismissed(this, spec.id)
+            AutoCaptureConsentManager.onDisclosureDeclined()
+            dialog.dismiss()
+            if (fromSetupSession) {
+                advanceSetupSessionAndShowNext()
+            }
+        }
+
+        btnAgree.setOnClickListener {
+            // Play Policy pol-1: Record explicit disclosure acceptance, then open requested Settings screen.
+            val autoType = spec.autoCaptureType
+            val intent = if (autoType != null) {
+                AutoCaptureConsentManager.recordAcceptedAndBuildIntent(this, autoType)
+            } else {
+                ShiftStateStore.recordAutoCaptureDisclosureAccepted(this)
+                buildIntentForSpec(spec)
+            }
+            dialog.dismiss()
+            if (intent != null) {
+                if (fromSetupSession) {
+                    awaitingSettingsReturnForSetup = true
+                }
+                launchAndroidPermissionSettings(intent)
+            } else if (fromSetupSession) {
+                advanceSetupSessionAndShowNext()
+            }
+        }
+
+        dialog.setOnCancelListener {
+            if (fromSetupSession) {
+                activeSetupSession = null
+                awaitingSettingsReturnForSetup = false
+            }
+        }
+
+        dialog.show()
+    }
+
+    private fun launchAndroidPermissionSettings(intent: Intent) {
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+            Toast.makeText(
+                this,
+                "Unable to open this Android Settings screen on this device.",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+
+    private fun showFeedbackDialog() {
+        activeFeedbackAttachment = null
+        val dialogView = layoutInflater.inflate(R.layout.dialog_feedback, null)
+        val etDescription = dialogView.findViewById<EditText>(R.id.etFeedbackDescription)
+        val tvCharCount = dialogView.findViewById<TextView>(R.id.tvFeedbackCharCount)
+        val btnPickScreenshot = dialogView.findViewById<MaterialButton>(R.id.btnPickFeedbackScreenshot)
+        val btnRemoveScreenshot = dialogView.findViewById<MaterialButton>(R.id.btnRemoveFeedbackScreenshot)
+        val tvAttachmentInfo = dialogView.findViewById<TextView>(R.id.tvFeedbackAttachmentInfo)
+        val progressRow = dialogView.findViewById<View>(R.id.feedbackProgressRow)
+        val tvStatus = dialogView.findViewById<TextView>(R.id.tvFeedbackStatus)
+        val btnOpenIssue = dialogView.findViewById<MaterialButton>(R.id.btnOpenFeedbackIssue)
+        val btnCancel = dialogView.findViewById<MaterialButton>(R.id.btnCancelFeedback)
+        val btnSubmit = dialogView.findViewById<MaterialButton>(R.id.btnSubmitFeedback)
+
+        val emerald = ContextCompat.getColor(this, R.color.gc_emerald)
+        val crimson = ContextCompat.getColor(this, R.color.gc_crimson)
+        val muted = ContextCompat.getColor(this, R.color.gc_text_muted)
+
+        val dialog: AlertDialog = MaterialAlertDialogBuilder(this)
+            .setView(dialogView)
+            .setCancelable(true)
+            .create()
+
+        etDescription.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                val len = s?.length ?: 0
+                tvCharCount.text = String.format(Locale.US, "%d / %d", len, FeedbackClient.MAX_DESCRIPTION_CHARS)
+            }
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+
+        fun renderAttachmentUi(errorMessage: String? = null) {
+            val att = activeFeedbackAttachment
+            if (errorMessage != null) {
+                tvAttachmentInfo.text = errorMessage
+                tvAttachmentInfo.setTextColor(crimson)
+                btnRemoveScreenshot.visibility = if (att != null) View.VISIBLE else View.GONE
+            } else if (att != null) {
+                val kb = att.bytes.size / 1024.0
+                val sizeStr = if (kb >= 1024.0) {
+                    String.format(Locale.US, "%.2f MB", kb / 1024.0)
+                } else {
+                    String.format(Locale.US, "%.1f KB", kb)
+                }
+                tvAttachmentInfo.text = "Attached: ${att.fileName} ($sizeStr)"
+                tvAttachmentInfo.setTextColor(emerald)
+                btnRemoveScreenshot.visibility = View.VISIBLE
+            } else {
+                tvAttachmentInfo.text = getString(R.string.feedback_attachment_hint)
+                tvAttachmentInfo.setTextColor(muted)
+                btnRemoveScreenshot.visibility = View.GONE
+            }
+        }
+
+        activeFeedbackAttachmentCallback = { res ->
+            when (res) {
+                is AttachmentReadResult.Valid -> renderAttachmentUi(null)
+                is AttachmentReadResult.Invalid -> renderAttachmentUi(res.errorMessage)
+                null -> renderAttachmentUi(null)
+            }
+        }
+
+        btnPickScreenshot.setOnClickListener {
+            feedbackPhotoPickerLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+            )
+        }
+
+        btnRemoveScreenshot.setOnClickListener {
+            activeFeedbackAttachment = null
+            renderAttachmentUi(null)
+        }
+
+        btnCancel.setOnClickListener {
+            dialog.dismiss()
+        }
+
+        btnSubmit.setOnClickListener {
+            val cleanDesc = FeedbackClient.validateDescription(etDescription.text?.toString())
+            if (cleanDesc == null) {
+                tvStatus.visibility = View.VISIBLE
+                tvStatus.setTextColor(crimson)
+                tvStatus.text = "Please describe what happened (1 to ${FeedbackClient.MAX_DESCRIPTION_CHARS} characters)."
+                return@setOnClickListener
+            }
+
+            val snapshot = ShiftStateStore.read(this)
+            val deviceModel = listOf(Build.MANUFACTURER.orEmpty().trim(), Build.MODEL.orEmpty().trim())
+                .filter { it.isNotEmpty() }
+                .joinToString(" ")
+                .ifEmpty { "Android Device" }
+            val metadata = FeedbackMetadata(
+                appVersion = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                branch = "feat/v1.3-auto-capture",
+                androidVersion = Build.VERSION.RELEASE ?: Build.VERSION.SDK_INT.toString(),
+                deviceModel = deviceModel,
+                isShiftActive = snapshot.isActive,
+                currentRoute = "android/CompanionSettingsActivity",
+            )
+            val attachmentSnapshot = activeFeedbackAttachment
+
+            progressRow.visibility = View.VISIBLE
+            tvStatus.visibility = View.GONE
+            btnOpenIssue.visibility = View.GONE
+            etDescription.isEnabled = false
+            btnPickScreenshot.isEnabled = false
+            btnRemoveScreenshot.isEnabled = false
+            btnSubmit.isEnabled = false
+            btnCancel.isEnabled = false
+            dialog.setCancelable(false)
+
+            feedbackExecutor.execute {
+                val result = FeedbackClient.submitFeedback(
+                    description = cleanDesc,
+                    metadata = metadata,
+                    attachment = attachmentSnapshot,
+                )
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    progressRow.visibility = View.GONE
+                    btnCancel.isEnabled = true
+                    dialog.setCancelable(true)
+
+                    when (result) {
+                        is FeedbackSubmitResult.Success -> {
+                            tvStatus.visibility = View.VISIBLE
+                            tvStatus.setTextColor(emerald)
+                            val numSuffix = result.issueNumber?.let { " · Issue #$it" } ?: ""
+                            tvStatus.text = "Thanks! Feedback sent$numSuffix."
+                            if (!result.issueUrl.isNullOrBlank()) {
+                                btnOpenIssue.visibility = View.VISIBLE
+                                btnOpenIssue.setOnClickListener {
+                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(result.issueUrl)))
+                                }
+                            }
+                            btnSubmit.visibility = View.GONE
+                        }
+                        is FeedbackSubmitResult.Error -> {
+                            tvStatus.visibility = View.VISIBLE
+                            tvStatus.setTextColor(crimson)
+                            tvStatus.text = result.message
+                            etDescription.isEnabled = true
+                            btnPickScreenshot.isEnabled = true
+                            btnRemoveScreenshot.isEnabled = true
+                            btnSubmit.isEnabled = true
+                        }
+                    }
+                }
+            }
+        }
+
+        dialog.setOnDismissListener {
+            activeFeedbackAttachment = null
+            activeFeedbackAttachmentCallback = null
+        }
+
+        dialog.show()
+    }
+}

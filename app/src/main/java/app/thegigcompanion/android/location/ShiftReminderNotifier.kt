@@ -67,7 +67,7 @@ object ShiftReminderNotifier {
         val openIntent = Intent(context, TwaLauncherActivity::class.java).apply {
             action = Intent.ACTION_VIEW
             data = openUri
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
         val openPending = PendingIntent.getActivity(
             context,

@@ -28,7 +28,8 @@ import kotlin.math.roundToInt
  * `postMessage` / JS snippet envelope ready for Custom Tabs postMessage or v1.1b auto-drive).
  */
 object GigCompanionBridge {
-    const val PWA_APP_URL = "https://thegigcompanion.app/app"
+    const val PWA_APP_URL = "https://thegigcompanion.app/"
+    const val PWA_SHIFT_URL = PWA_APP_URL
     const val BRIDGE_SOURCE = "native_twa"
     const val CUSTOM_SCHEME = "gigcompanion"
     const val GPS_REQUEST_HOST = "gc-request-gps"

@@ -17,10 +17,11 @@ import androidx.car.app.notification.CarPendingIntent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import app.thegigcompanion.android.MainActivity
 import app.thegigcompanion.android.R
 import app.thegigcompanion.android.data.DoorstepPinRecord
 import app.thegigcompanion.android.location.ActiveOfferSnapshot
+import app.thegigcompanion.android.twa.GigCompanionBridge
+import app.thegigcompanion.android.twa.TwaLauncherActivity
 import java.util.Locale
 
 /**
@@ -141,8 +142,10 @@ object CarNotificationHelper {
         if (!hasNotificationPermission(context)) return false
         ensureAlertChannel(context)
 
-        val phoneIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        val phoneIntent = Intent(context, TwaLauncherActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            data = Uri.parse(GigCompanionBridge.PWA_APP_URL)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
         val phonePending = PendingIntent.getActivity(
             context,

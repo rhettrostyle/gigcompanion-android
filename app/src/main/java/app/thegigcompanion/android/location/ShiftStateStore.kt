@@ -130,6 +130,8 @@ object ShiftStateStore {
     private const val KEY_AUTO_CAPTURE_DISCLOSURE_ACCEPTED = "auto_capture_disclosure_accepted"
     private const val KEY_AUTO_CAPTURE_DISCLOSURE_ACCEPTED_AT = "auto_capture_disclosure_accepted_at_ms"
     private const val KEY_DISMISSED_PERMISSION_IDS = "dismissed_permission_ids"
+    private const val KEY_WELCOME_COMPLETED = "welcome_completed"
+    private const val KEY_LOCAL_DISPLAY_NAME = "local_display_name"
     const val DEFAULT_WEAR_RATE_PER_MILE_USD = 0.10
     private const val KEY_HAS_OFFER = "has_active_offer"
     private const val KEY_OFFER_TITLE = "offer_title"
@@ -359,6 +361,35 @@ object ShiftStateStore {
             .apply()
     }
 
+    fun isWelcomeCompleted(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_WELCOME_COMPLETED, false)
+
+    @Synchronized
+    fun setWelcomeCompleted(context: Context, completed: Boolean): Boolean {
+        prefs(context).edit()
+            .putBoolean(KEY_WELCOME_COMPLETED, completed)
+            .apply()
+        return completed
+    }
+
+    fun getLocalDisplayName(context: Context): String? {
+        val raw = prefs(context).getString(KEY_LOCAL_DISPLAY_NAME, null)
+        return app.thegigcompanion.android.WelcomeLaunchRouter.sanitizeLocalDisplayName(raw)
+    }
+
+    @Synchronized
+    fun setLocalDisplayName(context: Context, name: String?): String? {
+        val cleaned = app.thegigcompanion.android.WelcomeLaunchRouter.sanitizeLocalDisplayName(name)
+        val editor = prefs(context).edit()
+        if (cleaned == null) {
+            editor.remove(KEY_LOCAL_DISPLAY_NAME)
+        } else {
+            editor.putString(KEY_LOCAL_DISPLAY_NAME, cleaned)
+        }
+        editor.apply()
+        return cleaned
+    }
+
     fun isTtsEnabled(context: Context): Boolean =
         prefs(context).getBoolean(KEY_TTS_ENABLED, true)
 
@@ -404,6 +435,7 @@ object ShiftStateStore {
         ShiftPendingActionsStore.clearShiftOffers(context)
         prefs(context).edit()
             .putBoolean(KEY_ACTIVE, true)
+            .putBoolean(KEY_WELCOME_COMPLETED, true)
             .putString(KEY_SHIFT_ID, newShiftId)
             .putString(KEY_PLATFORM, platform.ifBlank { "Multi-App" }.take(64))
             .putLong(KEY_STARTED_AT, nowMs)

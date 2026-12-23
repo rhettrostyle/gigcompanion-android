@@ -60,7 +60,7 @@
             android:name="androidx.car.app.minCarApiLevel"
             android:value="1" />
 
-        <!-- Primary Native Launcher / v1.1a Setup & Shift Bridge Shell -->
+        <!-- Minimal First-Run Welcome Screen & Returning-User TWA Router -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -69,6 +69,13 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+        </activity>
+
+        <!-- Dedicated Native Companion Settings Screen (Permissions, Vehicle, Voice & Auto) -->
+        <activity
+            android:name=".CompanionSettingsActivity"
+            android:exported="true"
+            android:launchMode="singleTop">
             <!-- In-app TWA Settings -> Native Auto-Capture & Permissions Controls -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -89,14 +96,40 @@
             </intent-filter>
         </activity>
 
-        <!-- Full-Screen Trusted Web Activity (TWA) wrapping https://thegigcompanion.app/app -->
+        <!-- Invisible Background Bridge Dispatcher (Start/End Shift & Pin GPS without bouncing to MainActivity) -->
+        <activity
+            android:name=".twa.BridgeDispatchActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:theme="@style/Theme.GigCompanion.TranslucentNoDisplay">
+            <!-- On-demand native FusedLocationProvider GPS handoff for the TWA cockpit -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="gigcompanion"
+                    android:host="gc-request-gps" />
+            </intent-filter>
+            <!-- Bidirectional TWA-to-native shift active state sync -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="gigcompanion"
+                    android:host="gc-shift-sync" />
+            </intent-filter>
+        </activity>
+
+        <!-- Full-Screen Trusted Web Activity (TWA) wrapping https://thegigcompanion.app/ (Shift tab) -->
         <activity
             android:name=".twa.TwaLauncherActivity"
             android:exported="true"
-            android:launchMode="singleTask">
+            android:launchMode="singleTop">
             <meta-data
                 android:name="android.support.customtabs.trusted.DEFAULT_URL"
-                android:value="https://thegigcompanion.app/app" />
+                android:value="https://thegigcompanion.app/" />
             <meta-data
                 android:name="android.support.customtabs.trusted.ADDITIONAL_TRUSTED_ORIGINS"
                 android:resource="@array/additional_trusted_origins" />
@@ -120,8 +153,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:scheme="https"
-                    android:host="thegigcompanion.app"
-                    android:pathPrefix="/app" />
+                    android:host="thegigcompanion.app" />
             </intent-filter>
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
@@ -130,24 +162,6 @@
                 <data
                     android:scheme="https"
                     android:host="web.thegigcompanion.app" />
-            </intent-filter>
-            <!-- On-demand native FusedLocationProvider GPS handoff for the TWA cockpit -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:scheme="gigcompanion"
-                    android:host="gc-request-gps" />
-            </intent-filter>
-            <!-- Bidirectional TWA-to-native shift active state sync -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:scheme="gigcompanion"
-                    android:host="gc-shift-sync" />
             </intent-filter>
         </activity>
 

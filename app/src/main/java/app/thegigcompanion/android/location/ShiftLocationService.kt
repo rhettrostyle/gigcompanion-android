@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -17,10 +18,10 @@ import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import app.thegigcompanion.android.MainActivity
 import app.thegigcompanion.android.R
 import app.thegigcompanion.android.auto.CarAlertCoordinator
 import app.thegigcompanion.android.data.DoorstepPinStore
+import app.thegigcompanion.android.twa.GigCompanionBridge
 import app.thegigcompanion.android.twa.TwaLauncherActivity
 import app.thegigcompanion.capture.overlay.FloatingOfferOverlayManager
 import app.thegigcompanion.capture.overlay.FloatingQuickMenuManager
@@ -253,7 +254,8 @@ class ShiftLocationService : Service() {
     private fun buildNotification(snapshot: ShiftSnapshot): Notification {
         val openIntent = Intent(this, TwaLauncherActivity::class.java).apply {
             action = Intent.ACTION_VIEW
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            data = Uri.parse(GigCompanionBridge.PWA_APP_URL)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
         val openPending = PendingIntent.getActivity(
             this,

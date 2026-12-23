@@ -93,7 +93,7 @@ class AutoCaptureDisclosureAndPermissionsTest {
         val moduleDir = resolveAppModuleDir()
         val stringsXml = File(moduleDir, "src/main/res/values/strings.xml").readText()
         val disclosureLayoutXml = File(moduleDir, "src/main/res/layout/dialog_prominent_disclosure.xml").readText()
-        val mainLayoutXml = File(moduleDir, "src/main/res/layout/activity_main.xml").readText()
+        val settingsLayoutXml = File(moduleDir, "src/main/res/layout/activity_companion_settings.xml").readText()
         val a11yConfigXml = File(moduleDir, "src/main/res/xml/accessibility_service_config.xml").readText()
 
         // Prominent Disclosure names all 5 apps explicitly
@@ -122,12 +122,12 @@ class AutoCaptureDisclosureAndPermissionsTest {
         assertTrue(stringsXml.contains(">Not Now<"))
         assertTrue(stringsXml.contains(">I Agree &amp; Open Settings<"))
 
-        // Dialog buttons & MainActivity permission rows exist
+        // Dialog buttons & CompanionSettingsActivity permission rows exist
         assertTrue(disclosureLayoutXml.contains("btnDisclosureAgree"))
         assertTrue(disclosureLayoutXml.contains("btnDisclosureNotNow"))
-        assertTrue(mainLayoutXml.contains("rowPermAccessibility"))
-        assertTrue(mainLayoutXml.contains("rowPermNotificationListener"))
-        assertTrue(mainLayoutXml.contains("rowPermOverlayFallback"))
+        assertTrue(settingsLayoutXml.contains("rowPermAccessibility"))
+        assertTrue(settingsLayoutXml.contains("rowPermNotificationListener"))
+        assertTrue(settingsLayoutXml.contains("rowPermOverlayFallback"))
 
         // Accessibility XML remains strictly read-only
         assertTrue(a11yConfigXml.contains("""android:canPerformGestures="false""""))
