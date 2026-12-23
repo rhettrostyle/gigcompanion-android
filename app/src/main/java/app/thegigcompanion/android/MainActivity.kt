@@ -86,6 +86,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnSendFeedback: MaterialButton
     private lateinit var btnRerunInitialSetup: MaterialButton
     private lateinit var switchAdvancedDebug: MaterialSwitch
+    private lateinit var switchPromptOnGigAppOpen: MaterialSwitch
     private lateinit var rootScrollView: ScrollView
     private lateinit var cardAutoCapturePermissions: View
     private lateinit var rowPermLocation: View
@@ -220,6 +221,7 @@ class MainActivity : AppCompatActivity() {
         btnSendFeedback = findViewById(R.id.btnSendFeedback)
         btnRerunInitialSetup = findViewById(R.id.btnRerunInitialSetup)
         switchAdvancedDebug = findViewById(R.id.switchAdvancedDebug)
+        switchPromptOnGigAppOpen = findViewById(R.id.switchPromptOnGigAppOpen)
         rowPermLocation = findViewById(R.id.rowPermLocation)
         rowPermAccessibility = findViewById(R.id.rowPermAccessibility)
         rowPermNotificationListener = findViewById(R.id.rowPermNotificationListener)
@@ -340,6 +342,22 @@ class MainActivity : AppCompatActivity() {
                 renderShiftState()
                 renderDebugAndVoiceControls()
                 renderAutoCaptureDiagnostics()
+            }
+        }
+
+        switchPromptOnGigAppOpen.setOnCheckedChangeListener { _, isChecked ->
+            if (ShiftStateStore.isPromptShiftOnGigAppOpenEnabled(this) != isChecked) {
+                ShiftStateStore.setPromptShiftOnGigAppOpenEnabled(this, isChecked)
+                if (isChecked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    !hasPermission(Manifest.permission.POST_NOTIFICATIONS)
+                ) {
+                    setupRuntimePermissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+                }
+                Toast.makeText(
+                    this,
+                    if (isChecked) "Shift launch prompt enabled" else "Shift launch prompt off",
+                    Toast.LENGTH_SHORT,
+                ).show()
             }
         }
 
@@ -592,6 +610,10 @@ class MainActivity : AppCompatActivity() {
         val advancedDebug = ShiftStateStore.isAdvancedDebugMode(this)
         if (switchAdvancedDebug.isChecked != advancedDebug) {
             switchAdvancedDebug.isChecked = advancedDebug
+        }
+        val promptOnLaunch = ShiftStateStore.isPromptShiftOnGigAppOpenEnabled(this)
+        if (switchPromptOnGigAppOpen.isChecked != promptOnLaunch) {
+            switchPromptOnGigAppOpen.isChecked = promptOnLaunch
         }
 
         val ttsEnabled = ShiftStateStore.isTtsEnabled(this)

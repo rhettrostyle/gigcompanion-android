@@ -597,6 +597,17 @@
                     android:layout_height="wrap_content"
                     android:orientation="vertical" />
 
+                <!-- Opt-in Auto-Prompt Shift on Gig App Launch Toggle (Default OFF) -->
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchPromptOnGigAppOpen"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:checked="false"
+                    android:text="@string/switch_prompt_on_gig_app_open"
+                    android:textColor="@color/gc_text_primary"
+                    android:textSize="13sp" />
+
                 <!-- Walk through every permission in FeaturePermissionRegistry (resets dismissed flags) -->
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnRerunInitialSetup"

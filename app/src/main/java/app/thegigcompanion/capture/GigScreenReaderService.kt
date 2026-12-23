@@ -7,6 +7,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
 import app.thegigcompanion.android.data.DoorstepPinStore
+import app.thegigcompanion.android.location.ShiftLaunchPromptNotifier
 import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.capture.overlay.FloatingOfferOverlayManager
 import app.thegigcompanion.capture.overlay.FloatingQuickMenuManager
@@ -184,6 +185,11 @@ class GigScreenReaderService : AccessibilityService() {
         if (!shiftSnapshot.isActive) {
             FloatingOfferOverlayManager.dismiss()
             FloatingQuickMenuManager.dismiss()
+            // Opt-in off-duty gig-app launch prompt: strictly TYPE_WINDOW_STATE_CHANGED only;
+            // NEVER reads rootInActiveWindow / offer content and NEVER silently starts ShiftLocationService.
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                maybePromptShiftOnGigAppOpen(pkg, platform)
+            }
             AutoCaptureDiagnostics.recordAllowlistedEvent(pkg, "a11y", "Ignored: off-duty")
             return
         }
@@ -357,6 +363,31 @@ class GigScreenReaderService : AccessibilityService() {
         FloatingOfferOverlayManager.dismiss()
         FloatingQuickMenuManager.dismiss()
         super.onDestroy()
+    }
+
+    private fun maybePromptShiftOnGigAppOpen(packageName: String, platform: GigPlatform) {
+        val nowMs = System.currentTimeMillis()
+        val decision = ShiftLaunchPromptEvaluator.evaluate(
+            ShiftLaunchPromptInput(
+                packageName = packageName,
+                isWindowStateChanged = true,
+                isShiftActive = false,
+                isOptInEnabled = ShiftStateStore.isPromptShiftOnGigAppOpenEnabled(this),
+                nowMs = nowMs,
+                cooldownUntilMs = ShiftStateStore.getGigAppLaunchPromptCooldownUntilMs(
+                    this,
+                    platform.wireKey,
+                ),
+                lastPostedAtMs = ShiftStateStore.getGigAppLaunchPromptLastPostedAtMs(
+                    this,
+                    platform.wireKey,
+                ),
+            ),
+        )
+        if (!decision.shouldPrompt) return
+        if (ShiftLaunchPromptNotifier.postPrompt(this, decision)) {
+            ShiftStateStore.setGigAppLaunchPromptLastPostedAtMs(this, platform.wireKey, nowMs)
+        }
     }
 
     @SuppressLint("MissingPermission")

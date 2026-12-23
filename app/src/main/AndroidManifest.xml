@@ -184,6 +184,11 @@
             android:exported="false"
             android:foregroundServiceType="location" />
 
+        <!-- 1-Tap Notification Actions for Opt-In Gig App Launch Shift Prompt -->
+        <receiver
+            android:name=".location.ShiftLaunchPromptReceiver"
+            android:exported="false" />
+
         <!-- Android Auto Car App Service (POI Category) -->
         <service
             android:name=".auto.GigCompanionCarAppService"
