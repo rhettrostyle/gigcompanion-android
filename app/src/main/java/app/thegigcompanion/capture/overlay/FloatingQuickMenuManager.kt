@@ -6,35 +6,59 @@ import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.text.InputType
+import android.view.Choreographer
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import app.thegigcompanion.android.BuildConfig
+import app.thegigcompanion.android.MainActivity
 import app.thegigcompanion.android.R
 import app.thegigcompanion.android.data.DoorstepPinStore
+import app.thegigcompanion.android.feedback.FeedbackAttachment
+import app.thegigcompanion.android.feedback.FeedbackClient
+import app.thegigcompanion.android.feedback.FeedbackMetadata
+import app.thegigcompanion.android.feedback.FeedbackOfflineQueue
+import app.thegigcompanion.android.feedback.FeedbackSubmitResult
 import app.thegigcompanion.android.location.NativeLocationHelper
 import app.thegigcompanion.android.location.ShiftLocationService
 import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.android.twa.GigCompanionBridge
+import app.thegigcompanion.capture.AutoCaptureDiagnostics
+import app.thegigcompanion.capture.GigScreenReaderService
+import app.thegigcompanion.capture.OverlayScreenBugCapture
 import java.util.Locale
-import kotlin.math.abs
+import java.util.concurrent.Executors
 
 /**
  * Floating GigCompanion icon with a compact expandable quick-action popover menu.
  *
- * Strictly gated on `isShiftActive == true`, read-only (zero gestures or auto-tapping),
- * and collapses cleanly back to the icon on any tap outside the menu.
+ * - Single tap on shortcut icon: expand/collapse quick-action overlay.
+ * - Double tap on shortcut icon (~280 ms window): bring GigCompanion (`MainActivity`) to foreground.
+ * - Drag: repositions shortcut icon smoothly and cancels any pending tap timer immediately.
+ * - Compact **Report Bug** action: hides overlays for 1 frame, captures API 30+ screenshot +
+ *   PII-sanitized accessibility tree + metadata, opens a focusable inline note modal (restoring
+ *   non-focusable flags on dismiss/submit), and submits via [FeedbackClient] (or queues offline).
+ *
+ * Strictly gated on `isShiftActive == true`, read-only (zero gestures or auto-tapping).
  */
 object FloatingQuickMenuManager {
 
     private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
+    private val bugReportExecutor = Executors.newSingleThreadExecutor()
+
     private var windowManager: WindowManager? = null
     private var activeContext: Context? = null
     private var activeWindowType: Int? = null
@@ -43,10 +67,16 @@ object FloatingQuickMenuManager {
     private var iconParams: WindowManager.LayoutParams? = null
     private var scrimView: View? = null
     private var menuView: View? = null
+    private var bugReportModalView: View? = null
+    private var bugReportNoteInput: EditText? = null
     private var statusTimerTextView: TextView? = null
     private var statusHourlyTextView: TextView? = null
     private var cashTipTrayView: View? = null
     private var isMenuExpanded = false
+    private var isCapturingBugReport = false
+
+    private var gestureController: FloatingButtonGestureController? = null
+    private var pendingSingleTapRunnable: Runnable? = null
 
     private val liveStatusTickRunnable = object : Runnable {
         override fun run() {
@@ -88,6 +118,29 @@ object FloatingQuickMenuManager {
         }
     }
 
+    /**
+     * Builds the foreground launch intent used when double-tapping the floating shortcut button.
+     */
+    fun buildOpenGigCompanionIntent(context: Context): Intent {
+        return Intent(context, MainActivity::class.java).apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT,
+            )
+        }
+    }
+
+    private fun openGigCompanionForeground(context: Context) {
+        collapseMenuInternal()
+        dismissBugReportModalInternal()
+        try {
+            context.startActivity(buildOpenGigCompanionIntent(context))
+        } catch (_: Exception) {
+            Toast.makeText(context, "Unable to open GigCompanion", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun showIconInternal(context: Context, windowType: Int) {
         if (iconView != null) {
             if (isMenuExpanded) {
@@ -105,8 +158,7 @@ object FloatingQuickMenuManager {
                 sizePx,
                 sizePx,
                 windowType,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                OverlayFocusPolicy.NON_FOCUSABLE_OVERLAY_FLAGS,
                 PixelFormat.TRANSLUCENT,
             ).apply {
                 gravity = Gravity.TOP or Gravity.END
@@ -114,7 +166,7 @@ object FloatingQuickMenuManager {
                 y = (180f * density).toInt()
             }
 
-            attachDragAndTapHandler(bubble, params, wm, density)
+            attachDragAndTapHandler(context, bubble, params, wm, density)
             wm.addView(bubble, params)
 
             windowManager = wm
@@ -171,6 +223,7 @@ object FloatingQuickMenuManager {
     }
 
     private fun attachDragAndTapHandler(
+        context: Context,
         view: View,
         params: WindowManager.LayoutParams,
         wm: WindowManager,
@@ -180,8 +233,33 @@ object FloatingQuickMenuManager {
         var downRawY = 0f
         var initialX = 0
         var initialY = 0
-        var moved = false
         val touchSlopPx = 10f * density
+
+        val controller = FloatingButtonGestureController(
+            doubleTapWindowMs = FloatingButtonGestureController.DEFAULT_DOUBLE_TAP_WINDOW_MS,
+            scheduleDelayed = { delayMs, action ->
+                pendingSingleTapRunnable?.let { mainHandler.removeCallbacks(it) }
+                val r = Runnable {
+                    pendingSingleTapRunnable = null
+                    action()
+                }
+                pendingSingleTapRunnable = r
+                mainHandler.postDelayed(r, delayMs)
+            },
+            cancelScheduled = {
+                pendingSingleTapRunnable?.let { mainHandler.removeCallbacks(it) }
+                pendingSingleTapRunnable = null
+            },
+            onSingleTap = {
+                if (!isCapturingBugReport && bugReportModalView == null) {
+                    toggleMenuInternal()
+                }
+            },
+            onDoubleTap = {
+                openGigCompanionForeground(context)
+            },
+        )
+        gestureController = controller
 
         view.setOnTouchListener { _, event ->
             when (event.action) {
@@ -190,14 +268,14 @@ object FloatingQuickMenuManager {
                     downRawY = event.rawY
                     initialX = params.x
                     initialY = params.y
-                    moved = false
+                    controller.onDown(event.rawX, event.rawY)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = event.rawX - downRawX
-                    val dy = event.rawY - downRawY
-                    if (abs(dx) > touchSlopPx || abs(dy) > touchSlopPx) {
-                        moved = true
+                    val outcome = controller.onMove(event.rawX, event.rawY, touchSlopPx)
+                    if (outcome == FloatingButtonGestureOutcome.DRAGGING) {
+                        val dx = event.rawX - downRawX
+                        val dy = event.rawY - downRawY
                         // Gravity.END means x is offset from right edge
                         params.x = (initialX - dx.toInt()).coerceAtLeast(0)
                         params.y = (initialY + dy.toInt()).coerceAtLeast((36f * density).toInt())
@@ -210,9 +288,11 @@ object FloatingQuickMenuManager {
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (!moved) {
-                        toggleMenuInternal()
-                    }
+                    controller.onUp(event.eventTime)
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    controller.onCancel()
                     true
                 }
                 else -> false
@@ -239,6 +319,7 @@ object FloatingQuickMenuManager {
         }
 
         collapseMenuInternal()
+        dismissBugReportModalInternal()
 
         try {
             val density = ctx.resources.displayMetrics.density
@@ -397,9 +478,41 @@ object FloatingQuickMenuManager {
         cashTipTrayView = tipTray
         root.addView(tipTray)
 
-        // End / Pause Shift CTA
+        // Compact Report Bug + End / Pause Shift Row
+        val utilityRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = (8f * density).toInt() }
+        }
+
+        val reportBugBtn = TextView(context).apply {
+            text = "Report Bug"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(0xFFFDE68A.toInt())
+            minHeight = (44f * density).toInt()
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 12f * density
+                setColor(0x28F59E0B)
+                setStroke((1f * density).toInt().coerceAtLeast(1), 0x88F59E0B.toInt())
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f,
+            ).apply { marginEnd = (6f * density).toInt() }
+            setOnClickListener {
+                startOverlayBugReportCapture(context)
+            }
+        }
+        utilityRow.addView(reportBugBtn)
+
         val endBtn = TextView(context).apply {
-            text = "End / Pause Shift"
+            text = "End Shift"
             textSize = 12f
             gravity = Gravity.CENTER
             setTypeface(Typeface.DEFAULT, Typeface.BOLD)
@@ -412,16 +525,18 @@ object FloatingQuickMenuManager {
                 setStroke((1f * density).toInt().coerceAtLeast(1), 0x88EF4444.toInt())
             }
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = (8f * density).toInt() }
+                1f,
+            )
             setOnClickListener {
                 ShiftLocationService.stop(context)
                 Toast.makeText(context, "Shift ended", Toast.LENGTH_SHORT).show()
                 dismissInternal()
             }
         }
-        root.addView(endBtn)
+        utilityRow.addView(endBtn)
+        root.addView(utilityRow)
 
         // 3. Multi-App Jump Strip (Read-Only App Switching)
         val jumpHeader = TextView(context).apply {
@@ -466,6 +581,390 @@ object FloatingQuickMenuManager {
         root.addView(appRowBottom)
 
         return root
+    }
+
+    /**
+     * Step 1 & 2 of Overlay "Report Bug":
+     * 1. Hides the quick menu, floating icon, and active offer overlay for one rendered frame
+     *    so the underlying gig app offer screen is 100% visible in the screenshot.
+     * 2. Captures screenshot (API 30+ `AccessibilityService.takeScreenshot()` with graceful
+     *    no-image fallback), PII-sanitized `AccessibilityNodeInfo` tree dump, and metadata.
+     * 3. Restores overlays and opens the focusable inline note modal.
+     */
+    private fun startOverlayBugReportCapture(context: Context) {
+        if (isCapturingBugReport) return
+        isCapturingBugReport = true
+
+        // Hide every GigCompanion overlay window before capturing screenshot
+        collapseMenuInternal()
+        dismissBugReportModalInternal()
+        iconView?.visibility = View.INVISIBLE
+        FloatingOfferOverlayManager.setTemporarilyHidden(true)
+
+        val runCaptureAfterFrame = Runnable {
+            val service = GigScreenReaderService.getActiveInstance()
+            if (service != null) {
+                service.captureUserInitiatedBugSnapshot { capture ->
+                    mainHandler.post {
+                        restoreOverlaysAfterCapture()
+                        showInlineBugReportModal(context, capture)
+                    }
+                }
+            } else {
+                val diag = AutoCaptureDiagnostics.read()
+                val fallbackCapture = OverlayScreenBugCapture(
+                    foregroundPackage = diag.lastAllowlistedPackage ?: "unknown",
+                    sanitizedNodeDump = "(AccessibilityService not active)",
+                    lastParserState = buildString {
+                        GigScreenReaderService.getLastObservedScreenState()?.let { append(it) }
+                        diag.lastOutcomeReason?.takeIf { it.isNotBlank() }?.let {
+                            if (isNotEmpty()) append(" · ")
+                            append(it)
+                        }
+                        if (isEmpty()) append("none")
+                    },
+                    screenshot = null,
+                )
+                mainHandler.post {
+                    restoreOverlaysAfterCapture()
+                    showInlineBugReportModal(context, fallbackCapture)
+                }
+            }
+        }
+
+        // Wait one Choreographer frame + short compositor settle so overlays are absent from frame buffer
+        try {
+            Choreographer.getInstance().postFrameCallback {
+                mainHandler.postDelayed(runCaptureAfterFrame, SCREENSHOT_FRAME_SETTLE_MS)
+            }
+        } catch (_: Exception) {
+            mainHandler.postDelayed(runCaptureAfterFrame, SCREENSHOT_FRAME_SETTLE_MS)
+        }
+    }
+
+    private fun restoreOverlaysAfterCapture() {
+        isCapturingBugReport = false
+        iconView?.visibility = View.VISIBLE
+        FloatingOfferOverlayManager.setTemporarilyHidden(false)
+    }
+
+    /**
+     * Step 3 of Overlay "Report Bug":
+     * Displays a lightweight focusable inline modal right on the overlay (`FLAG_NOT_FOCUSABLE`
+     * cleared so the soft keyboard opens cleanly), and restores non-focusable flags on close.
+     */
+    private fun showInlineBugReportModal(
+        context: Context,
+        capture: OverlayScreenBugCapture,
+    ) {
+        val wm = windowManager ?: return
+        val windowType = activeWindowType ?: return
+        dismissBugReportModalInternal()
+
+        val density = context.resources.displayMetrics.density
+        val capturedAtMs = System.currentTimeMillis()
+        val overlayMetadata = buildOverlayBugMetadata(context, capture, capturedAtMs)
+
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (16f * density).toInt()
+            setPadding(pad, pad, pad, pad)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 18f * density
+                setColor(0xFA090D16.toInt())
+                setStroke((1.5f * density).toInt().coerceAtLeast(2), 0xFFF59E0B.toInt())
+            }
+            elevation = 16f * density
+        }
+
+        val titleTv = TextView(context).apply {
+            text = "Report Bug"
+            textSize = 16f
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(0xFFF8FAFC.toInt())
+        }
+        card.addView(titleTv)
+
+        val appBadge = overlayMetadata.foregroundPlatformName
+            ?: overlayMetadata.foregroundPackage.ifBlank { "Active screen" }
+        val shotBadge = if (capture.screenshot != null) "Screenshot + tree captured" else "Tree captured (no screenshot)"
+        val subtitleTv = TextView(context).apply {
+            text = "$appBadge · $shotBadge"
+            textSize = 11f
+            setTextColor(if (capture.screenshot != null) 0xFF34D399.toInt() else 0xFFFBBF24.toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = (3f * density).toInt() }
+        }
+        card.addView(subtitleTv)
+
+        val noteInput = EditText(context).apply {
+            hint = "What went wrong? (e.g., wrong payout, missed miles...)"
+            setTextColor(0xFFF8FAFC.toInt())
+            setHintTextColor(0xFF94A3B8.toInt())
+            textSize = 14f
+            minLines = 3
+            maxLines = 5
+            gravity = Gravity.TOP or Gravity.START
+            isFocusable = true
+            isFocusableInTouchMode = true
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            val hPad = (12f * density).toInt()
+            val vPad = (10f * density).toInt()
+            setPadding(hPad, vPad, hPad, vPad)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 12f * density
+                setColor(0xFF131A29.toInt())
+                setStroke((1f * density).toInt().coerceAtLeast(1), 0xFF243049.toInt())
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = (10f * density).toInt() }
+        }
+        bugReportNoteInput = noteInput
+        card.addView(noteInput)
+
+        val buttonRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = (12f * density).toInt() }
+        }
+
+        val cancelBtn = TextView(context).apply {
+            text = "Cancel"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(0xFFCBD5E1.toInt())
+            minHeight = (48f * density).toInt()
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 12f * density
+                setColor(0xFF1E293B.toInt())
+                setStroke((1f * density).toInt().coerceAtLeast(1), 0xFF334155.toInt())
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f,
+            ).apply { marginEnd = (8f * density).toInt() }
+            setOnClickListener {
+                dismissBugReportModalInternal()
+                collapseMenuInternal()
+            }
+        }
+        buttonRow.addView(cancelBtn)
+
+        val submitBtn = TextView(context).apply {
+            text = "Submit"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(0xFF090D16.toInt())
+            minHeight = (48f * density).toInt()
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 12f * density
+                setColor(0xFF10B981.toInt())
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f,
+            )
+            setOnClickListener {
+                val note = noteInput.text?.toString()
+                dismissBugReportModalInternal()
+                collapseMenuInternal()
+                submitOverlayBugReport(
+                    context = context,
+                    userNote = note,
+                    overlayMetadata = overlayMetadata,
+                    sanitizedNodeDump = capture.sanitizedNodeDump,
+                    screenshot = capture.screenshot,
+                )
+            }
+        }
+        buttonRow.addView(submitBtn)
+        card.addView(buttonRow)
+
+        val widthPx = ((context.resources.displayMetrics.widthPixels * 0.90f).toInt())
+            .coerceAtMost((360f * density).toInt())
+        val modalParams = WindowManager.LayoutParams(
+            widthPx,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            windowType,
+            OverlayFocusPolicy.resolveInlineModalFlags(focusable = true),
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.CENTER
+            dimAmount = 0.55f
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN or
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
+        }
+
+        card.setOnTouchListener { _, event ->
+            if (event.action == MotionEvent.ACTION_OUTSIDE) {
+                dismissBugReportModalInternal()
+                collapseMenuInternal()
+                true
+            } else {
+                false
+            }
+        }
+
+        try {
+            wm.addView(card, modalParams)
+            bugReportModalView = card
+            noteInput.post {
+                noteInput.requestFocus()
+                val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.showSoftInput(noteInput, InputMethodManager.SHOW_IMPLICIT)
+            }
+        } catch (_: Exception) {
+            dismissBugReportModalInternal()
+            Toast.makeText(context, "Unable to open bug report box", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun buildOverlayBugMetadata(
+        context: Context,
+        capture: OverlayScreenBugCapture,
+        capturedAtMs: Long,
+    ): OverlayBugReportMetadata {
+        val dm = context.resources.displayMetrics
+        val deviceModel = listOf(Build.MANUFACTURER.orEmpty().trim(), Build.MODEL.orEmpty().trim())
+            .filter { it.isNotEmpty() }
+            .joinToString(" ")
+            .ifEmpty { "Android Device" }
+        return OverlayBugReportMetadata(
+            appVersion = BuildConfig.VERSION_NAME,
+            buildNumber = BuildConfig.VERSION_CODE,
+            foregroundPackage = capture.foregroundPackage,
+            foregroundPlatformName = OverlayBugReportHelper.resolvePlatformDisplayName(capture.foregroundPackage),
+            androidVersion = Build.VERSION.RELEASE ?: Build.VERSION.SDK_INT.toString(),
+            apiLevel = Build.VERSION.SDK_INT,
+            deviceModel = deviceModel,
+            screenWidthPx = dm.widthPixels,
+            screenHeightPx = dm.heightPixels,
+            timestampIsoUtc = OverlayBugReportHelper.formatUtcTimestamp(capturedAtMs),
+            lastParserState = capture.lastParserState,
+            screenshotCaptured = capture.screenshot != null,
+        )
+    }
+
+    private fun submitOverlayBugReport(
+        context: Context,
+        userNote: String?,
+        overlayMetadata: OverlayBugReportMetadata,
+        sanitizedNodeDump: String,
+        screenshot: FeedbackAttachment?,
+    ) {
+        val appCtx = context.applicationContext
+        val snapshot = ShiftStateStore.read(appCtx)
+        val combinedDescription = OverlayBugReportHelper.buildCombinedDescription(
+            userNote = userNote,
+            metadata = overlayMetadata,
+            sanitizedNodeDump = sanitizedNodeDump,
+        )
+        val feedbackMeta = FeedbackMetadata(
+            appVersion = "${overlayMetadata.appVersion} (${overlayMetadata.buildNumber})",
+            branch = "feat/v1.3-auto-capture",
+            androidVersion = overlayMetadata.androidVersion,
+            deviceModel = overlayMetadata.deviceModel,
+            isShiftActive = snapshot.isActive,
+            currentRoute = "android/FloatingOverlay/${overlayMetadata.foregroundPackage.take(48)}",
+        )
+
+        Toast.makeText(appCtx, "Sending bug report...", Toast.LENGTH_SHORT).show()
+
+        bugReportExecutor.execute {
+            // Drain any previously queued offline reports first
+            FeedbackOfflineQueue.flushPending(appCtx)
+
+            val result = FeedbackClient.submitFeedback(
+                description = combinedDescription,
+                metadata = feedbackMeta,
+                attachment = screenshot,
+            )
+            when (result) {
+                is FeedbackSubmitResult.Success -> {
+                    val suffix = result.issueNumber?.let { " (#$it)" } ?: ""
+                    mainHandler.post {
+                        Toast.makeText(appCtx, "Bug report sent$suffix", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                is FeedbackSubmitResult.Error -> {
+                    val status = result.httpStatus
+                    val shouldQueueOffline = status == null || status >= 500 || status == 429
+                    if (shouldQueueOffline) {
+                        FeedbackOfflineQueue.enqueue(
+                            context = appCtx,
+                            description = combinedDescription,
+                            metadata = feedbackMeta,
+                            attachment = screenshot,
+                        )
+                        mainHandler.post {
+                            Toast.makeText(
+                                appCtx,
+                                "Offline — bug report saved locally and queued",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    } else {
+                        mainHandler.post {
+                            Toast.makeText(appCtx, result.message, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun dismissBugReportModalInternal() {
+        val ctx = activeContext
+        val input = bugReportNoteInput
+        if (ctx != null && input != null) {
+            try {
+                val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.hideSoftInputFromWindow(input.windowToken, 0)
+            } catch (_: Exception) {
+                // Ignore
+            }
+        }
+        bugReportNoteInput = null
+
+        val wm = windowManager
+        val modal = bugReportModalView
+        bugReportModalView = null
+        if (wm != null && modal != null) {
+            try {
+                wm.removeViewImmediate(modal)
+            } catch (_: Exception) {
+                // Already detached
+            }
+        }
+
+        // Explicitly restore non-focusable flags on the floating icon so keyboard/back focus returns cleanly
+        val icon = iconView
+        val params = iconParams
+        if (wm != null && icon != null && params != null) {
+            params.flags = OverlayFocusPolicy.resolveInlineModalFlags(focusable = false)
+            try {
+                wm.updateViewLayout(icon, params)
+            } catch (_: Exception) {
+                // Ignore detached view
+            }
+        }
     }
 
     private fun buildActionButton(
@@ -699,6 +1198,13 @@ object FloatingQuickMenuManager {
     }
 
     private fun dismissInternal() {
+        isCapturingBugReport = false
+        FloatingOfferOverlayManager.setTemporarilyHidden(false)
+        gestureController?.reset()
+        gestureController = null
+        pendingSingleTapRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingSingleTapRunnable = null
+        dismissBugReportModalInternal()
         collapseMenuInternal()
         val wm = windowManager
         val icon = iconView
@@ -715,4 +1221,6 @@ object FloatingQuickMenuManager {
             }
         }
     }
+
+    private const val SCREENSHOT_FRAME_SETTLE_MS = 60L
 }

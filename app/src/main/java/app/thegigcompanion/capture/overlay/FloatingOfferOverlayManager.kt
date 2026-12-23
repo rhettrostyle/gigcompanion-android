@@ -377,6 +377,22 @@ object FloatingOfferOverlayManager {
         mainHandler.postDelayed(autoDismissRunnable, timeoutMs)
     }
 
+    /**
+     * Temporarily hides or restores the active offer overlay window without dismissing its state,
+     * used for one frame during user-initiated "Report Bug" screenshot capture so the underlying
+     * gig app offer screen is completely visible.
+     */
+    fun setTemporarilyHidden(hidden: Boolean) {
+        val applyVisibility = {
+            overlayView?.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            applyVisibility()
+        } else {
+            mainHandler.post(applyVisibility)
+        }
+    }
+
     private fun dismissInternal() {
         mainHandler.removeCallbacks(autoDismissRunnable)
         val view = overlayView

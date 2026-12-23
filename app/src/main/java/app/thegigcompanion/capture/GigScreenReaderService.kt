@@ -3,15 +3,21 @@ package app.thegigcompanion.capture
 import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.graphics.Bitmap
+import android.os.Build
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
 import app.thegigcompanion.android.data.DoorstepPinStore
+import app.thegigcompanion.android.feedback.FeedbackAttachment
 import app.thegigcompanion.android.location.ShiftLaunchPromptNotifier
 import app.thegigcompanion.android.location.ShiftStateStore
+import app.thegigcompanion.capture.overlay.CapturedNodeEntry
 import app.thegigcompanion.capture.overlay.FloatingOfferOverlayManager
 import app.thegigcompanion.capture.overlay.FloatingQuickMenuManager
 import app.thegigcompanion.capture.overlay.OfferOverlayMapper
+import app.thegigcompanion.capture.overlay.OverlayBugReportHelper
 import app.thegigcompanion.capture.parsers.DoorDashParser
 import app.thegigcompanion.capture.parsers.GrubhubParser
 import app.thegigcompanion.capture.parsers.InstacartParser
@@ -20,7 +26,16 @@ import app.thegigcompanion.capture.parsers.UberEatsParser
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
+import java.io.ByteArrayOutputStream
+import java.lang.ref.WeakReference
 import java.util.Locale
+
+data class OverlayScreenBugCapture(
+    val foregroundPackage: String,
+    val sanitizedNodeDump: String,
+    val lastParserState: String,
+    val screenshot: FeedbackAttachment?,
+)
 
 /**
  * Pure, testable controller for v1.3 Silent GPS-on-Completion capture.
@@ -166,6 +181,7 @@ class GigScreenReaderService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        activeServiceRef = WeakReference(this)
         AutoCaptureDiagnostics.setAccessibilityBound(true)
     }
 
@@ -273,6 +289,7 @@ class GigScreenReaderService : AccessibilityService() {
         // Drive non-blocking floating Offer Overlay strictly while shift is active
         val parser = parserRegistry.parserFor(platform)
         val detectedState = parser?.detectScreenState(screenContext) ?: ScreenState.OTHER
+        lastObservedScreenState = "${platform.displayName}:${detectedState.name}"
         if (detectedState == ScreenState.OFFER_CARD) {
             val activeOffer = offerStateTracker.getPendingOffer(platform)
             if (activeOffer == null) {
@@ -352,6 +369,9 @@ class GigScreenReaderService : AccessibilityService() {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        if (activeServiceRef?.get() === this) {
+            activeServiceRef = null
+        }
         AutoCaptureDiagnostics.setAccessibilityBound(false)
         FloatingOfferOverlayManager.dismiss()
         FloatingQuickMenuManager.dismiss()
@@ -359,6 +379,9 @@ class GigScreenReaderService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        if (activeServiceRef?.get() === this) {
+            activeServiceRef = null
+        }
         AutoCaptureDiagnostics.setAccessibilityBound(false)
         FloatingOfferOverlayManager.dismiss()
         FloatingQuickMenuManager.dismiss()
@@ -438,5 +461,167 @@ class GigScreenReaderService : AccessibilityService() {
             val child = node.getChild(i) ?: continue
             collectVisibleTexts(child, texts, viewIdToText, depth + 1)
         }
+    }
+
+    /**
+     * User-initiated read-only bug capture invoked strictly when the driver taps "Report Bug"
+     * in the floating shortcut overlay (after overlays are hidden for one frame):
+     * - Grabs a PII-sanitized `AccessibilityNodeInfo` tree dump of the active screen.
+     * - Captures a compressed screenshot via `AccessibilityService.takeScreenshot()` on API 30+,
+     *   falling back gracefully to `screenshot = null` if unsupported or denied.
+     */
+    fun captureUserInitiatedBugSnapshot(
+        onComplete: (OverlayScreenBugCapture) -> Unit,
+    ) {
+        val root = try {
+            rootInActiveWindow
+        } catch (_: Exception) {
+            null
+        }
+        val diag = AutoCaptureDiagnostics.read()
+        val fgPkg = root?.packageName?.toString()?.trim()?.ifEmpty { null }
+            ?: diag.lastAllowlistedPackage
+            ?: "unknown"
+
+        val capturedNodes = ArrayList<CapturedNodeEntry>(96)
+        if (root != null) {
+            collectCapturedNodes(root, capturedNodes, depth = 0)
+        }
+        val sanitizedDump = OverlayBugReportHelper.formatSanitizedNodeTree(capturedNodes)
+        val parserSummary = buildString {
+            lastObservedScreenState?.let { append(it) }
+            val outcome = diag.lastOutcomeReason?.takeIf { it.isNotBlank() }
+            if (outcome != null) {
+                if (isNotEmpty()) append(" · ")
+                append(outcome)
+            }
+            if (isEmpty()) append("none")
+        }
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            onComplete(
+                OverlayScreenBugCapture(
+                    foregroundPackage = fgPkg,
+                    sanitizedNodeDump = sanitizedDump,
+                    lastParserState = parserSummary,
+                    screenshot = null,
+                ),
+            )
+            return
+        }
+
+        try {
+            takeScreenshot(
+                Display.DEFAULT_DISPLAY,
+                mainExecutor,
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(screenshotResult: ScreenshotResult) {
+                        val attachment = encodeScreenshotToJpegAttachment(screenshotResult)
+                        onComplete(
+                            OverlayScreenBugCapture(
+                                foregroundPackage = fgPkg,
+                                sanitizedNodeDump = sanitizedDump,
+                                lastParserState = parserSummary,
+                                screenshot = attachment,
+                            ),
+                        )
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        onComplete(
+                            OverlayScreenBugCapture(
+                                foregroundPackage = fgPkg,
+                                sanitizedNodeDump = sanitizedDump,
+                                lastParserState = parserSummary,
+                                screenshot = null,
+                            ),
+                        )
+                    }
+                },
+            )
+        } catch (_: Exception) {
+            onComplete(
+                OverlayScreenBugCapture(
+                    foregroundPackage = fgPkg,
+                    sanitizedNodeDump = sanitizedDump,
+                    lastParserState = parserSummary,
+                    screenshot = null,
+                ),
+            )
+        }
+    }
+
+    private fun collectCapturedNodes(
+        node: AccessibilityNodeInfo?,
+        out: MutableList<CapturedNodeEntry>,
+        depth: Int,
+    ) {
+        if (node == null || depth > 20 || out.size >= 120) return
+        out.add(
+            CapturedNodeEntry(
+                depth = depth,
+                className = node.className?.toString(),
+                viewId = node.viewIdResourceName,
+                text = node.text?.toString(),
+                contentDescription = node.contentDescription?.toString(),
+            ),
+        )
+        val childCount = node.childCount
+        for (i in 0 until childCount) {
+            val child = node.getChild(i) ?: continue
+            collectCapturedNodes(child, out, depth + 1)
+        }
+    }
+
+    @SuppressLint("NewApi")
+    private fun encodeScreenshotToJpegAttachment(result: ScreenshotResult): FeedbackAttachment? {
+        val hwBuffer = result.hardwareBuffer
+        var wrapped: Bitmap? = null
+        var swBitmap: Bitmap? = null
+        var scaled: Bitmap? = null
+        return try {
+            wrapped = Bitmap.wrapHardwareBuffer(hwBuffer, result.colorSpace) ?: return null
+            swBitmap = wrapped.copy(Bitmap.Config.ARGB_8888, false) ?: return null
+            val targetBitmap = if (swBitmap.width > 1080) {
+                val ratio = 1080f / swBitmap.width.toFloat()
+                val targetHeight = (swBitmap.height * ratio).toInt().coerceAtLeast(1)
+                scaled = Bitmap.createScaledBitmap(swBitmap, 1080, targetHeight, true)
+                scaled
+            } else {
+                swBitmap
+            }
+            val baos = ByteArrayOutputStream()
+            val ok = targetBitmap.compress(Bitmap.CompressFormat.JPEG, 80, baos)
+            val bytes = baos.toByteArray()
+            if (!ok || bytes.isEmpty()) return null
+            FeedbackAttachment(
+                fileName = "overlay-bug-${System.currentTimeMillis()}.jpg",
+                mimeType = "image/jpeg",
+                bytes = bytes,
+            )
+        } catch (_: Exception) {
+            null
+        } finally {
+            try {
+                hwBuffer.close()
+            } catch (_: Exception) {
+                // Ignore
+            }
+            if (scaled != null && scaled !== swBitmap) scaled.recycle()
+            swBitmap?.recycle()
+            wrapped?.recycle()
+        }
+    }
+
+    companion object {
+        @Volatile
+        private var activeServiceRef: WeakReference<GigScreenReaderService>? = null
+
+        @Volatile
+        private var lastObservedScreenState: String? = null
+
+        fun getActiveInstance(): GigScreenReaderService? = activeServiceRef?.get()
+
+        fun getLastObservedScreenState(): String? = lastObservedScreenState
     }
 }
