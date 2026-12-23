@@ -76,6 +76,48 @@ class UberInstacartGrubhubParsersTest {
         assertEquals(OfferOutcome.DECLINED, tracker.onScreenRead(idle)?.outcome)
     }
 
+    @Test
+    fun uberEatsParsesNotificationIgnoresPromoNoiseAndScrubsActiveTripNotes() {
+        assertTrue(GigPlatform.isAllowed("com.ubercab.driver"))
+
+        val offerNotif = NotificationPayload(
+            packageName = "com.ubercab.driver",
+            postedAtMs = 2_000L,
+            title = "Delivery · Chipotle",
+            text = "\$14.80 (incl. expected tip) · 3.6 mi · 18 min",
+        )
+        val parsedNotif = uberParser.parseNotification(offerNotif)
+        assertNotNull(parsedNotif)
+        assertEquals(GigPlatform.UBER_EATS, parsedNotif!!.platform)
+        assertEquals(14.80, parsedNotif.payoutUsd!!, 0.001)
+        assertEquals(3.6, parsedNotif.miles!!, 0.001)
+        assertEquals(18, parsedNotif.estimatedMinutes)
+
+        val promoNotif = NotificationPayload(
+            packageName = "com.ubercab.driver",
+            postedAtMs = 3_000L,
+            title = "Uber Eats",
+            text = "Earnings opportunity: Surge boost active downtown!",
+        )
+        assertNull(uberParser.parseNotification(promoNotif))
+
+        val activeTripNotes = ScreenReadContext(
+            packageName = "com.ubercab.driver",
+            capturedAtMs = 9_000L,
+            visibleTexts = listOf(
+                "Delivery notes",
+                "Leave at door",
+                "Apt 4B side gate. Gate code #9910. Text 318-555-0199 or user@example.com on arrival.",
+            ),
+        )
+        assertEquals(ScreenState.ACTIVE_TRIP, uberParser.detectScreenState(activeTripNotes))
+        val activeParsed = uberParser.parseScreen(activeTripNotes)
+        assertNotNull(activeParsed)
+        assertEquals("#9910", activeParsed!!.gateCode)
+        assertFalse(activeParsed.deliveryNotes!!.contains("318-555-0199"))
+        assertFalse(activeParsed.deliveryNotes!!.contains("user@example.com"))
+    }
+
     // --- Instacart Tests ---
 
     @Test
@@ -129,6 +171,58 @@ class UberInstacartGrubhubParsersTest {
             GigPlatform.INSTACART,
             trigger.shouldRequestCompletionGps(dropoffCompleteCtx, isShiftActive = true),
         )
+    }
+
+    @Test
+    fun instacartParsesNotificationOfficialPlayPackageAndOutcomeTransitions() {
+        assertTrue(GigPlatform.isAllowed("com.instacart.shopper"))
+        assertTrue(GigPlatform.isAllowed("com.instacart.client.shopper"))
+
+        val batchNotif = NotificationPayload(
+            packageName = "com.instacart.shopper",
+            postedAtMs = 4_000L,
+            title = "New batch available",
+            text = "Kroger · \$27.50 · 19 items · 3.4 mi",
+        )
+        val parsedNotif = instacartParser.parseNotification(batchNotif)
+        assertNotNull(parsedNotif)
+        assertEquals(GigPlatform.INSTACART, parsedNotif!!.platform)
+        assertEquals("Kroger", parsedNotif.merchantName)
+        assertEquals(27.50, parsedNotif.payoutUsd!!, 0.001)
+        assertEquals(19, parsedNotif.itemCount)
+        assertEquals(3.4, parsedNotif.miles!!, 0.001)
+
+        val registry = OfferParserRegistry(listOf(instacartParser))
+        val tracker = OfferStateTracker(registry = registry, defaultTimeoutMs = 45_000L)
+
+        val singleOffer = ScreenReadContext(
+            packageName = "com.instacart.shopper",
+            capturedAtMs = 10_000L,
+            visibleTexts = listOf(
+                "Available Batches",
+                "ALDI",
+                "\$24.50",
+                "18 items (22 units)",
+                "3.1 mi",
+                "32 min",
+                "Accept Batch",
+            ),
+        )
+        assertEquals(ScreenState.OFFER_CARD, instacartParser.detectScreenState(singleOffer))
+        val parsed = instacartParser.parseScreen(singleOffer)
+        assertNotNull(parsed)
+        assertEquals("ALDI", parsed!!.merchantName)
+        assertEquals("Shop & Deliver", parsed.offerType)
+        assertEquals(18, parsed.itemCount)
+
+        assertNull(tracker.onScreenRead(singleOffer))
+        val idleBatches = ScreenReadContext(
+            packageName = "com.instacart.shopper",
+            capturedAtMs = 16_000L,
+            visibleTexts = listOf("Looking for batches", "No batches available"),
+        )
+        assertEquals(ScreenState.IDLE_WAITING, instacartParser.detectScreenState(idleBatches))
+        assertEquals(OfferOutcome.DECLINED, tracker.onScreenRead(idleBatches)?.outcome)
     }
 
     // --- Grubhub Tests ---
@@ -192,5 +286,44 @@ class UberInstacartGrubhubParsersTest {
         assertEquals(ScreenState.IDLE_WAITING, grubhubParser.detectScreenState(idleCtx))
         assertEquals(OfferOutcome.TIMED_OUT, tracker.onScreenRead(idleCtx)?.outcome)
         assertTrue(GigPlatform.isAllowed("com.grubhub.driver"))
+    }
+
+    @Test
+    fun grubhubParsesAddOnOfferAndScrubsActiveTripDinerNotes() {
+        val addOnOffer = ScreenReadContext(
+            packageName = "com.grubhub.driver",
+            capturedAtMs = 20_000L,
+            visibleTexts = listOf(
+                "Add-on Offer",
+                "Taco Bell",
+                "\$8.50",
+                "1.7 mi",
+                "10 min",
+                "Accept Offer",
+                "Reject Offer",
+            ),
+        )
+        assertEquals(ScreenState.OFFER_CARD, grubhubParser.detectScreenState(addOnOffer))
+        val parsedAddOn = grubhubParser.parseScreen(addOnOffer)
+        assertNotNull(parsedAddOn)
+        assertTrue(parsedAddOn!!.isAddOn)
+        assertEquals("Add-On", parsedAddOn.offerType)
+        assertEquals(8.50, parsedAddOn.payoutUsd!!, 0.001)
+        assertEquals(1.7, parsedAddOn.miles!!, 0.001)
+
+        val dinerNotesCtx = ScreenReadContext(
+            packageName = "com.grubhub.driver",
+            capturedAtMs = 30_000L,
+            visibleTexts = listOf(
+                "Diner Notes",
+                "Arrived at diner",
+                "Gate code #6120 · Call 318-555-0144 at lobby desk.",
+            ),
+        )
+        assertEquals(ScreenState.ACTIVE_TRIP, grubhubParser.detectScreenState(dinerNotesCtx))
+        val parsedNotes = grubhubParser.parseScreen(dinerNotesCtx)
+        assertNotNull(parsedNotes)
+        assertEquals("#6120", parsedNotes!!.gateCode)
+        assertFalse(parsedNotes.deliveryNotes!!.contains("318-555-0144"))
     }
 }

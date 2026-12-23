@@ -223,6 +223,7 @@ class DoorDashAndSparkParsersTest {
         assertEquals(SparkParser.OFFER_TYPE_EXPRESS_SHOP, express!!.offerType)
         assertEquals(22.0, express.payoutUsd!!, 0.001)
         assertEquals(14, express.itemCount)
+        assertEquals(1, express.stopCount)
 
         val shopCtx = ScreenReadContext(
             packageName = "com.walmart.sparkdriver",
@@ -233,6 +234,7 @@ class DoorDashAndSparkParsersTest {
                 "$31.50",
                 "4.5 mi",
                 "36 items",
+                "2 stops",
                 "55 min",
                 "Accept",
                 "Reject",
@@ -243,6 +245,7 @@ class DoorDashAndSparkParsersTest {
         assertEquals(SparkParser.OFFER_TYPE_SHOP_AND_DELIVER, shop!!.offerType)
         assertEquals(31.50, shop.payoutUsd!!, 0.001)
         assertEquals(36, shop.itemCount)
+        assertEquals(2, shop.stopCount)
 
         val batchCtx = ScreenReadContext(
             packageName = "com.walmart.sparkdriver",
@@ -265,6 +268,27 @@ class DoorDashAndSparkParsersTest {
         assertEquals(24.5, batch.miles!!, 0.001)
         assertEquals(12, batch.stopCount)
         assertEquals(80, batch.estimatedMinutes)
+
+        // Verify 4+ stop count classifies as GM/Batch even without explicit "General Merchandise" heading
+        val gmdFallbackCtx = ScreenReadContext(
+            packageName = "com.walmart.sparkdriver",
+            capturedAtMs = 40_000L,
+            visibleTexts = listOf(
+                "First Come, First Serve",
+                "Walmart #539",
+                "$39.25",
+                "18.2 mi",
+                "8 stops",
+                "Accept",
+                "Reject",
+            ),
+        )
+        val gmdFallback = sparkParser.parseScreen(gmdFallbackCtx)
+        assertNotNull(gmdFallback)
+        assertEquals(SparkParser.OFFER_TYPE_GM_BATCH, gmdFallback!!.offerType)
+        assertEquals(8, gmdFallback.stopCount)
+        assertEquals(39.25, gmdFallback.payoutUsd!!, 0.001)
+        assertEquals(18.2, gmdFallback.miles!!, 0.001)
     }
 
     @Test
