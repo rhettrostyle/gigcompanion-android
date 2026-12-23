@@ -62,3 +62,10 @@ Native Android Kotlin companion for **GigCompanion** ([thegigcompanion.app](http
 - **Shared Semantic Version:** Web/PWA (`~/gigcompanion/package.json`, `~/gigcompanion/web/package.json`, and the in-app Settings badge) and Android (`app/build.gradle.kts` `versionName`) share the **exact same semantic version** (currently `1.3.0`).
 - **Monotonic `versionCode`:** Android `versionCode` increments by **`+1`** for every Play or internal release (currently `17`) so upgrades install cleanly without `INSTALL_FAILED_VERSION_DOWNGRADE`.
 - **Update Both Repos Together:** Before every build or deployment, run the single bump script in `~/gigcompanion` (`npm run version:sync -- <semver> <versionCode>`, e.g. `npm run version:sync -- 1.3.1 18`) and verify with `npm run version:check`, updating `CHANGELOG.md` alongside each release.
+
+## v1.4+ / Upcoming Features *(Roadmap Summary — Tracked in `~/gigcompanion/TODO.md`)*
+- **Map & Navigation Improvements:** One-tap Google Maps / Waze deep-link launch from captured offers or Doorstep Pins, visual pin clustering & filter chips (Gate Codes, Entry, Parking, Stairs/Cargo), post-delivery / Android Auto `"Pin Here"` quick-drop with reverse-geocoded fallback, and saved pickup hotspots / dead-zone overlays.
+- **Quick-Launch Multi-App Toolbar / Overlay Pill:** Floating edge pill / notification action (`SYSTEM_ALERT_WINDOW`) for one-tap switching across DoorDash, Uber Eats, Instacart, Grubhub, and Walmart Spark.
+- **Local Earnings Benchmarks & Peak-Hour Heat Insights:** Pure SQL/D1 personal `$/hr` & `$/mi` analytics by day-of-week and hour-of-day plus coarse area averages.
+- **Tax Tool Phase 2 (Post-v1.3):** Receipt photo/OCR storage for deductible expenses, shift start/end odometer prompts paired with GPS tracking, and remote IRS mileage rate sync config.
+- **Commercial / Pricing Lock Reference:** Play Console Pro SKUs ready for `BILLING_ENABLED="true"` at **$9.99/mo** and **$79.99/yr** (~$6.67/mo) — keeping Manual Offer Check, Doorstep Pins, and Basic CSV export free while gating Auto-Capture, Android Auto cockpit, and advanced analytics/tax insights under Pro.
