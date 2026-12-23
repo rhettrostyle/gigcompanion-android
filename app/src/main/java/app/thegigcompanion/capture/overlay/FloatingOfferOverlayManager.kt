@@ -10,11 +10,14 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
 import app.thegigcompanion.android.R
+import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.capture.GigPlatform
+import kotlin.math.abs
 
 /**
  * Styling palette for translucent stoplight card wash and border stroke.
@@ -44,11 +47,35 @@ object FloatingOfferOverlayManager {
     private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
     private var windowManager: WindowManager? = null
     private var overlayView: View? = null
+    private var currentLayoutParams: WindowManager.LayoutParams? = null
     private var currentFingerprint: String? = null
     private var currentStableOfferKey: String? = null
     private var currentState: OfferOverlayState? = null
     private var currentPlatform: GigPlatform? = null
     private var currentOnLogAccepted: (() -> Unit)? = null
+
+    /**
+     * Pure helper resolving the vertical Y-offset (in px from top of screen) for the floating
+     * Offer Overlay card.
+     *
+     * - Defaults to a safe mid-lower zone (~48% of screen height), completely clear of
+     *   DoorDash's top-right Decline button (top ~40–130dp) and bottom Accept bar (bottom ~160dp).
+     * - Respects a user's saved drag offset from SharedPreferences while clamping it safely
+     *   within `[minY, maxY]` so the card never gets lost off-screen or overlaps top Decline.
+     */
+    fun resolveOverlayYOffsetPx(
+        savedYPx: Int?,
+        screenHeightPx: Int,
+        density: Float,
+    ): Int {
+        val safeDensity = if (density.isFinite() && density > 0f) density else 1f
+        val safeScreenHeight = screenHeightPx.coerceAtLeast((480f * safeDensity).toInt())
+        val minY = (160f * safeDensity).toInt()
+        val maxY = (safeScreenHeight - (240f * safeDensity).toInt()).coerceAtLeast(minY)
+        val defaultY = (safeScreenHeight * 0.48f).toInt()
+        val candidate = savedYPx ?: defaultY
+        return candidate.coerceIn(minY, maxY)
+    }
 
     private val autoDismissRunnable = Runnable {
         dismissInternal()
@@ -197,13 +224,19 @@ object FloatingOfferOverlayManager {
             currentOnLogAccepted = onLogAccepted
             bindOverlayView(context, root, state, isInitialBind = true)
 
-            val density = context.resources.displayMetrics.density
-            val topOffsetPx = (44f * density).toInt()
+            val dm = context.resources.displayMetrics
+            val savedYPx = ShiftStateStore.getOfferOverlayYOffsetPx(context)
+            val topOffsetPx = resolveOverlayYOffsetPx(
+                savedYPx = savedYPx,
+                screenHeightPx = dm.heightPixels,
+                density = dm.density,
+            )
             val params = buildWindowLayoutParams(windowType = windowType, topOffsetPx = topOffsetPx)
 
             wm.addView(root, params)
             windowManager = wm
             overlayView = root
+            currentLayoutParams = params
             currentFingerprint = state.fingerprint
             currentStableOfferKey = state.stableOfferKey
             currentState = state
@@ -255,8 +288,63 @@ object FloatingOfferOverlayManager {
         }
 
         if (isInitialBind) {
-            cardContainer.setOnClickListener {
-                dismissInternal()
+            val dm = context.resources.displayMetrics
+            val touchSlopPx = (10f * density).coerceAtLeast(10f)
+            var downRawY = 0f
+            var startParamY = 0
+            var isDragging = false
+
+            cardContainer.setOnTouchListener { _, event ->
+                val params = currentLayoutParams
+                val wm = windowManager
+                val attachedRoot = overlayView
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downRawY = event.rawY
+                        startParamY = params?.y ?: 0
+                        isDragging = false
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dy = event.rawY - downRawY
+                        if (!isDragging && abs(dy) >= touchSlopPx) {
+                            isDragging = true
+                        }
+                        if (isDragging && params != null && wm != null && attachedRoot != null) {
+                            val clampedY = resolveOverlayYOffsetPx(
+                                savedYPx = startParamY + dy.toInt(),
+                                screenHeightPx = dm.heightPixels,
+                                density = density,
+                            )
+                            if (clampedY != params.y) {
+                                params.y = clampedY
+                                try {
+                                    wm.updateViewLayout(attachedRoot, params)
+                                } catch (_: Exception) {
+                                    // View may have detached mid-drag
+                                }
+                            }
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (isDragging) {
+                            if (params != null) {
+                                ShiftStateStore.setOfferOverlayYOffsetPx(context, params.y)
+                            }
+                            currentState?.let { rescheduleAutoDismiss(it.autoDismissMs) }
+                        } else {
+                            dismissInternal()
+                        }
+                        isDragging = false
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        isDragging = false
+                        true
+                    }
+                    else -> false
+                }
             }
             logAcceptedBtn?.setOnClickListener {
                 val cb = currentOnLogAccepted
@@ -295,6 +383,7 @@ object FloatingOfferOverlayManager {
         val wm = windowManager
         overlayView = null
         windowManager = null
+        currentLayoutParams = null
         currentFingerprint = null
         currentStableOfferKey = null
         currentState = null

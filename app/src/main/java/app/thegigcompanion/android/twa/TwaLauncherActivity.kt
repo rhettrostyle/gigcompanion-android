@@ -88,11 +88,17 @@ class TwaLauncherActivity : LauncherActivity() {
         val nativeFix = pendingNativeFix
             ?: NativeLocationHelper.readCachedShiftFix(this)
         val shiftSnapshot = ShiftStateStore.read(this)
-        val quickAction = pendingQuickAction ?: baseUri.getQueryParameter("gc_action")
+        val extraQuickAction = intent?.getStringExtra(GigCompanionBridge.EXTRA_QUICK_ACTION)
+            ?.trim()
+            ?.ifBlank { null }
+        if (extraQuickAction != null) {
+            intent?.removeExtra(GigCompanionBridge.EXTRA_QUICK_ACTION)
+        }
+        val quickAction = pendingQuickAction ?: extraQuickAction ?: baseUri.getQueryParameter("gc_action")
         pendingQuickAction = null
         val pendingTips = ShiftPendingActionsStore.drainCashTips(this)
         val pendingNotes = ShiftPendingActionsStore.drainQuickNotes(this)
-        val pendingOffers = ShiftPendingActionsStore.drainAcceptedOffers(this)
+        val pendingOffers = ShiftPendingActionsStore.readShiftOffersForShift(this, shiftSnapshot.shiftId)
         val health = CaptureHealthEvaluator.captureCurrentHealth(this)
         return GigCompanionBridge.appendNativeBridgeFragment(
             baseUri = baseUri,

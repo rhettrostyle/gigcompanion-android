@@ -19,7 +19,17 @@
         android:paddingTop="11dp"
         android:paddingBottom="11dp">
 
-        <!-- Row 1: Verdict Badge + Platform/Merchant + Dismiss Hint -->
+        <!-- Subtle Drag Handle Pill -->
+        <View
+            android:id="@+id/viewOverlayDragHandle"
+            android:layout_width="36dp"
+            android:layout_height="4dp"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginBottom="7dp"
+            android:alpha="0.45"
+            android:background="@color/gc_text_muted" />
+
+        <!-- Row 1: Verdict Badge + Platform/Merchant + Drag/Dismiss Hint -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -57,7 +67,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
-                android:text="Tap to close"
+                android:text="Drag · Tap"
                 android:textColor="@color/gc_text_muted"
                 android:textSize="10sp" />
         </LinearLayout>
@@ -136,7 +146,7 @@
                 android:paddingEnd="12dp"
                 android:paddingTop="6dp"
                 android:paddingBottom="6dp"
-                android:text="Log Accepted"
+                android:text="Log Offer"
                 android:textColor="@color/gc_obsidian_bg"
                 android:textSize="11sp"
                 android:textStyle="bold" />

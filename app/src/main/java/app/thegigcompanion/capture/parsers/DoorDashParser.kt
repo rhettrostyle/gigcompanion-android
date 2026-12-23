@@ -77,6 +77,18 @@ class DoorDashParser(
 
         val joined = lines.joinToString(" ").lowercase(Locale.US)
 
+        // Check DoorDash decline-confirmation dialogs first so "Decline" inside a confirmation
+        // popup is classified as IDLE_WAITING (declined) rather than an active OFFER_CARD.
+        val hasDeclineConfirmation = joined.contains("are you sure you want to decline") ||
+            joined.contains("confirm decline") ||
+            joined.contains("decline this offer") ||
+            joined.contains("acceptance rate will drop") ||
+            joined.contains("why are you declining") ||
+            joined.contains("reason for declining")
+        if (hasDeclineConfirmation) {
+            return ScreenState.IDLE_WAITING
+        }
+
         val hasAccept = lines.any { it.equals("accept", ignoreCase = true) } ||
             joined.contains("accept order") ||
             joined.contains("accept offer") ||
@@ -102,13 +114,18 @@ class DoorDashParser(
             joined.contains("confirm pickup") ||
             joined.contains("complete delivery") ||
             joined.contains("start shopping") ||
-            joined.contains("head to drop-off") ||
+            joined.contains("head to ") ||
+            joined.contains("picking up") ||
+            joined.contains("pick up by") ||
+            joined.contains("pickup by") ||
+            joined.contains("deliver by") ||
+            joined.contains("drive to ") ||
             joined.contains("drop-off instructions") ||
             joined.contains("delivery instructions") ||
             joined.contains("leave at my door") ||
             joined.contains("leave at door") ||
             joined.contains("hand it to me") ||
-            (joined.contains("directions") && (joined.contains("pick up by") || joined.contains("deliver by")))
+            (joined.contains("directions") && !hasAccept && !hasDecline)
 
         if (hasActiveTripCue) {
             return ScreenState.ACTIVE_TRIP
@@ -117,8 +134,15 @@ class DoorDashParser(
         val hasIdleCue = joined.contains("looking for orders") ||
             joined.contains("looking for offers") ||
             joined.contains("searching for orders") ||
+            joined.contains("searching for offers") ||
+            joined.contains("finding orders") ||
+            lines.any { it.equals("searching", ignoreCase = true) || it.startsWith("searching", ignoreCase = true) } ||
             joined.contains("dash now") ||
             joined.contains("paused dash") ||
+            joined.contains("pause orders") ||
+            joined.contains("orders paused") ||
+            joined.contains("resume dash") ||
+            joined.contains("dash along the way") ||
             (joined.contains("hotspot") && !joined.contains("directions"))
 
         if (hasIdleCue) {

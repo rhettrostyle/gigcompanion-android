@@ -37,6 +37,7 @@ object GigCompanionBridge {
     const val RERUN_SETUP_HOST = "gc-rerun-setup"
     const val EXTRA_OPEN_MODE = "gc_open_mode"
     const val EXTRA_RETURN_URL = "gc_return_url"
+    const val EXTRA_QUICK_ACTION = "gc_quick_action"
     const val OPEN_MODE_PERMISSIONS = "permissions"
     const val OPEN_MODE_RERUN_SETUP = "rerun_setup"
     const val FRAGMENT_LAT_KEY = "gc_lat"
@@ -215,13 +216,14 @@ object GigCompanionBridge {
             parts.add("$FRAGMENT_PENDING_NOTES_KEY=${urlEncode(notesJson)}")
         }
         if (pendingAcceptedOffers.isNotEmpty()) {
-            val offersJson = pendingAcceptedOffers.takeLast(12).joinToString(prefix = "[", postfix = "]") { item ->
+            val offersJson = pendingAcceptedOffers.takeLast(25).joinToString(prefix = "[", postfix = "]") { item ->
                 buildString {
                     append("{\"id\":").append(jsonQuote(item.id))
                     if (!item.shiftId.isNullOrBlank()) {
                         append(",\"shiftId\":").append(jsonQuote(item.shiftId))
                     }
                     append(",\"platform\":").append(jsonQuote(item.platform))
+                    append(",\"status\":").append(jsonQuote(item.status.ifBlank { "accepted" }))
                     append(",\"payout\":").append(String.format(Locale.US, "%.2f", item.payoutUsd))
                     if (item.miles != null) {
                         append(",\"miles\":").append(String.format(Locale.US, "%.2f", item.miles))
@@ -241,9 +243,47 @@ object GigCompanionBridge {
         return parts.joinToString("&")
     }
 
+    private val MANAGED_SHIFT_FRAGMENT_KEYS = setOf(
+        FRAGMENT_SHIFT_ACTIVE_KEY,
+        FRAGMENT_SHIFT_ID_KEY,
+        FRAGMENT_SHIFT_START_KEY,
+        FRAGMENT_SHIFT_PLATFORM_KEY,
+        FRAGMENT_SHIFT_MILES_KEY,
+        FRAGMENT_SHIFT_EARNINGS_KEY,
+        FRAGMENT_SHIFT_NET_HR_KEY,
+        FRAGMENT_BG_GPS_KEY,
+        FRAGMENT_SHIFT_TS_KEY,
+        FRAGMENT_QUICK_ACTION_KEY,
+        FRAGMENT_PENDING_TIPS_KEY,
+        FRAGMENT_PENDING_NOTES_KEY,
+        FRAGMENT_PENDING_OFFERS_KEY,
+        FRAGMENT_HEALTH_A11Y_KEY,
+        FRAGMENT_HEALTH_NOTIF_KEY,
+        FRAGMENT_HEALTH_FINE_LOC_KEY,
+        FRAGMENT_SRC_KEY,
+    )
+
+    internal fun stripManagedShiftFragmentParams(existingFragment: String): String {
+        if (existingFragment.isBlank()) return ""
+        return existingFragment
+            .split('&')
+            .filter { pair ->
+                val trimmed = pair.trim()
+                if (trimmed.isEmpty()) return@filter false
+                val eq = trimmed.indexOf('=')
+                val key = if (eq >= 0) trimmed.substring(0, eq) else trimmed
+                key !in MANAGED_SHIFT_FRAGMENT_KEYS
+            }
+            .joinToString("&")
+    }
+
     /**
      * Combines local-only native GPS coordinates and authoritative native shift state into
      * the URL hash fragment on [baseUri] without leaking data to the server.
+     *
+     * Always replaces any stale `gc_shift_*` / `gc_pending_*` / `gc_health_*` params on
+     * [baseUri] with the latest authoritative snapshot so pending accepted/declined offers
+     * are never silently skipped.
      */
     fun appendNativeBridgeFragment(
         baseUri: Uri,
@@ -257,13 +297,18 @@ object GigCompanionBridge {
         health: CaptureHealthSnapshot? = null,
     ): Uri {
         val sections = mutableListOf<String>()
-        val existing = baseUri.encodedFragment.orEmpty().trim()
-        if (existing.isNotEmpty()) {
-            sections.add(existing)
+        val rawExisting = baseUri.encodedFragment.orEmpty().trim()
+        val preservedExisting = if (shiftSnapshot != null) {
+            stripManagedShiftFragmentParams(rawExisting)
+        } else {
+            rawExisting
+        }
+        if (preservedExisting.isNotEmpty()) {
+            sections.add(preservedExisting)
         }
         if (fix != null &&
             DoorstepPinStore.isValidCoordinate(fix.lat, fix.lng) &&
-            !existing.contains("$FRAGMENT_LAT_KEY=")
+            !preservedExisting.contains("$FRAGMENT_LAT_KEY=")
         ) {
             sections.add(
                 buildNativeGpsFragmentString(
@@ -274,7 +319,7 @@ object GigCompanionBridge {
                 ),
             )
         }
-        if (shiftSnapshot != null && !existing.contains("$FRAGMENT_SHIFT_ACTIVE_KEY=")) {
+        if (shiftSnapshot != null) {
             sections.add(
                 buildNativeShiftFragmentString(
                     snapshot = shiftSnapshot,
@@ -383,8 +428,11 @@ object GigCompanionBridge {
     }
 
     /**
-     * Launches the full-screen Trusted Web Activity at [uri], carrying both native GPS fix
-     * and authoritative native shift state in the local URL fragment (`#gc_lat=...&gc_shift_active=...`).
+     * Launches the full-screen Trusted Web Activity at [uri].
+     *
+     * Leaves building the authoritative `#gc_shift_*` + `#gc_pending_offers` fragment to
+     * [TwaLauncherActivity.getLaunchingUrl] so pending offers, tips, notes, and health gates
+     * are always freshly attached in one place without ever being dropped or stale.
      */
     fun openTwa(
         context: Context,
@@ -392,19 +440,17 @@ object GigCompanionBridge {
         nativeFix: NativeGpsFix? = null,
         quickAction: String? = null,
     ) {
-        val snapshot = ShiftStateStore.read(context)
-        val health = CaptureHealthEvaluator.captureCurrentHealth(context)
-        val finalUri = appendNativeBridgeFragment(
-            baseUri = uri,
-            fix = nativeFix,
-            shiftSnapshot = snapshot,
-            backgroundGpsRunning = ShiftLocationService.isTrackingActive,
-            quickAction = quickAction,
-            health = health,
-        )
+        val targetUri = if (nativeFix != null) {
+            appendNativeGpsFragment(uri, nativeFix)
+        } else {
+            uri
+        }
         val intent = Intent(context, TwaLauncherActivity::class.java).apply {
             action = Intent.ACTION_VIEW
-            data = finalUri
+            data = targetUri
+            if (!quickAction.isNullOrBlank()) {
+                putExtra(EXTRA_QUICK_ACTION, quickAction.trim())
+            }
             if (context !is android.app.Activity) {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }

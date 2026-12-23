@@ -32,6 +32,8 @@ data class PendingAcceptedOfferAction(
     val estimatedMinutes: Int?,
     val merchantName: String?,
     val acceptedAtMs: Long,
+    val status: String = "accepted",
+    val stableKey: String? = null,
 )
 
 /**
@@ -126,9 +128,34 @@ object ShiftPendingActionsStore {
 
     @Synchronized
     fun enqueueAcceptedOffer(context: Context, item: PendingAcceptedOfferAction) {
+        upsertShiftOffer(context, item)
+    }
+
+    /**
+     * Persists an accepted or declined offer in the active shift's local ledger so repeated
+     * TWA launches / resumes never lose offers and Web deduplicates idempotently by `id`.
+     * If a matching offer was previously logged as `"declined"` and upgrades to `"accepted"`
+     * (e.g., transient map flash right before pickup screen), it upgrades in place without duplicating.
+     */
+    @Synchronized
+    fun upsertShiftOffer(context: Context, item: PendingAcceptedOfferAction) {
         val list = readAcceptedOffers(context).toMutableList()
-        if (list.any { it.id == item.id }) return
-        list.add(item)
+        val matchIdx = list.indexOfLast { existing ->
+            existing.id == item.id ||
+                (!item.stableKey.isNullOrBlank() &&
+                    existing.stableKey == item.stableKey &&
+                    existing.shiftId == item.shiftId)
+        }
+        if (matchIdx >= 0) {
+            val existing = list[matchIdx]
+            // Never downgrade an already-accepted offer back to declined
+            if (existing.status == "accepted" && item.status != "accepted") {
+                return
+            }
+            list[matchIdx] = item.copy(id = existing.id)
+        } else {
+            list.add(item)
+        }
         val trimmed = list.takeLast(MAX_QUEUED_ITEMS)
         val arr = JSONArray()
         for (entry in trimmed) {
@@ -142,10 +169,24 @@ object ShiftPendingActionsStore {
                     if (entry.estimatedMinutes != null) put("estimatedMinutes", entry.estimatedMinutes)
                     if (!entry.merchantName.isNullOrBlank()) put("merchantName", entry.merchantName.take(64))
                     put("acceptedAtMs", entry.acceptedAtMs)
+                    put("status", entry.status)
+                    if (!entry.stableKey.isNullOrBlank()) put("stableKey", entry.stableKey)
                 },
             )
         }
         prefs(context).edit().putString(KEY_ACCEPTED_OFFERS_JSON, arr.toString()).apply()
+    }
+
+    @Synchronized
+    fun readShiftOffersForShift(context: Context, shiftId: String?): List<PendingAcceptedOfferAction> {
+        val all = readAcceptedOffers(context)
+        if (shiftId.isNullOrBlank()) return all
+        return all.filter { it.shiftId == null || it.shiftId == shiftId }
+    }
+
+    @Synchronized
+    fun clearShiftOffers(context: Context) {
+        prefs(context).edit().remove(KEY_ACCEPTED_OFFERS_JSON).apply()
     }
 
     @Synchronized
@@ -173,6 +214,8 @@ object ShiftPendingActionsStore {
                     if (!payout.isFinite() || payout <= 0.0) continue
                     val miles = if (obj.has("miles")) obj.optDouble("miles").takeIf { it.isFinite() && it >= 0.0 } else null
                     val mins = if (obj.has("estimatedMinutes")) obj.optInt("estimatedMinutes", 0).takeIf { it > 0 } else null
+                    val status = obj.optString("status", "accepted").trim().lowercase()
+                        .takeIf { it == "accepted" || it == "declined" } ?: "accepted"
                     add(
                         PendingAcceptedOfferAction(
                             id = obj.optString("id", "acc_$i"),
@@ -183,6 +226,8 @@ object ShiftPendingActionsStore {
                             estimatedMinutes = mins,
                             merchantName = obj.optString("merchantName").ifBlank { null },
                             acceptedAtMs = obj.optLong("acceptedAtMs", 0L),
+                            status = status,
+                            stableKey = obj.optString("stableKey").ifBlank { null },
                         ),
                     )
                 }

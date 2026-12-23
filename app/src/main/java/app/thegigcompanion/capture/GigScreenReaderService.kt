@@ -237,6 +237,18 @@ class GigScreenReaderService : AccessibilityService() {
                 ?.let { String.format(Locale.US, "$%.2f", it) }
                 ?: "offer"
             AutoCaptureDiagnostics.recordAllowlistedEvent(pkg, "a11y", "Accepted logged: $payoutStr")
+        } else if (resolvedEvent?.outcome == OfferOutcome.DECLINED ||
+            resolvedEvent?.outcome == OfferOutcome.TIMED_OUT
+        ) {
+            ShiftStateStore.recordDeclinedOffer(
+                context = this,
+                offer = resolvedEvent.offer,
+                declinedAtMs = resolvedEvent.resolvedAtMs,
+            )
+            val payoutStr = resolvedEvent.offer.payoutUsd
+                ?.let { String.format(Locale.US, "$%.2f", it) }
+                ?: "offer"
+            AutoCaptureDiagnostics.recordAllowlistedEvent(pkg, "a11y", "Declined logged: $payoutStr")
         }
         if (resolvedEvent?.outcome == OfferOutcome.COMPLETED &&
             resolvedEvent.completionSummary != null
@@ -309,7 +321,11 @@ class GigScreenReaderService : AccessibilityService() {
         } else if (detectedState == ScreenState.ACTIVE_TRIP || detectedState == ScreenState.IDLE_WAITING) {
             // Dismiss only on explicit transition off the offer card (never on transient OTHER redraws)
             FloatingOfferOverlayManager.dismissIfPlatform(platform)
-            if (resolvedEvent?.outcome != OfferOutcome.COMPLETED && resolvedEvent?.outcome != OfferOutcome.ACCEPTED) {
+            if (resolvedEvent?.outcome != OfferOutcome.COMPLETED &&
+                resolvedEvent?.outcome != OfferOutcome.ACCEPTED &&
+                resolvedEvent?.outcome != OfferOutcome.DECLINED &&
+                resolvedEvent?.outcome != OfferOutcome.TIMED_OUT
+            ) {
                 AutoCaptureDiagnostics.recordAllowlistedEvent(pkg, "a11y", "State: ${detectedState.name}")
             }
         }

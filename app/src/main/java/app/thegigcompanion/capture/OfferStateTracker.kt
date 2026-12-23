@@ -95,7 +95,16 @@ class OfferStateTracker(
             ScreenState.OFFER_CARD -> {
                 val snapshot = parser.parseScreen(context)
                 if (snapshot != null) {
-                    recordOffer(snapshot)
+                    val replacedOffer = recordOfferAndReturnReplaced(snapshot)
+                    if (replacedOffer != null) {
+                        val elapsedMs = (context.capturedAtMs - replacedOffer.firstSeenAtMs).coerceAtLeast(0L)
+                        return ResolvedOfferEvent(
+                            offer = replacedOffer.offer,
+                            outcome = OfferOutcome.DECLINED,
+                            resolvedAtMs = context.capturedAtMs,
+                            elapsedSinceSeenMs = elapsedMs,
+                        )
+                    }
                 }
                 null
             }
@@ -133,6 +142,15 @@ class OfferStateTracker(
     }
 
     fun recordOffer(snapshot: OfferSnapshot) {
+        recordOfferAndReturnReplaced(snapshot)
+    }
+
+    /**
+     * Records [snapshot] as the current pending offer for its platform.
+     * If a genuinely different complete offer replaces an existing valid pending offer,
+     * returns the replaced [PendingEntry] so callers can log the previous offer as `declined`.
+     */
+    private fun recordOfferAndReturnReplaced(snapshot: OfferSnapshot): PendingEntry? {
         val existing = pendingByPlatform[snapshot.platform]
         if (existing != null) {
             val sameOrPartial = isSameOrPartialPendingOffer(existing.offer, snapshot)
@@ -143,7 +161,7 @@ class OfferStateTracker(
                     firstSeenAtMs = existing.firstSeenAtMs,
                     lastSeenAtMs = snapshot.capturedAtMs,
                 )
-                return
+                return null
             }
             // Guard: never let an incomplete/partial redraw (missing payout) clobber a valid pending offer
             if (existing.offer.payoutUsd != null && snapshot.payoutUsd == null) {
@@ -151,7 +169,7 @@ class OfferStateTracker(
                     offer = mergeOfferEnrichingMissingFields(existing.offer, snapshot),
                     lastSeenAtMs = snapshot.capturedAtMs,
                 )
-                return
+                return null
             }
         }
 
@@ -161,6 +179,8 @@ class OfferStateTracker(
             firstSeenAtMs = snapshot.capturedAtMs,
             lastSeenAtMs = snapshot.capturedAtMs,
         )
+        // Only emit the replaced offer as declined if it had a real payout
+        return existing?.takeIf { it.offer.payoutUsd != null }
     }
 
     /**
@@ -467,6 +487,6 @@ class OfferStateTracker(
 
     companion object {
         const val DEFAULT_OFFER_TIMEOUT_MS = 45_000L
-        const val RECENT_PENDING_RECOVERY_MS = 5_000L
+        const val RECENT_PENDING_RECOVERY_MS = 10_000L
     }
 }

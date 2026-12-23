@@ -93,6 +93,7 @@ data class ShiftSnapshot(
     val checkin8hSent: Boolean = false,
     val checkin12hSent: Boolean = false,
     val quickNotesCount: Int = 0,
+    val declinedOrders: Int = 0,
 )
 
 /**
@@ -146,7 +147,10 @@ object ShiftStateStore {
     private const val KEY_CHECKIN_8H_SENT = "checkin_8h_sent"
     private const val KEY_CHECKIN_12H_SENT = "checkin_12h_sent"
     private const val KEY_QUICK_NOTES_COUNT = "quick_notes_count"
+    private const val KEY_DECLINED_ORDERS = "declined_orders"
     private const val KEY_LAST_ACCEPTED_OFFER_DEDUPE = "last_accepted_offer_dedupe"
+    private const val KEY_LAST_DECLINED_OFFER_DEDUPE = "last_declined_offer_dedupe"
+    private const val KEY_OFFER_OVERLAY_Y_PX = "offer_overlay_y_px"
 
     // Filter out stationary GPS jitter (< ~26 ft) and implausible GPS teleport spikes (> 2 mi / tick)
     private const val MAX_ACCEPTABLE_ACCURACY_METERS = 50f
@@ -206,6 +210,7 @@ object ShiftStateStore {
             checkin8hSent = p.getBoolean(KEY_CHECKIN_8H_SENT, false),
             checkin12hSent = p.getBoolean(KEY_CHECKIN_12H_SENT, false),
             quickNotesCount = p.getInt(KEY_QUICK_NOTES_COUNT, 0),
+            declinedOrders = p.getInt(KEY_DECLINED_ORDERS, 0),
         )
     }
 
@@ -320,6 +325,21 @@ object ShiftStateStore {
         return setTtsEnabled(context, next)
     }
 
+    fun getOfferOverlayYOffsetPx(context: Context): Int? {
+        val p = prefs(context)
+        if (!p.contains(KEY_OFFER_OVERLAY_Y_PX)) return null
+        return p.getInt(KEY_OFFER_OVERLAY_Y_PX, -1).takeIf { it >= 0 }
+    }
+
+    @Synchronized
+    fun setOfferOverlayYOffsetPx(context: Context, yPx: Int): Int {
+        val safe = yPx.coerceAtLeast(0)
+        prefs(context).edit()
+            .putInt(KEY_OFFER_OVERLAY_Y_PX, safe)
+            .apply()
+        return safe
+    }
+
     @Synchronized
     fun startShift(
         context: Context,
@@ -330,6 +350,7 @@ object ShiftStateStore {
         if (current.isActive) return current
 
         val newShiftId = "shift_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+        ShiftPendingActionsStore.clearShiftOffers(context)
         prefs(context).edit()
             .putBoolean(KEY_ACTIVE, true)
             .putString(KEY_SHIFT_ID, newShiftId)
@@ -340,6 +361,7 @@ object ShiftStateStore {
             .putLong(KEY_NET_PER_HR_BITS, 0.0.toRawBits())
             .putLong(KEY_CASH_TIPS_BITS, 0.0.toRawBits())
             .putInt(KEY_ACCEPTED_ORDERS, 0)
+            .putInt(KEY_DECLINED_ORDERS, 0)
             .putInt(KEY_QUICK_NOTES_COUNT, 0)
             .putBoolean(KEY_HAS_LAST_FIX, false)
             .remove(KEY_LAST_GEOHASH)
@@ -351,6 +373,7 @@ object ShiftStateStore {
             .putBoolean(KEY_CHECKIN_8H_SENT, false)
             .putBoolean(KEY_CHECKIN_12H_SENT, false)
             .remove(KEY_LAST_ACCEPTED_OFFER_DEDUPE)
+            .remove(KEY_LAST_DECLINED_OFFER_DEDUPE)
             .apply()
         return read(context)
     }
@@ -366,9 +389,56 @@ object ShiftStateStore {
     }
 
     /**
+     * Pure shift-snapshot update when committing an accepted offer (used by both live
+     * [recordAcceptedOffer] and JVM unit tests).
+     */
+    fun applyAcceptedOfferToSnapshot(
+        current: ShiftSnapshot,
+        offer: OfferSnapshot,
+        acceptedAtMs: Long,
+    ): ShiftSnapshot {
+        if (!current.isActive) return current
+        val payout = offer.payoutUsd?.takeIf { it.isFinite() && it > 0.0 } ?: return current
+        val nextEarnings = current.earningsUsd + payout
+        val nextAcceptedOrders = current.acceptedOrders + 1
+        val elapsedHours = if (current.startedAtMs > 0L) {
+            ((acceptedAtMs - current.startedAtMs).coerceAtLeast(300_000L)).toDouble() / 3_600_000.0
+        } else {
+            1.0
+        }
+        return current.copy(
+            earningsUsd = nextEarnings,
+            netPerHourUsd = nextEarnings / elapsedHours,
+            acceptedOrders = nextAcceptedOrders,
+            idleAnchorAtMs = acceptedAtMs,
+            idleReminderSent = false,
+        )
+    }
+
+    /**
+     * Pure shift-snapshot update when logging a declined / timed-out offer:
+     * tracks `declinedOrders` strictly WITHOUT inflating `earningsUsd` or `acceptedOrders`.
+     */
+    fun applyDeclinedOfferToSnapshot(
+        current: ShiftSnapshot,
+        offer: OfferSnapshot,
+        declinedAtMs: Long,
+    ): ShiftSnapshot {
+        if (!current.isActive) return current
+        if (offer.payoutUsd == null || !offer.payoutUsd.isFinite() || offer.payoutUsd <= 0.0) {
+            return current
+        }
+        return current.copy(
+            declinedOrders = current.declinedOrders + 1,
+            idleAnchorAtMs = declinedAtMs,
+            idleReminderSent = false,
+        )
+    }
+
+    /**
      * Immediately persists an accepted offer under the active shift record (`activeShiftId`),
-     * updates live Shift Earnings / accepted order count, and queues it for Web TWA sync so it
-     * shows up right away on app resume without double-logging duplicate redraws.
+     * updates live Shift Earnings / accepted order count, and records it in the active shift's
+     * offer ledger so it appears immediately on TWA resume without double-logging duplicate redraws.
      */
     @Synchronized
     fun recordAcceptedOffer(
@@ -387,26 +457,18 @@ object ShiftStateStore {
             return current
         }
 
-        val nextEarnings = current.earningsUsd + payout
-        val nextAcceptedOrders = current.acceptedOrders + 1
-        val elapsedHours = if (current.startedAtMs > 0L) {
-            ((acceptedAtMs - current.startedAtMs).coerceAtLeast(300_000L)).toDouble() / 3_600_000.0
-        } else {
-            1.0
-        }
-        val nextHourly = nextEarnings / elapsedHours
-
+        val updated = applyAcceptedOfferToSnapshot(current, offer, acceptedAtMs)
         prefs(context).edit()
-            .putLong(KEY_EARNINGS_BITS, nextEarnings.toRawBits())
-            .putLong(KEY_NET_PER_HR_BITS, nextHourly.toRawBits())
-            .putInt(KEY_ACCEPTED_ORDERS, nextAcceptedOrders)
+            .putLong(KEY_EARNINGS_BITS, updated.earningsUsd.toRawBits())
+            .putLong(KEY_NET_PER_HR_BITS, updated.netPerHourUsd.toRawBits())
+            .putInt(KEY_ACCEPTED_ORDERS, updated.acceptedOrders)
             .putLong(KEY_IDLE_ANCHOR_AT, acceptedAtMs)
             .putBoolean(KEY_IDLE_REMINDER_SENT, false)
             .putString(KEY_LAST_ACCEPTED_OFFER_DEDUPE, dedupeToken)
             .apply()
 
-        val offerId = "ord_nat_${acceptedAtMs.toString(36)}_${stableKey.hashCode().toUInt().toString(36)}"
-        ShiftPendingActionsStore.enqueueAcceptedOffer(
+        val offerId = "ord_nat_${(current.shiftId ?: "s").takeLast(6)}_${stableKey.hashCode().toUInt().toString(36)}"
+        ShiftPendingActionsStore.upsertShiftOffer(
             context = context,
             item = PendingAcceptedOfferAction(
                 id = offerId,
@@ -417,6 +479,57 @@ object ShiftStateStore {
                 estimatedMinutes = offer.estimatedMinutes?.takeIf { it > 0 },
                 merchantName = offer.merchantName?.trim()?.take(64)?.ifEmpty { null },
                 acceptedAtMs = acceptedAtMs,
+                status = "accepted",
+                stableKey = stableKey,
+            ),
+        )
+        return read(context)
+    }
+
+    /**
+     * Logs a declined or timed-out offer in the active shift's offer history/analytics strictly
+     * WITHOUT adding it to Shift Earnings or accepted order count.
+     */
+    @Synchronized
+    fun recordDeclinedOffer(
+        context: Context,
+        offer: OfferSnapshot,
+        declinedAtMs: Long = System.currentTimeMillis(),
+    ): ShiftSnapshot {
+        val current = read(context)
+        if (!current.isActive) return current
+        val payout = offer.payoutUsd?.takeIf { it.isFinite() && it > 0.0 } ?: return current
+
+        val stableKey = OfferOverlayMapper.buildStableOfferKey(offer)
+        val dedupeToken = "${current.shiftId.orEmpty()}|$stableKey"
+        val lastDeclined = prefs(context).getString(KEY_LAST_DECLINED_OFFER_DEDUPE, null)
+        val lastAccepted = prefs(context).getString(KEY_LAST_ACCEPTED_OFFER_DEDUPE, null)
+        if (lastDeclined == dedupeToken || lastAccepted == dedupeToken) {
+            return current
+        }
+
+        val updated = applyDeclinedOfferToSnapshot(current, offer, declinedAtMs)
+        prefs(context).edit()
+            .putInt(KEY_DECLINED_ORDERS, updated.declinedOrders)
+            .putLong(KEY_IDLE_ANCHOR_AT, declinedAtMs)
+            .putBoolean(KEY_IDLE_REMINDER_SENT, false)
+            .putString(KEY_LAST_DECLINED_OFFER_DEDUPE, dedupeToken)
+            .apply()
+
+        val offerId = "ord_nat_${(current.shiftId ?: "s").takeLast(6)}_${stableKey.hashCode().toUInt().toString(36)}"
+        ShiftPendingActionsStore.upsertShiftOffer(
+            context = context,
+            item = PendingAcceptedOfferAction(
+                id = offerId,
+                shiftId = current.shiftId,
+                platform = offer.platform.displayName,
+                payoutUsd = payout,
+                miles = offer.miles?.takeIf { it.isFinite() && it >= 0.0 },
+                estimatedMinutes = offer.estimatedMinutes?.takeIf { it > 0 },
+                merchantName = offer.merchantName?.trim()?.take(64)?.ifEmpty { null },
+                acceptedAtMs = declinedAtMs,
+                status = "declined",
+                stableKey = stableKey,
             ),
         )
         return read(context)
