@@ -26,6 +26,7 @@ import android.widget.Toast
 import app.thegigcompanion.android.BuildConfig
 import app.thegigcompanion.android.MainActivity
 import app.thegigcompanion.android.R
+import app.thegigcompanion.android.data.DoorstepPinRecord
 import app.thegigcompanion.android.data.DoorstepPinStore
 import app.thegigcompanion.android.feedback.FeedbackAttachment
 import app.thegigcompanion.android.feedback.FeedbackClient
@@ -67,11 +68,12 @@ object FloatingQuickMenuManager {
     private var iconParams: WindowManager.LayoutParams? = null
     private var scrimView: View? = null
     private var menuView: View? = null
-    private var bugReportModalView: View? = null
-    private var bugReportNoteInput: EditText? = null
+    private var inlineModalView: View? = null
+    private var inlineModalInput: EditText? = null
     private var statusTimerTextView: TextView? = null
     private var statusHourlyTextView: TextView? = null
     private var cashTipTrayView: View? = null
+    private var shareTrayView: View? = null
     private var isMenuExpanded = false
     private var isCapturingBugReport = false
 
@@ -133,7 +135,7 @@ object FloatingQuickMenuManager {
 
     private fun openGigCompanionForeground(context: Context) {
         collapseMenuInternal()
-        dismissBugReportModalInternal()
+        dismissInlineModalInternal()
         try {
             context.startActivity(buildOpenGigCompanionIntent(context))
         } catch (_: Exception) {
@@ -251,7 +253,7 @@ object FloatingQuickMenuManager {
                 pendingSingleTapRunnable = null
             },
             onSingleTap = {
-                if (!isCapturingBugReport && bugReportModalView == null) {
+                if (!isCapturingBugReport && inlineModalView == null) {
                     toggleMenuInternal()
                 }
             },
@@ -319,7 +321,7 @@ object FloatingQuickMenuManager {
         }
 
         collapseMenuInternal()
-        dismissBugReportModalInternal()
+        dismissInlineModalInternal()
 
         try {
             val density = ctx.resources.displayMetrics.density
@@ -426,7 +428,7 @@ object FloatingQuickMenuManager {
         statusPill.addView(hourlyTv)
         root.addView(statusPill)
 
-        // 2. Primary Shortcut Action Grid (2 columns)
+        // 2. Primary Shortcut Action Grid (2 columns — Pin, Share, Snap Receipt, + Cash Tip)
         val row1 = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
@@ -435,21 +437,23 @@ object FloatingQuickMenuManager {
             ).apply { topMargin = (8f * density).toInt() }
         }
         row1.addView(
-            buildActionButton(context, "Pin Spot", 0xFF10B981.toInt(), density, marginEndDp = 6) {
-                handlePinThisSpot(context)
+            buildActionButton(context, "Pin", 0xFF10B981.toInt(), density, marginEndDp = 6) {
+                handlePinThisSpotWithInlineNote(context)
             },
         )
         row1.addView(
-            buildActionButton(context, "Snap Receipt", 0xFF38BDF8.toInt(), density, marginEndDp = 0) {
-                collapseMenuInternal()
-                GigCompanionBridge.openTwa(
-                    context = context,
-                    uri = Uri.parse("${GigCompanionBridge.PWA_APP_URL}?tab=tax"),
-                    quickAction = "snap_receipt",
-                )
+            buildActionButton(context, "Share", 0xFF38BDF8.toInt(), density, marginEndDp = 0) {
+                toggleShareTray()
             },
         )
         root.addView(row1)
+
+        // Expandable Inline Share Tray (30-Mile Zone Unlock X/5 native share sheet + Shift Brag Card)
+        val shareTray = buildShareTray(context, density).apply {
+            visibility = View.GONE
+        }
+        shareTrayView = shareTray
+        root.addView(shareTray)
 
         val row2 = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -459,9 +463,13 @@ object FloatingQuickMenuManager {
             ).apply { topMargin = (6f * density).toInt() }
         }
         row2.addView(
-            buildActionButton(context, "Quick Note", 0xFFA78BFA.toInt(), density, marginEndDp = 6) {
+            buildActionButton(context, "Snap Receipt", 0xFFA78BFA.toInt(), density, marginEndDp = 6) {
                 collapseMenuInternal()
-                launchQuickDialog(context, QuickActionDialogActivity.MODE_QUICK_NOTE)
+                GigCompanionBridge.openTwa(
+                    context = context,
+                    uri = Uri.parse("${GigCompanionBridge.PWA_APP_URL}?tab=tax"),
+                    quickAction = "snap_receipt",
+                )
             },
         )
         row2.addView(
@@ -597,7 +605,7 @@ object FloatingQuickMenuManager {
 
         // Hide every GigCompanion overlay window before capturing screenshot
         collapseMenuInternal()
-        dismissBugReportModalInternal()
+        dismissInlineModalInternal()
         iconView?.visibility = View.INVISIBLE
         FloatingOfferOverlayManager.setTemporarilyHidden(true)
 
@@ -659,7 +667,7 @@ object FloatingQuickMenuManager {
     ) {
         val wm = windowManager ?: return
         val windowType = activeWindowType ?: return
-        dismissBugReportModalInternal()
+        dismissInlineModalInternal()
 
         val density = context.resources.displayMetrics.density
         val capturedAtMs = System.currentTimeMillis()
@@ -728,7 +736,7 @@ object FloatingQuickMenuManager {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = (10f * density).toInt() }
         }
-        bugReportNoteInput = noteInput
+        inlineModalInput = noteInput
         card.addView(noteInput)
 
         val buttonRow = LinearLayout(context).apply {
@@ -758,7 +766,7 @@ object FloatingQuickMenuManager {
                 1f,
             ).apply { marginEnd = (8f * density).toInt() }
             setOnClickListener {
-                dismissBugReportModalInternal()
+                dismissInlineModalInternal()
                 collapseMenuInternal()
             }
         }
@@ -783,7 +791,7 @@ object FloatingQuickMenuManager {
             )
             setOnClickListener {
                 val note = noteInput.text?.toString()
-                dismissBugReportModalInternal()
+                dismissInlineModalInternal()
                 collapseMenuInternal()
                 submitOverlayBugReport(
                     context = context,
@@ -814,7 +822,7 @@ object FloatingQuickMenuManager {
 
         card.setOnTouchListener { _, event ->
             if (event.action == MotionEvent.ACTION_OUTSIDE) {
-                dismissBugReportModalInternal()
+                dismissInlineModalInternal()
                 collapseMenuInternal()
                 true
             } else {
@@ -824,14 +832,14 @@ object FloatingQuickMenuManager {
 
         try {
             wm.addView(card, modalParams)
-            bugReportModalView = card
+            inlineModalView = card
             noteInput.post {
                 noteInput.requestFocus()
                 val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
                 imm?.showSoftInput(noteInput, InputMethodManager.SHOW_IMPLICIT)
             }
         } catch (_: Exception) {
-            dismissBugReportModalInternal()
+            dismissInlineModalInternal()
             Toast.makeText(context, "Unable to open bug report box", Toast.LENGTH_SHORT).show()
         }
     }
@@ -930,9 +938,9 @@ object FloatingQuickMenuManager {
         }
     }
 
-    private fun dismissBugReportModalInternal() {
+    private fun dismissInlineModalInternal() {
         val ctx = activeContext
-        val input = bugReportNoteInput
+        val input = inlineModalInput
         if (ctx != null && input != null) {
             try {
                 val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
@@ -941,11 +949,11 @@ object FloatingQuickMenuManager {
                 // Ignore
             }
         }
-        bugReportNoteInput = null
+        inlineModalInput = null
 
         val wm = windowManager
-        val modal = bugReportModalView
-        bugReportModalView = null
+        val modal = inlineModalView
+        inlineModalView = null
         if (wm != null && modal != null) {
             try {
                 wm.removeViewImmediate(modal)
@@ -964,6 +972,283 @@ object FloatingQuickMenuManager {
             } catch (_: Exception) {
                 // Ignore detached view
             }
+        }
+    }
+
+    /**
+     * Inline focusable Notes modal popped immediately after dropping a Doorstep Pin so drivers
+     * can attach a gate code or drop-off note to that exact pin (`FLAG_NOT_FOCUSABLE` cleared
+     * while open, restored cleanly on Save / Skip / Cancel).
+     */
+    private fun showInlinePinNoteModal(
+        context: Context,
+        savedPin: DoorstepPinRecord,
+    ) {
+        val wm = windowManager ?: return
+        val windowType = activeWindowType ?: return
+        dismissInlineModalInternal()
+
+        val density = context.resources.displayMetrics.density
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (16f * density).toInt()
+            setPadding(pad, pad, pad, pad)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 18f * density
+                setColor(0xFA090D16.toInt())
+                setStroke((1.5f * density).toInt().coerceAtLeast(2), 0xFF10B981.toInt())
+            }
+            elevation = 16f * density
+        }
+
+        val titleTv = TextView(context).apply {
+            text = "Spot Pinned · Add Note?"
+            textSize = 16f
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(0xFFF8FAFC.toInt())
+        }
+        card.addView(titleTv)
+
+        val subtitleTv = TextView(context).apply {
+            text = "Optional gate code, building entry, or parking tip attached to this pin."
+            textSize = 11f
+            setTextColor(0xFF94A3B8.toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = (3f * density).toInt() }
+        }
+        card.addView(subtitleTv)
+
+        val noteInput = EditText(context).apply {
+            hint = "e.g. Gate #4421 · Side door behind Bldg C"
+            setText(savedPin.notes.orEmpty())
+            setTextColor(0xFFF8FAFC.toInt())
+            setHintTextColor(0xFF94A3B8.toInt())
+            textSize = 14f
+            minLines = 2
+            maxLines = 4
+            gravity = Gravity.TOP or Gravity.START
+            isFocusable = true
+            isFocusableInTouchMode = true
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            val hPad = (12f * density).toInt()
+            val vPad = (10f * density).toInt()
+            setPadding(hPad, vPad, hPad, vPad)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 12f * density
+                setColor(0xFF131A29.toInt())
+                setStroke((1f * density).toInt().coerceAtLeast(1), 0xFF243049.toInt())
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = (10f * density).toInt() }
+        }
+        inlineModalInput = noteInput
+        card.addView(noteInput)
+
+        val buttonRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = (12f * density).toInt() }
+        }
+
+        val skipBtn = TextView(context).apply {
+            text = "Skip"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(0xFFCBD5E1.toInt())
+            minHeight = (48f * density).toInt()
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 12f * density
+                setColor(0xFF1E293B.toInt())
+                setStroke((1f * density).toInt().coerceAtLeast(1), 0xFF334155.toInt())
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f,
+            ).apply { marginEnd = (8f * density).toInt() }
+            setOnClickListener {
+                dismissInlineModalInternal()
+                collapseMenuInternal()
+            }
+        }
+        buttonRow.addView(skipBtn)
+
+        val saveBtn = TextView(context).apply {
+            text = "Save Note"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(0xFF090D16.toInt())
+            minHeight = (48f * density).toInt()
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 12f * density
+                setColor(0xFF10B981.toInt())
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f,
+            )
+            setOnClickListener {
+                val noteText = noteInput.text?.toString()?.trim().orEmpty()
+                if (noteText.isNotEmpty()) {
+                    DoorstepPinStore.updatePin(
+                        context = context,
+                        id = savedPin.id,
+                        notes = noteText,
+                    )
+                    ShiftStateStore.recordQuickNote(
+                        context = context,
+                        noteText = noteText,
+                        addressOrDrop = savedPin.addressKey,
+                        platform = savedPin.platform,
+                        lat = savedPin.lat,
+                        lng = savedPin.lng,
+                    )
+                    Toast.makeText(context, "Pin note saved", Toast.LENGTH_SHORT).show()
+                }
+                dismissInlineModalInternal()
+                collapseMenuInternal()
+            }
+        }
+        buttonRow.addView(saveBtn)
+        card.addView(buttonRow)
+
+        val widthPx = ((context.resources.displayMetrics.widthPixels * 0.90f).toInt())
+            .coerceAtMost((360f * density).toInt())
+        val modalParams = WindowManager.LayoutParams(
+            widthPx,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            windowType,
+            OverlayFocusPolicy.resolveInlineModalFlags(focusable = true),
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.CENTER
+            dimAmount = 0.50f
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN or
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
+        }
+
+        card.setOnTouchListener { _, event ->
+            if (event.action == MotionEvent.ACTION_OUTSIDE) {
+                dismissInlineModalInternal()
+                collapseMenuInternal()
+                true
+            } else {
+                false
+            }
+        }
+
+        try {
+            wm.addView(card, modalParams)
+            inlineModalView = card
+            noteInput.post {
+                noteInput.requestFocus()
+                noteInput.setSelection(noteInput.text?.length ?: 0)
+                val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.showSoftInput(noteInput, InputMethodManager.SHOW_IMPLICIT)
+            }
+        } catch (_: Exception) {
+            dismissInlineModalInternal()
+        }
+    }
+
+    private fun buildShareTray(context: Context, density: Float): View {
+        val tray = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = (6f * density).toInt() }
+        }
+
+        val zoneInviteBtn = TextView(context).apply {
+            text = "Invite Zone (X/5)"
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(0xFF34D399.toInt())
+            minHeight = (44f * density).toInt()
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 10f * density
+                setColor(0x2210B981)
+                setStroke((1f * density).toInt().coerceAtLeast(1), 0x8810B981.toInt())
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f,
+            ).apply { marginEnd = (6f * density).toInt() }
+            setOnClickListener {
+                launchNativeZoneUnlockShare(context)
+            }
+        }
+        tray.addView(zoneInviteBtn)
+
+        val bragCardBtn = TextView(context).apply {
+            text = "Shift Brag Card"
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(0xFF7DD3FC.toInt())
+            minHeight = (44f * density).toInt()
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 10f * density
+                setColor(0x2238BDF8)
+                setStroke((1f * density).toInt().coerceAtLeast(1), 0x8838BDF8.toInt())
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f,
+            )
+            setOnClickListener {
+                collapseMenuInternal()
+                GigCompanionBridge.openTwa(
+                    context = context,
+                    uri = Uri.parse("${GigCompanionBridge.PWA_APP_URL}?tab=perks"),
+                    quickAction = "share_zone",
+                )
+            }
+        }
+        tray.addView(bragCardBtn)
+        return tray
+    }
+
+    private fun toggleShareTray() {
+        val tray = shareTrayView ?: return
+        val nextVisible = tray.visibility != View.VISIBLE
+        tray.visibility = if (nextVisible) View.VISIBLE else View.GONE
+        if (nextVisible) {
+            cashTipTrayView?.visibility = View.GONE
+        }
+    }
+
+    private fun launchNativeZoneUnlockShare(context: Context) {
+        collapseMenuInternal()
+        val snapshot = ShiftStateStore.read(context)
+        val zoneSlug = OverlayShareHelper.resolveCoarseZoneSlug(snapshot.lastGeohash)
+        val shareText = OverlayShareHelper.buildZoneUnlockShareMessage(zoneSlug)
+        try {
+            context.startActivity(OverlayShareHelper.buildShareTextIntent(shareText))
+        } catch (_: Exception) {
+            Toast.makeText(context, "Unable to open share sheet", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -1110,10 +1395,15 @@ object FloatingQuickMenuManager {
 
     private fun toggleCashTipTray() {
         val tray = cashTipTrayView ?: return
-        tray.visibility = if (tray.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        val nextVisible = tray.visibility != View.VISIBLE
+        tray.visibility = if (nextVisible) View.VISIBLE else View.GONE
+        if (nextVisible) {
+            shareTrayView?.visibility = View.GONE
+        }
     }
 
-    private fun handlePinThisSpot(context: Context) {
+    private fun handlePinThisSpotWithInlineNote(context: Context) {
+        collapseMenuInternal()
         val snapshot = ShiftStateStore.read(context)
         val hasRecentFix = snapshot.lastLat != null &&
             snapshot.lastLng != null &&
@@ -1121,30 +1411,32 @@ object FloatingQuickMenuManager {
             DoorstepPinStore.isValidCoordinate(snapshot.lastLat, snapshot.lastLng)
 
         if (hasRecentFix) {
-            DoorstepPinStore.upsertPin(
+            val savedPin = DoorstepPinStore.upsertPin(
                 context = context,
                 lat = snapshot.lastLat!!,
                 lng = snapshot.lastLng!!,
                 platform = snapshot.platform,
             )
             Toast.makeText(context, "Spot pinned!", Toast.LENGTH_SHORT).show()
-            collapseMenuInternal()
+            showInlinePinNoteModal(context, savedPin)
             return
         }
 
         NativeLocationHelper.fetchFreshOrCachedFix(context) { fix ->
             if (fix != null && DoorstepPinStore.isValidCoordinate(fix.lat, fix.lng)) {
-                DoorstepPinStore.upsertPin(
+                val savedPin = DoorstepPinStore.upsertPin(
                     context = context,
                     lat = fix.lat,
                     lng = fix.lng,
                     platform = snapshot.platform,
                 )
                 Toast.makeText(context, "Spot pinned!", Toast.LENGTH_SHORT).show()
+                mainHandler.post {
+                    showInlinePinNoteModal(context, savedPin)
+                }
             } else {
                 Toast.makeText(context, "GPS unavailable right now", Toast.LENGTH_SHORT).show()
             }
-            collapseMenuInternal()
         }
     }
 
@@ -1172,6 +1464,7 @@ object FloatingQuickMenuManager {
         statusTimerTextView = null
         statusHourlyTextView = null
         cashTipTrayView = null
+        shareTrayView = null
 
         val wm = windowManager
         val menu = menuView
@@ -1204,7 +1497,7 @@ object FloatingQuickMenuManager {
         gestureController = null
         pendingSingleTapRunnable?.let { mainHandler.removeCallbacks(it) }
         pendingSingleTapRunnable = null
-        dismissBugReportModalInternal()
+        dismissInlineModalInternal()
         collapseMenuInternal()
         val wm = windowManager
         val icon = iconView

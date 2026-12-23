@@ -208,6 +208,45 @@ class FloatingShortcutAndBugReportTest {
         assertTrue(gradleKts.contains("""versionName = "1.3.0""""))
     }
 
+    @Test
+    fun overlayShareHelper_usesCoarseZoneSlugAndZeroPiiInviteMessage() {
+        // 7-char geohash truncates strictly to coarse 4-char cell
+        assertEquals("9vkn", OverlayShareHelper.resolveCoarseZoneSlug("9vkn42p"))
+        assertEquals("central-la", OverlayShareHelper.resolveCoarseZoneSlug("Central LA!"))
+        assertEquals("local-zone", OverlayShareHelper.resolveCoarseZoneSlug(""))
+        assertEquals("local-zone", OverlayShareHelper.resolveCoarseZoneSlug(null))
+
+        val msg = OverlayShareHelper.buildZoneUnlockShareMessage("9vkn42p")
+        assertTrue(msg.contains("zero login required"))
+        assertTrue(msg.contains("hit 5/5 drivers"))
+        assertTrue(msg.endsWith("https://thegigcompanion.app?ref=9vkn"))
+    }
+
+    @Test
+    fun floatingQuickMenuCleanup_removesStandaloneNotesAndWiresPinNoteAndShare() {
+        val moduleDir = resolveAppModuleDir()
+        val quickMenuSrc = File(
+            moduleDir,
+            "src/main/java/app/thegigcompanion/capture/overlay/FloatingQuickMenuManager.kt",
+        ).readText()
+
+        // Standalone Quick Note button removed from overlay menu
+        assertFalse(
+            "Standalone Quick Note button must be removed from expanded overlay",
+            quickMenuSrc.contains("""buildActionButton(context, "Quick Note""""),
+        )
+        // Pin button drops pin and opens inline focusable Pin Note modal attached to savedPin.id
+        assertTrue(quickMenuSrc.contains("""buildActionButton(context, "Pin""""))
+        assertTrue(quickMenuSrc.contains("handlePinThisSpotWithInlineNote"))
+        assertTrue(quickMenuSrc.contains("showInlinePinNoteModal"))
+        assertTrue(quickMenuSrc.contains("DoorstepPinStore.updatePin("))
+        // Share button opens inline share tray with native Android share sheet + Shift Brag Card
+        assertTrue(quickMenuSrc.contains("""buildActionButton(context, "Share""""))
+        assertTrue(quickMenuSrc.contains("OverlayShareHelper.buildShareTextIntent"))
+        // Single unified modal dismissal prevents overlapping focus states
+        assertTrue(quickMenuSrc.contains("dismissInlineModalInternal()"))
+    }
+
     private fun resolveAppModuleDir(): File {
         val cwd = File(System.getProperty("user.dir") ?: ".")
         return if (File(cwd, "src/main/AndroidManifest.xml").exists()) {
