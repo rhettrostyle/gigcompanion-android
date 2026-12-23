@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.Toast
 import app.thegigcompanion.android.data.DoorstepPinStore
 import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.capture.overlay.FloatingOfferOverlayManager
@@ -151,6 +152,9 @@ class GigScreenReaderService : AccessibilityService() {
     )
     private val offerStateTracker = OfferStateTracker(registry = parserRegistry)
     private val completionGpsTrigger = CompletionGpsTrigger(registry = parserRegistry)
+    private val contentDebouncer = AccessibilityEventDebouncer(
+        debounceWindowMs = AccessibilityEventDebouncer.DEFAULT_DEBOUNCE_MS,
+    )
     private var lastActiveShiftId: String? = null
 
     @Volatile
@@ -188,8 +192,17 @@ class GigScreenReaderService : AccessibilityService() {
         }
         if (shiftSnapshot.shiftId != lastActiveShiftId) {
             offerStateTracker.resetShift()
+            contentDebouncer.reset()
             lastActiveShiftId = shiftSnapshot.shiftId
         }
+
+        val nowMs = System.currentTimeMillis()
+        val isContentBurst = event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
+            event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+        if (!contentDebouncer.shouldProcess(pkg, isContentBurst, nowMs)) {
+            return
+        }
+
         val root = rootInActiveWindow
         if (root == null) {
             AutoCaptureDiagnostics.recordAllowlistedEvent(pkg, "a11y", "Ignored: null active window")
@@ -201,7 +214,7 @@ class GigScreenReaderService : AccessibilityService() {
 
         val screenContext = ScreenReadContext(
             packageName = pkg,
-            capturedAtMs = System.currentTimeMillis(),
+            capturedAtMs = nowMs,
             windowTitle = event.className?.toString(),
             visibleTexts = visibleTexts,
             viewIdToText = viewIdToText,
@@ -213,6 +226,18 @@ class GigScreenReaderService : AccessibilityService() {
             context = screenContext,
             isShiftActive = shiftSnapshot.isActive,
         )
+        if (resolvedEvent?.outcome == OfferOutcome.ACCEPTED) {
+            ShiftStateStore.recordAcceptedOffer(
+                context = this,
+                offer = resolvedEvent.offer,
+                acceptedAtMs = resolvedEvent.resolvedAtMs,
+            )
+            FloatingOfferOverlayManager.dismissIfPlatform(platform)
+            val payoutStr = resolvedEvent.offer.payoutUsd
+                ?.let { String.format(Locale.US, "$%.2f", it) }
+                ?: "offer"
+            AutoCaptureDiagnostics.recordAllowlistedEvent(pkg, "a11y", "Accepted logged: $payoutStr")
+        }
         if (resolvedEvent?.outcome == OfferOutcome.COMPLETED &&
             resolvedEvent.completionSummary != null
         ) {
@@ -252,6 +277,25 @@ class GigScreenReaderService : AccessibilityService() {
                         platform = platform,
                         state = overlayState,
                         isShiftActive = shiftSnapshot.isActive,
+                        onLogAccepted = {
+                            val acceptedNowMs = System.currentTimeMillis()
+                            val manualResolved = offerStateTracker.markOfferAcceptedManually(
+                                platform = platform,
+                                observedAtMs = acceptedNowMs,
+                                fallbackOffer = activeOffer,
+                            )
+                            val offerToLog = manualResolved?.offer ?: activeOffer
+                            ShiftStateStore.recordAcceptedOffer(
+                                context = this@GigScreenReaderService,
+                                offer = offerToLog,
+                                acceptedAtMs = acceptedNowMs,
+                            )
+                            Toast.makeText(
+                                this@GigScreenReaderService,
+                                "Accepted offer logged to shift",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        },
                     )
                     AutoCaptureDiagnostics.recordAllowlistedEvent(
                         pkg,
@@ -262,9 +306,10 @@ class GigScreenReaderService : AccessibilityService() {
                     AutoCaptureDiagnostics.recordAllowlistedEvent(pkg, "a11y", parseReason)
                 }
             }
-        } else {
+        } else if (detectedState == ScreenState.ACTIVE_TRIP || detectedState == ScreenState.IDLE_WAITING) {
+            // Dismiss only on explicit transition off the offer card (never on transient OTHER redraws)
             FloatingOfferOverlayManager.dismissIfPlatform(platform)
-            if (resolvedEvent?.outcome != OfferOutcome.COMPLETED) {
+            if (resolvedEvent?.outcome != OfferOutcome.COMPLETED && resolvedEvent?.outcome != OfferOutcome.ACCEPTED) {
                 AutoCaptureDiagnostics.recordAllowlistedEvent(pkg, "a11y", "State: ${detectedState.name}")
             }
         }

@@ -14,6 +14,7 @@ import app.thegigcompanion.android.location.NativeLocationHelper
 import app.thegigcompanion.android.location.ShiftLocationService
 import app.thegigcompanion.android.location.ShiftPendingActionsStore
 import app.thegigcompanion.android.location.ShiftStateStore
+import app.thegigcompanion.capture.CaptureHealthEvaluator
 import com.google.androidbrowserhelper.trusted.LauncherActivity
 
 /**
@@ -91,6 +92,8 @@ class TwaLauncherActivity : LauncherActivity() {
         pendingQuickAction = null
         val pendingTips = ShiftPendingActionsStore.drainCashTips(this)
         val pendingNotes = ShiftPendingActionsStore.drainQuickNotes(this)
+        val pendingOffers = ShiftPendingActionsStore.drainAcceptedOffers(this)
+        val health = CaptureHealthEvaluator.captureCurrentHealth(this)
         return GigCompanionBridge.appendNativeBridgeFragment(
             baseUri = baseUri,
             fix = nativeFix,
@@ -99,6 +102,8 @@ class TwaLauncherActivity : LauncherActivity() {
             quickAction = quickAction,
             pendingCashTips = pendingTips,
             pendingQuickNotes = pendingNotes,
+            pendingAcceptedOffers = pendingOffers,
+            health = health,
         )
     }
 
@@ -133,10 +138,11 @@ class TwaLauncherActivity : LauncherActivity() {
         pendingQuickAction = uri.getQueryParameter("action")?.trim()?.ifBlank { null }
         val state = uri.getQueryParameter("state")?.trim()?.lowercase().orEmpty()
         val platform = uri.getQueryParameter("platform")?.trim().orEmpty().ifEmpty { "Multi-App" }
+        val startedAtMs = uri.getQueryParameter("started_at_ms")?.toLongOrNull()
         val earnings = uri.getQueryParameter("earnings")?.toDoubleOrNull()
         val netHr = uri.getQueryParameter("net_hr")?.toDoubleOrNull()
         val orders = uri.getQueryParameter("orders")?.toIntOrNull()
-        applyBridgeShiftState(state, platform)
+        applyBridgeShiftState(state, platform, startedAtMs)
         if (earnings != null || netHr != null || orders != null) {
             val current = ShiftStateStore.read(this)
             ShiftStateStore.updateCockpitMetrics(
@@ -148,7 +154,11 @@ class TwaLauncherActivity : LauncherActivity() {
         }
     }
 
-    private fun applyBridgeShiftState(state: String, platform: String) {
+    private fun applyBridgeShiftState(
+        state: String,
+        platform: String,
+        startedAtMs: Long? = null,
+    ) {
         val hasLocation = ContextCompat.checkSelfPermission(
             this,
             Manifest.permission.ACCESS_FINE_LOCATION,
@@ -161,12 +171,20 @@ class TwaLauncherActivity : LauncherActivity() {
         when (state) {
             "start", "dash_now" -> {
                 ShiftStateStore.startShift(this, platform)
+                if (startedAtMs != null && startedAtMs > 0L) {
+                    ShiftStateStore.updateActiveShiftStartTime(this, startedAtMs)
+                }
                 if (hasLocation) {
                     try {
                         ShiftLocationService.start(this, platform)
                     } catch (_: Exception) {
                         // ShiftStateStore.isActive is already synced even if FGS start is restricted
                     }
+                }
+            }
+            "update_start" -> {
+                if (startedAtMs != null && startedAtMs > 0L) {
+                    ShiftStateStore.updateActiveShiftStartTime(this, startedAtMs)
                 }
             }
             "stop", "end_dash" -> {

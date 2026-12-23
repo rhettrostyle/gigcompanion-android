@@ -45,7 +45,10 @@ object FloatingOfferOverlayManager {
     private var windowManager: WindowManager? = null
     private var overlayView: View? = null
     private var currentFingerprint: String? = null
+    private var currentStableOfferKey: String? = null
+    private var currentState: OfferOverlayState? = null
     private var currentPlatform: GigPlatform? = null
+    private var currentOnLogAccepted: (() -> Unit)? = null
 
     private val autoDismissRunnable = Runnable {
         dismissInternal()
@@ -119,6 +122,7 @@ object FloatingOfferOverlayManager {
         platform: GigPlatform,
         state: OfferOverlayState,
         isShiftActive: Boolean,
+        onLogAccepted: (() -> Unit)? = null,
     ): Boolean {
         if (!isShiftActive) {
             dismiss()
@@ -127,7 +131,7 @@ object FloatingOfferOverlayManager {
         val windowType = resolveWindowType(context) ?: return false
 
         mainHandler.post {
-            showInternal(context, windowType, platform, state)
+            showInternal(context, windowType, platform, state, onLogAccepted)
         }
         return true
     }
@@ -151,22 +155,47 @@ object FloatingOfferOverlayManager {
         windowType: Int,
         platform: GigPlatform,
         state: OfferOverlayState,
+        onLogAccepted: (() -> Unit)?,
     ) {
         try {
             val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
             val existing = overlayView
+            val updateAction = OfferOverlayMapper.resolveUpdateAction(
+                currentlyVisible = existing != null,
+                currentState = currentState,
+                incomingState = state,
+            )
 
-            if (existing != null && currentFingerprint == state.fingerprint) {
-                bindOverlayView(context, existing, state)
-                rescheduleAutoDismiss(state.autoDismissMs)
-                return
+            when (updateAction) {
+                OverlayUpdateAction.NO_OP_KEEP_VISIBLE -> {
+                    // Same offer already displayed with identical populated fields:
+                    // never remove/re-add view or re-allocate drawables (eliminates countdown flash).
+                    if (onLogAccepted != null) {
+                        currentOnLogAccepted = onLogAccepted
+                    }
+                    return
+                }
+                OverlayUpdateAction.UPDATE_IN_PLACE -> {
+                    if (existing != null) {
+                        currentOnLogAccepted = onLogAccepted ?: currentOnLogAccepted
+                        bindOverlayView(context, existing, state, isInitialBind = false)
+                        currentFingerprint = state.fingerprint
+                        currentStableOfferKey = state.stableOfferKey
+                        currentState = state
+                        return
+                    }
+                }
+                OverlayUpdateAction.ADD_NEW -> {
+                    // Genuine new offer key or no overlay attached yet
+                }
             }
 
             dismissInternal()
 
             val inflater = LayoutInflater.from(context)
             val root = inflater.inflate(R.layout.overlay_offer_card, null)
-            bindOverlayView(context, root, state)
+            currentOnLogAccepted = onLogAccepted
+            bindOverlayView(context, root, state, isInitialBind = true)
 
             val density = context.resources.displayMetrics.density
             val topOffsetPx = (44f * density).toInt()
@@ -176,6 +205,8 @@ object FloatingOfferOverlayManager {
             windowManager = wm
             overlayView = root
             currentFingerprint = state.fingerprint
+            currentStableOfferKey = state.stableOfferKey
+            currentState = state
             currentPlatform = platform
             rescheduleAutoDismiss(state.autoDismissMs)
         } catch (_: Exception) {
@@ -188,6 +219,7 @@ object FloatingOfferOverlayManager {
         context: Context,
         root: View,
         state: OfferOverlayState,
+        isInitialBind: Boolean = true,
     ) {
         val style = resolveTintStyle(state.tint)
         val density = context.resources.displayMetrics.density
@@ -199,25 +231,42 @@ object FloatingOfferOverlayManager {
         val netPerHourView = root.findViewById<TextView>(R.id.tvOverlayNetPerHour)
         val perMileView = root.findViewById<TextView>(R.id.tvOverlayPerMileMetrics)
         val noteView = root.findViewById<TextView>(R.id.tvOverlayDoorstepNote)
+        val logAcceptedBtn = root.findViewById<TextView?>(R.id.btnOverlayLogAccepted)
 
-        cardContainer.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 16f * density
-            setColor(style.fillColorArgb)
-            setStroke((2f * density).toInt().coerceAtLeast(2), style.borderColorArgb)
+        if (isInitialBind || currentState?.tint != state.tint) {
+            cardContainer.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 16f * density
+                setColor(style.fillColorArgb)
+                setStroke((2f * density).toInt().coerceAtLeast(2), style.borderColorArgb)
+            }
+            badgeView.setTextColor(style.badgeTextColorArgb)
+            badgeView.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 8f * density
+                setColor(style.badgeBgColorArgb)
+            }
+            netPerHourView.setTextColor(style.accentTextColorArgb)
+            logAcceptedBtn?.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 10f * density
+                setColor(0xFF10B981.toInt())
+            }
         }
-        cardContainer.setOnClickListener {
-            dismissInternal()
+
+        if (isInitialBind) {
+            cardContainer.setOnClickListener {
+                dismissInternal()
+            }
+            logAcceptedBtn?.setOnClickListener {
+                val cb = currentOnLogAccepted
+                dismissInternal()
+                cb?.invoke()
+            }
         }
+        logAcceptedBtn?.visibility = if (currentOnLogAccepted != null) View.VISIBLE else View.GONE
 
         badgeView.text = state.verdictBadgeText
-        badgeView.setTextColor(style.badgeTextColorArgb)
-        badgeView.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 8f * density
-            setColor(style.badgeBgColorArgb)
-        }
-
         platformMerchantView.text = if (!state.merchantText.isNullOrBlank()) {
             "${state.platformName} · ${state.merchantText}"
         } else {
@@ -225,7 +274,6 @@ object FloatingOfferOverlayManager {
         }
         payoutMilesView.text = "${state.payoutText} · ${state.milesText}"
         netPerHourView.text = "${state.netPerHourText} net"
-        netPerHourView.setTextColor(style.accentTextColorArgb)
         perMileView.text = "Gross ${state.grossPerMileText} · Net ${state.netPerMileText}"
 
         if (!state.doorstepNoteText.isNullOrBlank()) {
@@ -248,7 +296,10 @@ object FloatingOfferOverlayManager {
         overlayView = null
         windowManager = null
         currentFingerprint = null
+        currentStableOfferKey = null
+        currentState = null
         currentPlatform = null
+        currentOnLogAccepted = null
         if (view != null && wm != null) {
             try {
                 wm.removeViewImmediate(view)

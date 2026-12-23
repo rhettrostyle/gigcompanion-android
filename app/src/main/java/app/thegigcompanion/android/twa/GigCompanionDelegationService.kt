@@ -11,6 +11,7 @@ import androidx.core.content.ContextCompat
 import app.thegigcompanion.android.location.NativeLocationHelper
 import app.thegigcompanion.android.location.ShiftLocationService
 import app.thegigcompanion.android.location.ShiftStateStore
+import app.thegigcompanion.capture.CaptureHealthEvaluator
 import com.google.androidbrowserhelper.locationdelegation.LocationDelegationExtraCommandHandler
 import com.google.androidbrowserhelper.trusted.DelegationService
 import com.google.androidbrowserhelper.trusted.ExtraCommandHandler
@@ -65,6 +66,7 @@ internal class GigCompanionLocationCommandHandler(
         if (commandName == GC_GET_SHIFT_STATE_COMMAND && callback != null) {
             try {
                 val snap = ShiftStateStore.read(context)
+                val health = CaptureHealthEvaluator.captureCurrentHealth(context)
                 val result = Bundle().apply {
                     putBoolean("isShiftActive", snap.isActive)
                     putString("activeShiftId", snap.shiftId)
@@ -74,6 +76,9 @@ internal class GigCompanionLocationCommandHandler(
                     putDouble("earningsUsd", snap.earningsUsd)
                     putDouble("netPerHourUsd", ShiftStateStore.computeLiveHourlyRate(snap))
                     putBoolean("backgroundGpsRunning", ShiftLocationService.isTrackingActive && snap.isActive)
+                    putBoolean("accessibilityEnabled", health.accessibilityEnabled)
+                    putBoolean("notificationListenerEnabled", health.notificationListenerEnabled)
+                    putBoolean("preciseLocationGranted", health.preciseLocationGranted)
                     putBoolean(KEY_SUCCESS, true)
                 }
                 callback.runExtraCallback(GC_GET_SHIFT_STATE_COMMAND, result)

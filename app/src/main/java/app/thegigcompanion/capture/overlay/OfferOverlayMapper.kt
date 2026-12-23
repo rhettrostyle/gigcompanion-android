@@ -21,11 +21,18 @@ enum class OverlayTint {
     RED,
 }
 
+enum class OverlayUpdateAction {
+    ADD_NEW,
+    UPDATE_IN_PLACE,
+    NO_OP_KEEP_VISIBLE,
+}
+
 /**
  * Immutable presentation model for the read-only floating Offer Overlay card.
  */
 data class OfferOverlayState(
     val fingerprint: String,
+    val stableOfferKey: String = fingerprint,
     val platformName: String,
     val tint: OverlayTint,
     val verdict: OfferVerdict,
@@ -38,7 +45,22 @@ data class OfferOverlayState(
     val merchantText: String?,
     val doorstepNoteText: String?,
     val autoDismissMs: Long,
-)
+) {
+    /**
+     * Returns true only if this update populates a previously missing/placeholder field
+     * or changes the verdict/tint, preventing redundant redraws on countdown ticks.
+     */
+    fun hasNewPopulatedFieldsComparedTo(previous: OfferOverlayState): Boolean {
+        if (tint != previous.tint || verdictBadgeText != previous.verdictBadgeText) return true
+        if (previous.merchantText.isNullOrBlank() && !merchantText.isNullOrBlank()) return true
+        if (previous.doorstepNoteText.isNullOrBlank() && !doorstepNoteText.isNullOrBlank()) return true
+        if (previous.milesText == "— mi" && milesText != "— mi") return true
+        if (previous.grossPerMileText == "—/mi" && grossPerMileText != "—/mi") return true
+        if (previous.netPerMileText == "—/mi" && netPerMileText != "—/mi") return true
+        if (previous.netPerHourText != netPerHourText && previous.milesText == "— mi") return true
+        return false
+    }
+}
 
 /**
  * Pure, threshold-free mapper from [OfferEvaluation] + [OfferSnapshot] + saved [DoorstepPinRecord]s
@@ -114,6 +136,42 @@ object OfferOverlayMapper {
         return AutoCompanionHelper.truncateForCar(parts.joinToString(" · "), maxChars = 110)
     }
 
+    /**
+     * Stable offer deduplication key (`platform + payout + miles + estMinutes`),
+     * strictly excluding countdown timer text or flickering merchant lines so DoorDash's
+     * 1-second timer redraws never tear down and re-add the overlay WindowManager view.
+     */
+    fun buildStableOfferKey(offer: OfferSnapshot): String {
+        val payPart = offer.payoutUsd?.let { String.format(Locale.US, "%.2f", it) } ?: "na"
+        val milesPart = offer.miles?.let { String.format(Locale.US, "%.1f", it) } ?: "na"
+        val minsPart = offer.estimatedMinutes?.takeIf { it > 0 }?.toString() ?: "na"
+        return "${offer.platform.wireKey}|$payPart|$milesPart|$minsPart"
+    }
+
+    /**
+     * Pure update-in-place decision for [FloatingOfferOverlayManager]:
+     * - Same [OfferOverlayState.stableOfferKey] -> NEVER remove/re-add view; update in-place ONLY
+     *   if a previously missing field became populated, otherwise strictly NO-OP.
+     * - Different key or no visible overlay -> ADD_NEW.
+     */
+    fun resolveUpdateAction(
+        currentlyVisible: Boolean,
+        currentState: OfferOverlayState?,
+        incomingState: OfferOverlayState,
+    ): OverlayUpdateAction {
+        if (!currentlyVisible || currentState == null) {
+            return OverlayUpdateAction.ADD_NEW
+        }
+        if (currentState.stableOfferKey != incomingState.stableOfferKey) {
+            return OverlayUpdateAction.ADD_NEW
+        }
+        return if (incomingState.hasNewPopulatedFieldsComparedTo(currentState)) {
+            OverlayUpdateAction.UPDATE_IN_PLACE
+        } else {
+            OverlayUpdateAction.NO_OP_KEEP_VISIBLE
+        }
+    }
+
     fun toOverlayState(
         offer: OfferSnapshot,
         evaluation: OfferEvaluation,
@@ -140,6 +198,7 @@ object OfferOverlayMapper {
 
         return OfferOverlayState(
             fingerprint = offer.fingerprint,
+            stableOfferKey = buildStableOfferKey(offer),
             platformName = offer.platform.displayName,
             tint = tint,
             verdict = evaluation.verdict,

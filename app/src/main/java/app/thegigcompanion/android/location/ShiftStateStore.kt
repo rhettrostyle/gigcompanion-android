@@ -3,6 +3,8 @@ package app.thegigcompanion.android.location
 import android.content.Context
 import android.content.SharedPreferences
 import app.thegigcompanion.capture.DoorDashCompletionSummary
+import app.thegigcompanion.capture.OfferSnapshot
+import app.thegigcompanion.capture.overlay.OfferOverlayMapper
 import java.util.UUID
 
 enum class SimpleVehiclePreset(
@@ -144,6 +146,7 @@ object ShiftStateStore {
     private const val KEY_CHECKIN_8H_SENT = "checkin_8h_sent"
     private const val KEY_CHECKIN_12H_SENT = "checkin_12h_sent"
     private const val KEY_QUICK_NOTES_COUNT = "quick_notes_count"
+    private const val KEY_LAST_ACCEPTED_OFFER_DEDUPE = "last_accepted_offer_dedupe"
 
     // Filter out stationary GPS jitter (< ~26 ft) and implausible GPS teleport spikes (> 2 mi / tick)
     private const val MAX_ACCEPTABLE_ACCURACY_METERS = 50f
@@ -347,7 +350,75 @@ object ShiftStateStore {
             .putBoolean(KEY_IDLE_REMINDER_SENT, false)
             .putBoolean(KEY_CHECKIN_8H_SENT, false)
             .putBoolean(KEY_CHECKIN_12H_SENT, false)
+            .remove(KEY_LAST_ACCEPTED_OFFER_DEDUPE)
             .apply()
+        return read(context)
+    }
+
+    @Synchronized
+    fun updateActiveShiftStartTime(context: Context, startedAtMs: Long): ShiftSnapshot {
+        val current = read(context)
+        if (!current.isActive || startedAtMs <= 0L) return current
+        prefs(context).edit()
+            .putLong(KEY_STARTED_AT, startedAtMs)
+            .apply()
+        return read(context)
+    }
+
+    /**
+     * Immediately persists an accepted offer under the active shift record (`activeShiftId`),
+     * updates live Shift Earnings / accepted order count, and queues it for Web TWA sync so it
+     * shows up right away on app resume without double-logging duplicate redraws.
+     */
+    @Synchronized
+    fun recordAcceptedOffer(
+        context: Context,
+        offer: OfferSnapshot,
+        acceptedAtMs: Long = System.currentTimeMillis(),
+    ): ShiftSnapshot {
+        val current = read(context)
+        if (!current.isActive) return current
+        val payout = offer.payoutUsd?.takeIf { it.isFinite() && it > 0.0 } ?: return current
+
+        val stableKey = OfferOverlayMapper.buildStableOfferKey(offer)
+        val dedupeToken = "${current.shiftId.orEmpty()}|$stableKey"
+        val lastToken = prefs(context).getString(KEY_LAST_ACCEPTED_OFFER_DEDUPE, null)
+        if (lastToken == dedupeToken) {
+            return current
+        }
+
+        val nextEarnings = current.earningsUsd + payout
+        val nextAcceptedOrders = current.acceptedOrders + 1
+        val elapsedHours = if (current.startedAtMs > 0L) {
+            ((acceptedAtMs - current.startedAtMs).coerceAtLeast(300_000L)).toDouble() / 3_600_000.0
+        } else {
+            1.0
+        }
+        val nextHourly = nextEarnings / elapsedHours
+
+        prefs(context).edit()
+            .putLong(KEY_EARNINGS_BITS, nextEarnings.toRawBits())
+            .putLong(KEY_NET_PER_HR_BITS, nextHourly.toRawBits())
+            .putInt(KEY_ACCEPTED_ORDERS, nextAcceptedOrders)
+            .putLong(KEY_IDLE_ANCHOR_AT, acceptedAtMs)
+            .putBoolean(KEY_IDLE_REMINDER_SENT, false)
+            .putString(KEY_LAST_ACCEPTED_OFFER_DEDUPE, dedupeToken)
+            .apply()
+
+        val offerId = "ord_nat_${acceptedAtMs.toString(36)}_${stableKey.hashCode().toUInt().toString(36)}"
+        ShiftPendingActionsStore.enqueueAcceptedOffer(
+            context = context,
+            item = PendingAcceptedOfferAction(
+                id = offerId,
+                shiftId = current.shiftId,
+                platform = offer.platform.displayName,
+                payoutUsd = payout,
+                miles = offer.miles?.takeIf { it.isFinite() && it >= 0.0 },
+                estimatedMinutes = offer.estimatedMinutes?.takeIf { it > 0 },
+                merchantName = offer.merchantName?.trim()?.take(64)?.ifEmpty { null },
+                acceptedAtMs = acceptedAtMs,
+            ),
+        )
         return read(context)
     }
 

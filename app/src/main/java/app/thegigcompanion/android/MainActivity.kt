@@ -46,6 +46,8 @@ import app.thegigcompanion.android.twa.GigCompanionBridge
 import app.thegigcompanion.capture.AutoCaptureConsentManager
 import app.thegigcompanion.capture.AutoCaptureDiagnostics
 import app.thegigcompanion.capture.AutoCapturePermissionType
+import app.thegigcompanion.capture.BrokenHealthGate
+import app.thegigcompanion.capture.CaptureHealthEvaluator
 import app.thegigcompanion.capture.PermissionTapAction
 import app.thegigcompanion.permissions.FeaturePermissionRegistry
 import app.thegigcompanion.permissions.FeaturePermissionSpec
@@ -101,6 +103,7 @@ class MainActivity : AppCompatActivity() {
     private var diagnosticsExpanded = false
     private var activeSetupSession: PermissionSetupSession? = null
     private var awaitingSettingsReturnForSetup = false
+    private var awaitingDirectGateReturn = false
     private var pendingReturnUrl: String? = null
 
     private val feedbackExecutor = Executors.newSingleThreadExecutor()
@@ -185,6 +188,9 @@ class MainActivity : AppCompatActivity() {
         renderAutoCapturePermissionStatus()
         if (activeSetupSession != null) {
             advanceSetupSessionAndShowNext()
+        } else if (awaitingDirectGateReturn) {
+            awaitingDirectGateReturn = false
+            returnToTwaWithFreshHealthIfPending()
         }
     }
 
@@ -361,6 +367,9 @@ class MainActivity : AppCompatActivity() {
         if (awaitingSettingsReturnForSetup && activeSetupSession != null) {
             awaitingSettingsReturnForSetup = false
             advanceSetupSessionAndShowNext()
+        } else if (awaitingDirectGateReturn) {
+            awaitingDirectGateReturn = false
+            returnToTwaWithFreshHealthIfPending()
         }
     }
 
@@ -700,6 +709,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val modeParam = data.getQueryParameter("mode")?.trim()?.lowercase(Locale.US)
+        val gateParam = data.getQueryParameter("gate")?.trim()?.lowercase(Locale.US)
         when {
             GigCompanionBridge.isRerunSetupUri(data.scheme, data.host) ||
                 (GigCompanionBridge.isPermissionsUri(data.scheme, data.host) &&
@@ -707,9 +717,70 @@ class MainActivity : AppCompatActivity() {
                 focusPermissionsCard()
                 rootScrollView.post { startRerunInitialSetup() }
             }
+            GigCompanionBridge.isPermissionsUri(data.scheme, data.host) && !gateParam.isNullOrEmpty() -> {
+                focusPermissionsCard()
+                rootScrollView.post { handleDirectHealthGateFix(gateParam) }
+            }
             GigCompanionBridge.isPermissionsUri(data.scheme, data.host) -> {
                 focusPermissionsCard()
             }
+        }
+    }
+
+    private fun handleDirectHealthGateFix(gateWireKey: String) {
+        when (gateWireKey) {
+            BrokenHealthGate.ACCESSIBILITY.wireKey -> {
+                awaitingDirectGateReturn = true
+                FeaturePermissionRegistry.findById(FeaturePermissionRegistry.ID_ACCESSIBILITY)?.let {
+                    handleRegistryPermissionTap(it)
+                }
+            }
+            BrokenHealthGate.NOTIFICATION_LISTENER.wireKey -> {
+                awaitingDirectGateReturn = true
+                FeaturePermissionRegistry.findById(FeaturePermissionRegistry.ID_NOTIFICATION_LISTENER)?.let {
+                    handleRegistryPermissionTap(it)
+                }
+            }
+            BrokenHealthGate.PRECISE_LOCATION.wireKey -> {
+                awaitingDirectGateReturn = true
+                val fineGranted = CaptureHealthEvaluator.isPreciseLocationGranted(this)
+                if (!fineGranted) {
+                    setupRuntimePermissionLauncher.launch(
+                        arrayOf(
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION,
+                        ),
+                    )
+                } else {
+                    returnToTwaWithFreshHealthIfPending()
+                }
+            }
+            BrokenHealthGate.SHIFT_SYNC.wireKey -> {
+                val snap = ShiftStateStore.read(this)
+                if (snap.isActive && CaptureHealthEvaluator.isPreciseLocationGranted(this)) {
+                    try {
+                        ShiftLocationService.start(this, snap.platform)
+                    } catch (_: Exception) {
+                        // Ignore restricted start
+                    }
+                    returnToTwaWithFreshHealthIfPending()
+                } else {
+                    awaitingDirectGateReturn = true
+                    setupRuntimePermissionLauncher.launch(
+                        arrayOf(
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun returnToTwaWithFreshHealthIfPending() {
+        val returnUrl = pendingReturnUrl ?: return
+        NativeLocationHelper.fetchQuickFixForLaunch(this) { fix ->
+            GigCompanionBridge.openTwa(this, Uri.parse(returnUrl), nativeFix = fix)
         }
     }
 

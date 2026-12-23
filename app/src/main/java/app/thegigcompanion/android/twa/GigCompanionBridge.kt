@@ -5,11 +5,14 @@ import android.content.Intent
 import android.net.Uri
 import app.thegigcompanion.android.data.DoorstepPinStore
 import app.thegigcompanion.android.location.NativeGpsFix
+import app.thegigcompanion.android.location.PendingAcceptedOfferAction
 import app.thegigcompanion.android.location.PendingCashTipAction
 import app.thegigcompanion.android.location.PendingQuickNoteAction
 import app.thegigcompanion.android.location.ShiftLocationService
 import app.thegigcompanion.android.location.ShiftSnapshot
 import app.thegigcompanion.android.location.ShiftStateStore
+import app.thegigcompanion.capture.CaptureHealthEvaluator
+import app.thegigcompanion.capture.CaptureHealthSnapshot
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -53,6 +56,10 @@ object GigCompanionBridge {
     const val FRAGMENT_QUICK_ACTION_KEY = "gc_quick_action"
     const val FRAGMENT_PENDING_TIPS_KEY = "gc_pending_tips"
     const val FRAGMENT_PENDING_NOTES_KEY = "gc_pending_notes"
+    const val FRAGMENT_PENDING_OFFERS_KEY = "gc_pending_offers"
+    const val FRAGMENT_HEALTH_A11Y_KEY = "gc_health_a11y"
+    const val FRAGMENT_HEALTH_NOTIF_KEY = "gc_health_notif"
+    const val FRAGMENT_HEALTH_FINE_LOC_KEY = "gc_health_fine_loc"
 
     enum class ShiftBridgeState(val wireValue: String) {
         START("start"),
@@ -149,6 +156,8 @@ object GigCompanionBridge {
         quickAction: String? = null,
         pendingCashTips: List<PendingCashTipAction> = emptyList(),
         pendingQuickNotes: List<PendingQuickNoteAction> = emptyList(),
+        pendingAcceptedOffers: List<PendingAcceptedOfferAction> = emptyList(),
+        health: CaptureHealthSnapshot? = null,
     ): String {
         val parts = mutableListOf(
             "$FRAGMENT_SHIFT_ACTIVE_KEY=${if (snapshot.isActive) "1" else "0"}",
@@ -160,6 +169,11 @@ object GigCompanionBridge {
             "$FRAGMENT_SHIFT_TS_KEY=$syncedAtMs",
             "$FRAGMENT_SRC_KEY=$BRIDGE_SOURCE",
         )
+        if (health != null) {
+            parts.add("$FRAGMENT_HEALTH_A11Y_KEY=${if (health.accessibilityEnabled) "1" else "0"}")
+            parts.add("$FRAGMENT_HEALTH_NOTIF_KEY=${if (health.notificationListenerEnabled) "1" else "0"}")
+            parts.add("$FRAGMENT_HEALTH_FINE_LOC_KEY=${if (health.preciseLocationGranted) "1" else "0"}")
+        }
         if (!snapshot.shiftId.isNullOrBlank()) {
             parts.add("$FRAGMENT_SHIFT_ID_KEY=${urlEncode(snapshot.shiftId)}")
         }
@@ -200,6 +214,30 @@ object GigCompanionBridge {
             }
             parts.add("$FRAGMENT_PENDING_NOTES_KEY=${urlEncode(notesJson)}")
         }
+        if (pendingAcceptedOffers.isNotEmpty()) {
+            val offersJson = pendingAcceptedOffers.takeLast(12).joinToString(prefix = "[", postfix = "]") { item ->
+                buildString {
+                    append("{\"id\":").append(jsonQuote(item.id))
+                    if (!item.shiftId.isNullOrBlank()) {
+                        append(",\"shiftId\":").append(jsonQuote(item.shiftId))
+                    }
+                    append(",\"platform\":").append(jsonQuote(item.platform))
+                    append(",\"payout\":").append(String.format(Locale.US, "%.2f", item.payoutUsd))
+                    if (item.miles != null) {
+                        append(",\"miles\":").append(String.format(Locale.US, "%.2f", item.miles))
+                    }
+                    if (item.estimatedMinutes != null) {
+                        append(",\"mins\":").append(item.estimatedMinutes)
+                    }
+                    if (!item.merchantName.isNullOrBlank()) {
+                        append(",\"merchant\":").append(jsonQuote(item.merchantName.take(64)))
+                    }
+                    append(",\"ts\":").append(item.acceptedAtMs)
+                    append('}')
+                }
+            }
+            parts.add("$FRAGMENT_PENDING_OFFERS_KEY=${urlEncode(offersJson)}")
+        }
         return parts.joinToString("&")
     }
 
@@ -215,6 +253,8 @@ object GigCompanionBridge {
         quickAction: String? = null,
         pendingCashTips: List<PendingCashTipAction> = emptyList(),
         pendingQuickNotes: List<PendingQuickNoteAction> = emptyList(),
+        pendingAcceptedOffers: List<PendingAcceptedOfferAction> = emptyList(),
+        health: CaptureHealthSnapshot? = null,
     ): Uri {
         val sections = mutableListOf<String>()
         val existing = baseUri.encodedFragment.orEmpty().trim()
@@ -242,6 +282,8 @@ object GigCompanionBridge {
                     quickAction = quickAction,
                     pendingCashTips = pendingCashTips,
                     pendingQuickNotes = pendingQuickNotes,
+                    pendingAcceptedOffers = pendingAcceptedOffers,
+                    health = health,
                 ),
             )
         }
@@ -351,12 +393,14 @@ object GigCompanionBridge {
         quickAction: String? = null,
     ) {
         val snapshot = ShiftStateStore.read(context)
+        val health = CaptureHealthEvaluator.captureCurrentHealth(context)
         val finalUri = appendNativeBridgeFragment(
             baseUri = uri,
             fix = nativeFix,
             shiftSnapshot = snapshot,
             backgroundGpsRunning = ShiftLocationService.isTrackingActive,
             quickAction = quickAction,
+            health = health,
         )
         val intent = Intent(context, TwaLauncherActivity::class.java).apply {
             action = Intent.ACTION_VIEW

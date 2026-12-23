@@ -63,6 +63,7 @@ class OfferStateTracker(
     )
 
     private val pendingByPlatform = LinkedHashMap<GigPlatform, PendingEntry>()
+    private val recentlyClearedPendingByPlatform = LinkedHashMap<GigPlatform, PendingEntry>()
     private val activeAcceptedByPlatform = LinkedHashMap<GigPlatform, AcceptedEntry>()
     private val seenCompletionKeys = LinkedHashSet<String>()
     private val completedLedger = ArrayList<CompletedOrderLedgerEntry>()
@@ -133,32 +134,130 @@ class OfferStateTracker(
 
     fun recordOffer(snapshot: OfferSnapshot) {
         val existing = pendingByPlatform[snapshot.platform]
-        val firstSeen = if (existing != null && existing.offer.fingerprint == snapshot.fingerprint) {
-            existing.firstSeenAtMs
-        } else {
-            snapshot.capturedAtMs
+        if (existing != null) {
+            val sameOrPartial = isSameOrPartialPendingOffer(existing.offer, snapshot)
+            if (sameOrPartial) {
+                val mergedOffer = mergeOfferEnrichingMissingFields(existing.offer, snapshot)
+                pendingByPlatform[snapshot.platform] = PendingEntry(
+                    offer = mergedOffer,
+                    firstSeenAtMs = existing.firstSeenAtMs,
+                    lastSeenAtMs = snapshot.capturedAtMs,
+                )
+                return
+            }
+            // Guard: never let an incomplete/partial redraw (missing payout) clobber a valid pending offer
+            if (existing.offer.payoutUsd != null && snapshot.payoutUsd == null) {
+                pendingByPlatform[snapshot.platform] = existing.copy(
+                    offer = mergeOfferEnrichingMissingFields(existing.offer, snapshot),
+                    lastSeenAtMs = snapshot.capturedAtMs,
+                )
+                return
+            }
         }
-        val mergedOffer = if (existing != null && existing.offer.fingerprint == snapshot.fingerprint) {
-            snapshot.copy(
-                payoutUsd = snapshot.payoutUsd ?: existing.offer.payoutUsd,
-                miles = snapshot.miles ?: existing.offer.miles,
-                estimatedMinutes = snapshot.estimatedMinutes ?: existing.offer.estimatedMinutes,
-                merchantName = snapshot.merchantName ?: existing.offer.merchantName,
-                deliveryNotes = snapshot.deliveryNotes ?: existing.offer.deliveryNotes,
-                gateCode = snapshot.gateCode ?: existing.offer.gateCode,
-                offerType = snapshot.offerType ?: existing.offer.offerType,
-                stopCount = snapshot.stopCount ?: existing.offer.stopCount,
-                itemCount = snapshot.itemCount ?: existing.offer.itemCount,
-                dropoffHint = snapshot.dropoffHint ?: existing.offer.dropoffHint,
-                offerTimeoutSec = snapshot.offerTimeoutSec ?: existing.offer.offerTimeoutSec,
-            )
-        } else {
-            snapshot
-        }
+
+        recentlyClearedPendingByPlatform.remove(snapshot.platform)
         pendingByPlatform[snapshot.platform] = PendingEntry(
-            offer = mergedOffer,
-            firstSeenAtMs = firstSeen,
+            offer = snapshot,
+            firstSeenAtMs = snapshot.capturedAtMs,
             lastSeenAtMs = snapshot.capturedAtMs,
+        )
+    }
+
+    /**
+     * Returns true when [incoming] represents the same pending offer or a partial redraw
+     * (e.g., countdown tick or missing merchant/miles on a re-render) of [existing].
+     */
+    private fun isSameOrPartialPendingOffer(
+        existing: OfferSnapshot,
+        incoming: OfferSnapshot,
+    ): Boolean {
+        if (existing.platform != incoming.platform) return false
+        if (existing.fingerprint == incoming.fingerprint) return true
+
+        val existingPay = existing.payoutUsd
+        val incomingPay = incoming.payoutUsd
+        val existingMiles = existing.miles
+        val incomingMiles = incoming.miles
+
+        // Same payout and either matching miles or one side missing miles (partial redraw)
+        if (existingPay != null && incomingPay != null &&
+            kotlin.math.abs(existingPay - incomingPay) < 0.01
+        ) {
+            if (existingMiles == null || incomingMiles == null ||
+                kotlin.math.abs(existingMiles - incomingMiles) < 0.15
+            ) {
+                return true
+            }
+        }
+
+        // Incoming partial redraw missing payout, but same merchant or same miles within active card
+        if (existingPay != null && incomingPay == null) {
+            val sameMerchant = !existing.merchantName.isNullOrBlank() &&
+                existing.merchantName.equals(incoming.merchantName, ignoreCase = true)
+            val sameMiles = existingMiles != null && incomingMiles != null &&
+                kotlin.math.abs(existingMiles - incomingMiles) < 0.15
+            if (sameMerchant || sameMiles) return true
+        }
+
+        return false
+    }
+
+    /**
+     * Merges [incoming] into [existing] while strictly preserving already-populated fields
+     * on [existing] so partial screen reads can never erase valid payout/miles/time/merchant.
+     */
+    private fun mergeOfferEnrichingMissingFields(
+        existing: OfferSnapshot,
+        incoming: OfferSnapshot,
+    ): OfferSnapshot {
+        val mergedPayout = existing.payoutUsd ?: incoming.payoutUsd
+        val mergedMiles = existing.miles ?: incoming.miles
+        val mergedMerchant = existing.merchantName ?: incoming.merchantName
+        return existing.copy(
+            capturedAtMs = maxOf(existing.capturedAtMs, incoming.capturedAtMs),
+            payoutUsd = mergedPayout,
+            miles = mergedMiles,
+            estimatedMinutes = existing.estimatedMinutes ?: incoming.estimatedMinutes,
+            merchantName = mergedMerchant,
+            deliveryNotes = existing.deliveryNotes ?: incoming.deliveryNotes,
+            gateCode = existing.gateCode ?: incoming.gateCode,
+            offerType = existing.offerType ?: incoming.offerType,
+            stopCount = existing.stopCount ?: incoming.stopCount,
+            itemCount = existing.itemCount ?: incoming.itemCount,
+            dropoffHint = existing.dropoffHint ?: incoming.dropoffHint,
+            isAddOn = existing.isAddOn || incoming.isAddOn,
+            offerTimeoutSec = existing.offerTimeoutSec ?: incoming.offerTimeoutSec,
+            fingerprint = OfferSnapshot.buildFingerprint(
+                platform = existing.platform,
+                payoutUsd = mergedPayout,
+                miles = mergedMiles,
+                merchantName = mergedMerchant,
+            ),
+        )
+    }
+
+    /**
+     * Explicitly marks the current pending offer for [platform] (or [fallbackOffer]) as Accepted
+     * — e.g., when the driver taps "Log Accepted" directly on the overlay card.
+     */
+    fun markOfferAcceptedManually(
+        platform: GigPlatform,
+        observedAtMs: Long,
+        fallbackOffer: OfferSnapshot? = null,
+    ): ResolvedOfferEvent? {
+        val pending = pendingByPlatform.remove(platform)
+            ?: recentlyClearedPendingByPlatform.remove(platform)
+        val offer = pending?.offer ?: fallbackOffer ?: return null
+        val elapsedMs = pending?.let { (observedAtMs - it.firstSeenAtMs).coerceAtLeast(0L) } ?: 0L
+        activeAcceptedByPlatform[platform] = AcceptedEntry(
+            offer = offer,
+            acceptedAtMs = observedAtMs,
+        )
+        return ResolvedOfferEvent(
+            offer = offer,
+            outcome = OfferOutcome.ACCEPTED,
+            resolvedAtMs = observedAtMs,
+            elapsedSinceSeenMs = elapsedMs,
         )
     }
 
@@ -168,7 +267,15 @@ class OfferStateTracker(
         observedAtMs: Long,
         activeTripDetails: OfferSnapshot? = null,
     ): ResolvedOfferEvent? {
-        val pending = pendingByPlatform[platform] ?: return null
+        val pending = pendingByPlatform[platform]
+            ?: if (state == ScreenState.ACTIVE_TRIP) {
+                recentlyClearedPendingByPlatform[platform]?.takeIf {
+                    (observedAtMs - it.lastSeenAtMs) <= RECENT_PENDING_RECOVERY_MS
+                }
+            } else {
+                null
+            }
+            ?: return null
         val elapsedMs = (observedAtMs - pending.firstSeenAtMs).coerceAtLeast(0L)
 
         val outcome = when (state) {
@@ -190,6 +297,13 @@ class OfferStateTracker(
         }
 
         pendingByPlatform.remove(platform)
+        if (outcome == OfferOutcome.ACCEPTED) {
+            recentlyClearedPendingByPlatform.remove(platform)
+        } else {
+            // Keep briefly so if DoorDash flashed an idle map frame right before active-trip loaded,
+            // we can still recover and log the accepted offer cleanly.
+            recentlyClearedPendingByPlatform[platform] = pending.copy(lastSeenAtMs = observedAtMs)
+        }
         val resolvedOffer = if (outcome == OfferOutcome.ACCEPTED && activeTripDetails != null) {
             mergePreservingPreOrderFields(pending.offer, activeTripDetails)
         } else {
@@ -334,6 +448,7 @@ class OfferStateTracker(
 
     fun resetShift() {
         pendingByPlatform.clear()
+        recentlyClearedPendingByPlatform.clear()
         activeAcceptedByPlatform.clear()
         seenCompletionKeys.clear()
         completedLedger.clear()
@@ -345,11 +460,13 @@ class OfferStateTracker(
             resetShift()
         } else {
             pendingByPlatform.remove(platform)
+            recentlyClearedPendingByPlatform.remove(platform)
             activeAcceptedByPlatform.remove(platform)
         }
     }
 
     companion object {
         const val DEFAULT_OFFER_TIMEOUT_MS = 45_000L
+        const val RECENT_PENDING_RECOVERY_MS = 5_000L
     }
 }
