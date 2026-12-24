@@ -11,6 +11,7 @@ import app.thegigcompanion.android.location.ShiftLocationService
 import app.thegigcompanion.android.location.ShiftPendingActionsStore
 import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.capture.CaptureHealthEvaluator
+import app.thegigcompanion.capture.overlay.FloatingQuickMenuManager
 
 data class ShiftSyncDispatchResult(
     val returnUrl: String,
@@ -116,6 +117,14 @@ object ShiftBridgeActionProcessor {
     ): Uri {
         val resolvedFix = nativeFix ?: NativeLocationHelper.readCachedShiftFix(context)
         val shiftSnapshot = ShiftStateStore.read(context)
+        if (shiftSnapshot.isActive) {
+            try {
+                FloatingQuickMenuManager.show(context, isShiftActive = true)
+            } catch (_: Exception) {
+                // Optional overlay; if unavailable, gc_overlay_active=0 keeps web bubble visible
+            }
+        }
+        val overlayActive = shiftSnapshot.isActive && FloatingQuickMenuManager.isShowing()
         val pendingTips = ShiftPendingActionsStore.drainCashTips(context)
         val pendingNotes = ShiftPendingActionsStore.drainQuickNotes(context)
         val pendingOffers = ShiftPendingActionsStore.readShiftOffersForShift(context, shiftSnapshot.shiftId)
@@ -130,6 +139,7 @@ object ShiftBridgeActionProcessor {
             pendingQuickNotes = pendingNotes,
             pendingAcceptedOffers = pendingOffers,
             health = health,
+            overlayActive = overlayActive,
         )
     }
 }

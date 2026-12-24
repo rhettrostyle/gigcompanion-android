@@ -439,6 +439,52 @@ class FloatingShortcutAndBugReportTest {
         assertTrue("Fallback vector must be referenced when getApplicationIcon fails", quickMenuSrc.contains("R.drawable.ic_return_gig_app"))
     }
 
+    @Test
+    fun overlayBridgeSignal_emitsRealGcOverlayActiveFlagForActiveAndInactiveStates() {
+        val activeSnap = app.thegigcompanion.android.location.ShiftSnapshot(
+            isActive = true,
+            shiftId = "shift_ov_1",
+            startedAtMs = 1_766_500_000_000L,
+            platform = "DoorDash",
+            totalMiles = 5.2,
+            earningsUsd = 24.5,
+            netPerHourUsd = 31.0,
+            acceptedOrders = 2,
+            lastLat = null,
+            lastLng = null,
+            lastGeohash = null,
+            lastFixAtMs = 0L,
+            fixCount = 0,
+            activeOffer = null,
+            ttsEnabled = true,
+            advancedDebugMode = false,
+            vehiclePreset = app.thegigcompanion.android.location.SimpleVehiclePreset.GAS_CAR,
+        )
+        val fragVisible = app.thegigcompanion.android.twa.GigCompanionBridge.buildNativeShiftFragmentString(
+            snapshot = activeSnap,
+            backgroundGpsRunning = true,
+            syncedAtMs = 1_766_503_600_000L,
+            overlayActive = true,
+        )
+        assertTrue("Expected gc_overlay_active=1 when overlay is attached", fragVisible.contains("gc_overlay_active=1"))
+
+        val fragHidden = app.thegigcompanion.android.twa.GigCompanionBridge.buildNativeShiftFragmentString(
+            snapshot = activeSnap,
+            backgroundGpsRunning = true,
+            syncedAtMs = 1_766_503_600_000L,
+            overlayActive = false,
+        )
+        assertTrue("Expected gc_overlay_active=0 when overlay is not attached", fragHidden.contains("gc_overlay_active=0"))
+
+        val fragOffDuty = app.thegigcompanion.android.twa.GigCompanionBridge.buildNativeShiftFragmentString(
+            snapshot = activeSnap.copy(isActive = false),
+            backgroundGpsRunning = false,
+            syncedAtMs = 1_766_503_600_000L,
+            overlayActive = true,
+        )
+        assertTrue("Expected gc_overlay_active=0 when shift is inactive", fragOffDuty.contains("gc_overlay_active=0"))
+    }
+
     private fun resolveAppModuleDir(): File {
         val cwd = File(System.getProperty("user.dir") ?: ".")
         return if (File(cwd, "src/main/AndroidManifest.xml").exists()) {

@@ -84,6 +84,13 @@ class ShiftLocationService : Service() {
             }
             updateNotification(snapshot)
             evaluateAndNotifyReminders(snapshot)
+            if (!FloatingQuickMenuManager.isShowing()) {
+                try {
+                    FloatingQuickMenuManager.show(this@ShiftLocationService, isShiftActive = true)
+                } catch (_: Exception) {
+                    // Overlay permission is optional
+                }
+            }
             mainHandler.postDelayed(this, PERIODIC_CHECK_INTERVAL_MS)
         }
     }

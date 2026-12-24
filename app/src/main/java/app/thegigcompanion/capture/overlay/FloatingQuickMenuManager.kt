@@ -195,16 +195,44 @@ object FloatingQuickMenuManager {
         }
     }
 
-    fun isShowing(): Boolean = iconView != null
+    fun isShowing(): Boolean = iconView != null && iconView?.visibility == View.VISIBLE
+
+    /**
+     * Resolves the best available host context and overlay window type:
+     * 1. Explicit [AccessibilityService] caller -> `TYPE_ACCESSIBILITY_OVERLAY`.
+     * 2. Granted `SYSTEM_ALERT_WINDOW` (`Settings.canDrawOverlays`) -> `TYPE_APPLICATION_OVERLAY`.
+     * 3. Active bound [GigScreenReaderService] fallback -> `TYPE_ACCESSIBILITY_OVERLAY`.
+     * 4. Otherwise `null` (fails silently with zero crash; web bubble remains visible).
+     */
+    fun resolveHostContextAndWindowType(context: Context): Pair<Context, Int>? {
+        val directType = FloatingOfferOverlayManager.resolveWindowType(context)
+        if (directType != null) {
+            val hostCtx = if (directType == WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY) {
+                context.applicationContext
+            } else {
+                context
+            }
+            return hostCtx to directType
+        }
+        val activeA11y = GigScreenReaderService.getActiveInstance()
+        if (activeA11y != null) {
+            return activeA11y to WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        }
+        return null
+    }
 
     fun show(context: Context, isShiftActive: Boolean = ShiftStateStore.read(context).isActive): Boolean {
         if (!isShiftActive) {
             dismiss()
             return false
         }
-        val windowType = FloatingOfferOverlayManager.resolveWindowType(context) ?: return false
+        val (hostContext, windowType) = resolveHostContextAndWindowType(context) ?: return false
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            showIconInternal(hostContext, windowType)
+            return isShowing()
+        }
         mainHandler.post {
-            showIconInternal(context, windowType)
+            showIconInternal(hostContext, windowType)
         }
         return true
     }

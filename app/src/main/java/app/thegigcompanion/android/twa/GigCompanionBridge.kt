@@ -62,6 +62,7 @@ object GigCompanionBridge {
     const val FRAGMENT_HEALTH_A11Y_KEY = "gc_health_a11y"
     const val FRAGMENT_HEALTH_NOTIF_KEY = "gc_health_notif"
     const val FRAGMENT_HEALTH_FINE_LOC_KEY = "gc_health_fine_loc"
+    const val FRAGMENT_OVERLAY_ACTIVE_KEY = "gc_overlay_active"
 
     enum class ShiftBridgeState(val wireValue: String) {
         START("start"),
@@ -160,6 +161,7 @@ object GigCompanionBridge {
         pendingQuickNotes: List<PendingQuickNoteAction> = emptyList(),
         pendingAcceptedOffers: List<PendingAcceptedOfferAction> = emptyList(),
         health: CaptureHealthSnapshot? = null,
+        overlayActive: Boolean = false,
     ): String {
         val parts = mutableListOf(
             "$FRAGMENT_SHIFT_ACTIVE_KEY=${if (snapshot.isActive) "1" else "0"}",
@@ -168,6 +170,7 @@ object GigCompanionBridge {
             "$FRAGMENT_SHIFT_EARNINGS_KEY=${String.format(Locale.US, "%.2f", snapshot.earningsUsd)}",
             "$FRAGMENT_SHIFT_NET_HR_KEY=${String.format(Locale.US, "%.2f", ShiftStateStore.computeLiveHourlyRate(snapshot, syncedAtMs))}",
             "$FRAGMENT_BG_GPS_KEY=${if (backgroundGpsRunning && snapshot.isActive) "1" else "0"}",
+            "$FRAGMENT_OVERLAY_ACTIVE_KEY=${if (overlayActive && snapshot.isActive) "1" else "0"}",
             "$FRAGMENT_SHIFT_TS_KEY=$syncedAtMs",
             "$FRAGMENT_SRC_KEY=$BRIDGE_SOURCE",
         )
@@ -261,6 +264,7 @@ object GigCompanionBridge {
         FRAGMENT_HEALTH_A11Y_KEY,
         FRAGMENT_HEALTH_NOTIF_KEY,
         FRAGMENT_HEALTH_FINE_LOC_KEY,
+        FRAGMENT_OVERLAY_ACTIVE_KEY,
         FRAGMENT_SRC_KEY,
     )
 
@@ -296,6 +300,7 @@ object GigCompanionBridge {
         pendingQuickNotes: List<PendingQuickNoteAction> = emptyList(),
         pendingAcceptedOffers: List<PendingAcceptedOfferAction> = emptyList(),
         health: CaptureHealthSnapshot? = null,
+        overlayActive: Boolean = false,
     ): Uri {
         val sections = mutableListOf<String>()
         val rawExisting = baseUri.encodedFragment.orEmpty().trim()
@@ -330,6 +335,7 @@ object GigCompanionBridge {
                     pendingQuickNotes = pendingQuickNotes,
                     pendingAcceptedOffers = pendingAcceptedOffers,
                     health = health,
+                    overlayActive = overlayActive,
                 ),
             )
         }
