@@ -347,6 +347,23 @@ class FloatingShortcutAndBugReportTest {
         assertTrue(a11ySvcSrc.contains("fun getCurrentForegroundPackage(): String?"))
     }
 
+    @Test
+    fun manifestQueries_declaresSupportedGigAppsWithoutQueryAllPackages() {
+        val moduleDir = resolveAppModuleDir()
+        val manifestXml = File(moduleDir, "src/main/AndroidManifest.xml").readText()
+
+        assertTrue("Manifest must include <queries> block for Android 11+ package visibility", manifestXml.contains("<queries>"))
+        assertTrue(manifestXml.contains("""<package android:name="com.dd.driver" />"""))
+        assertTrue(manifestXml.contains("""<package android:name="com.doordash.driverapp" />"""))
+        assertTrue(manifestXml.contains("""<package android:name="com.ubercab.driver" />"""))
+        assertTrue(manifestXml.contains("""<package android:name="com.instacart.shopper" />"""))
+        assertTrue(manifestXml.contains("""<package android:name="com.walmart.sparkdriver" />"""))
+        assertFalse(
+            "Manifest must never request QUERY_ALL_PACKAGES",
+            manifestXml.contains("android.permission.QUERY_ALL_PACKAGES"),
+        )
+    }
+
     private fun resolveAppModuleDir(): File {
         val cwd = File(System.getProperty("user.dir") ?: ".")
         return if (File(cwd, "src/main/AndroidManifest.xml").exists()) {

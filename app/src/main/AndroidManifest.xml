@@ -28,7 +28,7 @@
     <!-- Optional fallback overlay permission when TYPE_ACCESSIBILITY_OVERLAY is unavailable -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
-    <!-- Android 11+ read-only package visibility for 1-tap Multi-App Jump switcher (5 gig apps only) -->
+    <!-- Android 11+ (API 30+) read-only package visibility for Double-Tap Toggle & Multi-App Jump (supported gig apps only; never QUERY_ALL_PACKAGES) -->
     <queries>
         <package android:name="com.doordash.driverapp" />
         <package android:name="com.dd.driver" />
