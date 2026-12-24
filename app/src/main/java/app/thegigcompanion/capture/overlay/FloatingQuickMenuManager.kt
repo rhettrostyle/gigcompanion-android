@@ -91,6 +91,9 @@ object FloatingQuickMenuManager {
     val lastGigAppPackage: String?
         get() = doubleTapToggleController.lastGigAppPackage
 
+    fun isGigCompanionForegrounded(): Boolean =
+        doubleTapToggleController.isGigCompanionSessionForeground
+
     fun onForegroundPackageChanged(packageName: String?) {
         doubleTapToggleController.onForegroundPackageChanged(packageName)
         refreshFloatingButtonIcon()
@@ -221,20 +224,58 @@ object FloatingQuickMenuManager {
         return null
     }
 
-    fun show(context: Context, isShiftActive: Boolean = ShiftStateStore.read(context).isActive): Boolean {
+    fun show(
+        context: Context,
+        isShiftActive: Boolean = ShiftStateStore.read(context).isActive,
+        syncToTwaIfForeground: Boolean = false,
+    ): Boolean {
         if (!isShiftActive) {
             dismiss()
             return false
         }
+        val wasShowing = isShowing()
         val (hostContext, windowType) = resolveHostContextAndWindowType(context) ?: return false
         if (Looper.myLooper() == Looper.getMainLooper()) {
             showIconInternal(hostContext, windowType)
-            return isShowing()
+            val nowShowing = isShowing()
+            if (syncToTwaIfForeground && !wasShowing && nowShowing && isGigCompanionForegrounded()) {
+                syncOverlayStateToTwa(context)
+            }
+            return nowShowing
         }
         mainHandler.post {
             showIconInternal(hostContext, windowType)
+            if (syncToTwaIfForeground && !wasShowing && isShowing() && isGigCompanionForegrounded()) {
+                syncOverlayStateToTwa(context)
+            }
         }
         return true
+    }
+
+    /**
+     * Pushes a lightweight `gc-shift-sync?state=query` refresh through [BridgeDispatchActivity]
+     * strictly while GigCompanion is already in the foreground so an already-open Chrome TWA tab
+     * immediately receives `gc_overlay_active=1` via `hashchange` without ever stealing focus
+     * from a gig app like DoorDash.
+     */
+    fun syncOverlayStateToTwa(context: Context) {
+        try {
+            val uri = Uri.parse(
+                "${GigCompanionBridge.CUSTOM_SCHEME}://${GigCompanionBridge.SHIFT_SYNC_HOST}" +
+                    "?state=query&return_url=${Uri.encode(GigCompanionBridge.PWA_APP_URL)}",
+            )
+            val intent = Intent(
+                Intent.ACTION_VIEW,
+                uri,
+                context.applicationContext,
+                app.thegigcompanion.android.twa.BridgeDispatchActivity::class.java,
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.applicationContext.startActivity(intent)
+        } catch (_: Exception) {
+            // Non-fatal; next TWA visibilitychange / resume sync will still pick up gc_overlay_active
+        }
     }
 
     fun dismiss() {

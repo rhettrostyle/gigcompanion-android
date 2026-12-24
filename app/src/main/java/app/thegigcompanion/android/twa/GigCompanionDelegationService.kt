@@ -12,6 +12,7 @@ import app.thegigcompanion.android.location.NativeLocationHelper
 import app.thegigcompanion.android.location.ShiftLocationService
 import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.capture.CaptureHealthEvaluator
+import app.thegigcompanion.capture.overlay.FloatingQuickMenuManager
 import com.google.androidbrowserhelper.locationdelegation.LocationDelegationExtraCommandHandler
 import com.google.androidbrowserhelper.trusted.DelegationService
 import com.google.androidbrowserhelper.trusted.ExtraCommandHandler
@@ -133,6 +134,7 @@ internal class GigCompanionLocationCommandHandler(
             putDouble("earningsUsd", snap.earningsUsd)
             putDouble("netPerHourUsd", ShiftStateStore.computeLiveHourlyRate(snap))
             putBoolean("backgroundGpsRunning", ShiftLocationService.isTrackingActive && snap.isActive)
+            putBoolean("overlayActive", snap.isActive && FloatingQuickMenuManager.isShowing())
             putBoolean("accessibilityEnabled", health.accessibilityEnabled)
             putBoolean("notificationListenerEnabled", health.notificationListenerEnabled)
             putBoolean("preciseLocationGranted", health.preciseLocationGranted)

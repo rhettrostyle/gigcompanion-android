@@ -86,7 +86,11 @@ class ShiftLocationService : Service() {
             evaluateAndNotifyReminders(snapshot)
             if (!FloatingQuickMenuManager.isShowing()) {
                 try {
-                    FloatingQuickMenuManager.show(this@ShiftLocationService, isShiftActive = true)
+                    FloatingQuickMenuManager.show(
+                        this@ShiftLocationService,
+                        isShiftActive = true,
+                        syncToTwaIfForeground = true,
+                    )
                 } catch (_: Exception) {
                     // Overlay permission is optional
                 }
@@ -190,7 +194,11 @@ class ShiftLocationService : Service() {
                 startLocationUpdates()
                 startPeriodicCheckLoop()
                 try {
-                    FloatingQuickMenuManager.show(this, isShiftActive = true)
+                    FloatingQuickMenuManager.show(
+                        this,
+                        isShiftActive = true,
+                        syncToTwaIfForeground = true,
+                    )
                 } catch (_: Exception) {
                     // Overlay permission is optional; never crash the GPS shift service
                 }

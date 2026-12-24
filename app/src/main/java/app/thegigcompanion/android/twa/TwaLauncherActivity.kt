@@ -61,9 +61,13 @@ class TwaLauncherActivity : LauncherActivity() {
         super.onResume()
         FloatingQuickMenuManager.markGigCompanionForegrounded()
         val snap = ShiftStateStore.read(this)
-        if (snap.isActive && !FloatingQuickMenuManager.isShowing()) {
+        if (snap.isActive) {
             try {
-                FloatingQuickMenuManager.show(this, isShiftActive = true)
+                FloatingQuickMenuManager.show(
+                    this,
+                    isShiftActive = true,
+                    syncToTwaIfForeground = true,
+                )
             } catch (_: Exception) {
                 // Optional overlay; web bubble remains visible when gc_overlay_active=0
             }
