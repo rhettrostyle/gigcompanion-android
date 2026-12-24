@@ -36,20 +36,22 @@ data class ResolvedOfferEvent(
     val resolvedAtMs: Long,
     val elapsedSinceSeenMs: Long,
     val completionSummary: DoorDashCompletionSummary? = null,
+    val orderCompletion: OrderCompletionSummary? = null,
 )
 
 /**
- * Tracks per-platform pending offers, active accepted offers, and DoorDash completion
- * reconciliation from subsequent allowlisted screen transitions:
+ * Tracks per-platform pending offers, active accepted offers, and order-completion
+ * reconciliation across all 5 allowlisted platforms from subsequent screen transitions:
  * - [ScreenState.ACTIVE_TRIP] -> [OfferOutcome.ACCEPTED]
  * - [ScreenState.IDLE_WAITING] before timeout -> [OfferOutcome.DECLINED]
  * - [ScreenState.IDLE_WAITING] at/after timeout -> [OfferOutcome.TIMED_OUT]
- * - DoorDash completion summary while `isShiftActive == true` -> [OfferOutcome.COMPLETED]
+ * - Order-completion summary while `isShiftActive == true` -> [OfferOutcome.COMPLETED]
  */
 class OfferStateTracker(
     private val registry: OfferParserRegistry = OfferParserRegistry(),
     private val defaultTimeoutMs: Long = DEFAULT_OFFER_TIMEOUT_MS,
     private val doorDashCompletionParser: DoorDashCompletionSummaryParser = DoorDashCompletionSummaryParser(),
+    private val completionRegistry: OrderCompletionParserRegistry = OrderCompletionParserRegistry.defaultRegistry(doorDashCompletionParser),
 ) {
     private data class PendingEntry(
         val offer: OfferSnapshot,
@@ -67,6 +69,7 @@ class OfferStateTracker(
     private val activeAcceptedByPlatform = LinkedHashMap<GigPlatform, AcceptedEntry>()
     private val seenCompletionKeys = LinkedHashSet<String>()
     private val completedLedger = ArrayList<CompletedOrderLedgerEntry>()
+    private val orderCompletionLedger = ArrayList<OrderCompletionLedgerEntry>()
     private var activeShiftTotals = ActiveShiftTotals()
 
     fun onNotification(payload: NotificationPayload): OfferSnapshot? {
@@ -82,11 +85,18 @@ class OfferStateTracker(
     ): ResolvedOfferEvent? {
         val platform = GigPlatform.fromPackage(context.packageName) ?: return null
 
-        // DoorDash order-completion summary is strictly gated behind isShiftActive == true.
-        if (isShiftActive && platform == GigPlatform.DOORDASH) {
-            val summary = doorDashCompletionParser.parse(context, isShiftActive = true)
-            if (summary != null) {
-                return reconcileDoorDashCompletion(summary)
+        // Order-completion summary capture is strictly gated behind isShiftActive == true.
+        if (isShiftActive) {
+            if (platform == GigPlatform.DOORDASH) {
+                val summary = doorDashCompletionParser.parse(context, isShiftActive = true)
+                if (summary != null) {
+                    return reconcileDoorDashCompletion(summary)
+                }
+            } else {
+                val summary = completionRegistry.parse(context, isShiftActive = true)
+                if (summary != null) {
+                    return reconcileOrderCompletion(summary)
+                }
             }
         }
 
@@ -139,6 +149,27 @@ class OfferStateTracker(
         val summary = doorDashCompletionParser.parse(context, isShiftActive = isShiftActive) ?: return null
         val resolved = reconcileDoorDashCompletion(summary) ?: return null
         return completedLedger.lastOrNull { it.completedAtMs == resolved.resolvedAtMs }
+    }
+
+    /**
+     * Processes an order-completion summary screen for ANY supported platform while
+     * `isShiftActive == true`. Returns the newly logged [OrderCompletionLedgerEntry],
+     * or `null` if gated off, unmatched, or deduplicated as a repeated UI redraw.
+     */
+    fun onOrderCompletion(
+        context: ScreenReadContext,
+        isShiftActive: Boolean,
+    ): OrderCompletionLedgerEntry? {
+        val platform = GigPlatform.fromPackage(context.packageName) ?: return null
+        if (!isShiftActive) return null
+        if (platform == GigPlatform.DOORDASH) {
+            val dd = doorDashCompletionParser.parse(context, isShiftActive = true) ?: return null
+            val resolved = reconcileDoorDashCompletion(dd) ?: return null
+            return orderCompletionLedger.lastOrNull { it.completedAtMs == resolved.resolvedAtMs }
+        }
+        val summary = completionRegistry.parse(context, isShiftActive = true) ?: return null
+        val resolved = reconcileOrderCompletion(summary) ?: return null
+        return orderCompletionLedger.lastOrNull { it.completedAtMs == resolved.resolvedAtMs }
     }
 
     fun recordOffer(snapshot: OfferSnapshot) {
@@ -398,6 +429,7 @@ class OfferStateTracker(
             completedOrders = activeShiftTotals.completedOrders + 1,
         )
 
+        val normalizedSummary = summary.toOrderCompletionSummary()
         val ledgerEntry = CompletedOrderLedgerEntry(
             offer = reconciledOffer,
             outcome = OfferOutcome.COMPLETED,
@@ -405,6 +437,14 @@ class OfferStateTracker(
             completedAtMs = summary.capturedAtMs,
         )
         completedLedger.add(ledgerEntry)
+        orderCompletionLedger.add(
+            OrderCompletionLedgerEntry(
+                offer = reconciledOffer,
+                outcome = OfferOutcome.COMPLETED,
+                summary = normalizedSummary,
+                completedAtMs = summary.capturedAtMs,
+            ),
+        )
 
         return ResolvedOfferEvent(
             offer = reconciledOffer,
@@ -412,7 +452,98 @@ class OfferStateTracker(
             resolvedAtMs = summary.capturedAtMs,
             elapsedSinceSeenMs = elapsedMs,
             completionSummary = summary,
+            orderCompletion = normalizedSummary,
         )
+    }
+
+    private fun reconcileOrderCompletion(summary: OrderCompletionSummary): ResolvedOfferEvent? {
+        if (summary.payoutUsd == null && summary.basePayUsd == null && summary.tipUsd == null) {
+            return null
+        }
+
+        val key = summary.dedupeKey
+        if (!seenCompletionKeys.add(key)) {
+            enrichExistingOrderCompletionBreakdown(key, summary)
+            return null
+        }
+
+        val accepted = activeAcceptedByPlatform.remove(summary.gigPlatform)
+        val reconciledOffer = if (accepted != null) {
+            accepted.offer.copy(
+                payoutUsd = summary.payoutUsd ?: accepted.offer.payoutUsd,
+                miles = accepted.offer.miles ?: summary.distanceMiles,
+                estimatedMinutes = accepted.offer.estimatedMinutes ?: summary.durationMinutes,
+                stopCount = maxOf(accepted.offer.stopCount ?: 1, summary.orderCount),
+            )
+        } else {
+            OfferSnapshot(
+                platform = summary.gigPlatform,
+                captureSource = CaptureSource.ACCESSIBILITY_TREE,
+                capturedAtMs = summary.capturedAtMs,
+                payoutUsd = summary.payoutUsd,
+                miles = summary.distanceMiles,
+                estimatedMinutes = summary.durationMinutes,
+                stopCount = summary.orderCount.takeIf { it > 1 },
+            )
+        }
+        val elapsedMs = accepted?.let { (summary.capturedAtMs - it.acceptedAtMs).coerceAtLeast(0L) } ?: 0L
+        val safeOrders = summary.orderCount.coerceAtLeast(1)
+
+        val nextEarnings = when {
+            summary.payoutUsd != null -> activeShiftTotals.earningsUsd + summary.payoutUsd
+            summary.basePayUsd != null -> activeShiftTotals.earningsUsd + summary.basePayUsd + (summary.tipUsd ?: 0.0)
+            else -> activeShiftTotals.earningsUsd
+        }
+        val nextOnlineMinutes = if (summary.durationMinutes != null) {
+            activeShiftTotals.onlineTimeMinutes + summary.durationMinutes
+        } else {
+            activeShiftTotals.onlineTimeMinutes
+        }
+        val nextOffersAccepted = activeShiftTotals.offersAccepted + safeOrders
+        val nextOffersTotal = maxOf(activeShiftTotals.offersTotal, nextOffersAccepted)
+
+        activeShiftTotals = ActiveShiftTotals(
+            earningsUsd = kotlin.math.round(nextEarnings * 100.0) / 100.0,
+            onlineTimeMinutes = nextOnlineMinutes,
+            offersAccepted = nextOffersAccepted,
+            offersTotal = nextOffersTotal,
+            completedOrders = activeShiftTotals.completedOrders + safeOrders,
+        )
+
+        orderCompletionLedger.add(
+            OrderCompletionLedgerEntry(
+                offer = reconciledOffer,
+                outcome = OfferOutcome.COMPLETED,
+                summary = summary,
+                completedAtMs = summary.capturedAtMs,
+            ),
+        )
+
+        return ResolvedOfferEvent(
+            offer = reconciledOffer,
+            outcome = OfferOutcome.COMPLETED,
+            resolvedAtMs = summary.capturedAtMs,
+            elapsedSinceSeenMs = elapsedMs,
+            orderCompletion = summary,
+        )
+    }
+
+    private fun enrichExistingOrderCompletionBreakdown(
+        dedupeKey: String,
+        summary: OrderCompletionSummary,
+    ) {
+        val idx = orderCompletionLedger.indexOfLast { it.summary.dedupeKey == dedupeKey }
+        if (idx < 0) return
+        val current = orderCompletionLedger[idx]
+        val mergedSummary = current.summary.copy(
+            basePayUsd = current.summary.basePayUsd ?: summary.basePayUsd,
+            tipUsd = current.summary.tipUsd ?: summary.tipUsd,
+            distanceMiles = current.summary.distanceMiles ?: summary.distanceMiles,
+            durationMinutes = current.summary.durationMinutes ?: summary.durationMinutes,
+        )
+        if (mergedSummary != current.summary) {
+            orderCompletionLedger[idx] = current.copy(summary = mergedSummary)
+        }
     }
 
     private fun enrichExistingLedgerBreakdown(
@@ -464,6 +595,10 @@ class OfferStateTracker(
 
     fun getCompletedOrderLedger(): List<CompletedOrderLedgerEntry> = completedLedger.toList()
 
+    fun getOrderCompletionLedger(): List<OrderCompletionLedgerEntry> = orderCompletionLedger.toList()
+
+    fun getCompletionRegistry(): OrderCompletionParserRegistry = completionRegistry
+
     fun getActiveShiftTotals(): ActiveShiftTotals = activeShiftTotals
 
     fun resetShift() {
@@ -472,6 +607,7 @@ class OfferStateTracker(
         activeAcceptedByPlatform.clear()
         seenCompletionKeys.clear()
         completedLedger.clear()
+        orderCompletionLedger.clear()
         activeShiftTotals = ActiveShiftTotals()
     }
 

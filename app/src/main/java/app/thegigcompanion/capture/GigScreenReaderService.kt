@@ -179,6 +179,9 @@ class GigScreenReaderService : AccessibilityService() {
     @Volatile
     var onDoorDashCompletionReconciled: ((ResolvedOfferEvent) -> Unit)? = null
 
+    @Volatile
+    var onOrderCompletionReconciled: ((ResolvedOfferEvent) -> Unit)? = null
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         activeServiceRef = WeakReference(this)
@@ -285,6 +288,23 @@ class GigScreenReaderService : AccessibilityService() {
                 ?: "summary"
             AutoCaptureDiagnostics.recordAllowlistedEvent(pkg, "a11y", "Completion: $totalStr")
             onDoorDashCompletionReconciled?.invoke(resolvedEvent)
+            onOrderCompletionReconciled?.invoke(resolvedEvent)
+        } else if (resolvedEvent?.outcome == OfferOutcome.COMPLETED &&
+            resolvedEvent.orderCompletion != null
+        ) {
+            ShiftStateStore.recordOrderCompletion(
+                context = this,
+                summary = resolvedEvent.orderCompletion,
+            )
+            val totalStr = resolvedEvent.orderCompletion.payoutUsd
+                ?.let { String.format(Locale.US, "$%.2f", it) }
+                ?: "summary"
+            AutoCaptureDiagnostics.recordAllowlistedEvent(
+                pkg,
+                "a11y",
+                "Completion (${resolvedEvent.orderCompletion.platform}): $totalStr",
+            )
+            onOrderCompletionReconciled?.invoke(resolvedEvent)
         }
 
         // Drive non-blocking floating Offer Overlay strictly while shift is active

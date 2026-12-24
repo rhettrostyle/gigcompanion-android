@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import app.thegigcompanion.capture.DoorDashCompletionSummary
 import app.thegigcompanion.capture.OfferSnapshot
+import app.thegigcompanion.capture.OrderCompletionSummary
 import app.thegigcompanion.capture.overlay.OfferOverlayMapper
 import java.util.UUID
 
@@ -803,6 +804,60 @@ object ShiftStateStore {
         val current = read(context)
         if (!current.isActive) return current
         val updated = applyDoorDashCompletionSummary(current, summary)
+        val editor = prefs(context).edit()
+            .putLong(KEY_EARNINGS_BITS, updated.earningsUsd.coerceAtLeast(0.0).toRawBits())
+            .putLong(KEY_NET_PER_HR_BITS, updated.netPerHourUsd.toRawBits())
+            .putInt(KEY_ACCEPTED_ORDERS, updated.acceptedOrders.coerceAtLeast(0))
+        if (updated.activeOffer != null && updated.activeOffer.payoutUsd != current.activeOffer?.payoutUsd) {
+            editor.putLong(KEY_OFFER_PAYOUT_BITS, updated.activeOffer.payoutUsd.toRawBits())
+        }
+        editor.apply()
+        return read(context)
+    }
+
+    /**
+     * Pure helper reconciling a normalized multi-platform [OrderCompletionSummary]
+     * (Uber Eats, Instacart, Walmart Spark, Grubhub) into [ShiftSnapshot] while strictly
+     * gated on `current.isActive == true`.
+     */
+    fun applyOrderCompletionSummary(
+        current: ShiftSnapshot,
+        summary: OrderCompletionSummary,
+    ): ShiftSnapshot {
+        if (!current.isActive) return current
+        val payout = summary.payoutUsd?.coerceAtLeast(0.0) ?: 0.0
+        val updatedEarnings = kotlin.math.round((current.earningsUsd + payout) * 100.0) / 100.0
+        val safeOrders = summary.orderCount.coerceAtLeast(1)
+        val updatedAcceptedOrders = current.acceptedOrders + safeOrders
+        val elapsedHours = ((summary.capturedAtMs - current.startedAtMs).coerceAtLeast(60_000L)) / 3_600_000.0
+        val updatedNetPerHour = if (elapsedHours > 0.0 && updatedEarnings > 0.0) {
+            updatedEarnings / elapsedHours
+        } else {
+            current.netPerHourUsd
+        }
+        val updatedActiveOffer = current.activeOffer?.let { active ->
+            if (active.platform.equals(summary.platform, ignoreCase = true) && summary.payoutUsd != null) {
+                active.copy(payoutUsd = summary.payoutUsd.coerceAtLeast(0.0))
+            } else {
+                active
+            }
+        }
+        return current.copy(
+            earningsUsd = updatedEarnings,
+            netPerHourUsd = updatedNetPerHour,
+            acceptedOrders = updatedAcceptedOrders,
+            activeOffer = updatedActiveOffer,
+        )
+    }
+
+    @Synchronized
+    fun recordOrderCompletion(
+        context: Context,
+        summary: OrderCompletionSummary,
+    ): ShiftSnapshot {
+        val current = read(context)
+        if (!current.isActive) return current
+        val updated = applyOrderCompletionSummary(current, summary)
         val editor = prefs(context).edit()
             .putLong(KEY_EARNINGS_BITS, updated.earningsUsd.coerceAtLeast(0.0).toRawBits())
             .putLong(KEY_NET_PER_HR_BITS, updated.netPerHourUsd.toRawBits())

@@ -5,6 +5,7 @@ import app.thegigcompanion.capture.GigPlatform
 import app.thegigcompanion.capture.NotificationPayload
 import app.thegigcompanion.capture.OfferParser
 import app.thegigcompanion.capture.OfferSnapshot
+import app.thegigcompanion.capture.OrderCompletionSummary
 import app.thegigcompanion.capture.ScreenReadContext
 import app.thegigcompanion.capture.ScreenState
 import java.util.Locale
@@ -14,8 +15,15 @@ import java.util.Locale
  * Uses [ParserUtils] for strictly in-memory extraction and PII scrubbing;
  * never logs or persists raw screen/notification text.
  */
-class UberEatsParser : OfferParser {
+class UberEatsParser(
+    private val completionParser: UberEatsCompletionParser = UberEatsCompletionParser(),
+) : OfferParser {
     override val platform: GigPlatform = GigPlatform.UBER_EATS
+
+    fun parseCompletionSummary(
+        context: ScreenReadContext,
+        isShiftActive: Boolean,
+    ): OrderCompletionSummary? = completionParser.parse(context, isShiftActive)
 
     override fun parseNotification(payload: NotificationPayload): OfferSnapshot? {
         if (GigPlatform.fromPackage(payload.packageName) != platform) return null
