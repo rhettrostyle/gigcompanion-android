@@ -134,7 +134,7 @@ internal class GigCompanionLocationCommandHandler(
             putDouble("earningsUsd", snap.earningsUsd)
             putDouble("netPerHourUsd", ShiftStateStore.computeLiveHourlyRate(snap))
             putBoolean("backgroundGpsRunning", ShiftLocationService.isTrackingActive && snap.isActive)
-            putBoolean("overlayActive", snap.isActive && FloatingQuickMenuManager.isShowing())
+            putBoolean("overlayActive", FloatingQuickMenuManager.isShowing())
             putBoolean("accessibilityEnabled", health.accessibilityEnabled)
             putBoolean("notificationListenerEnabled", health.notificationListenerEnabled)
             putBoolean("preciseLocationGranted", health.preciseLocationGranted)

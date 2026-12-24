@@ -124,7 +124,7 @@ object ShiftBridgeActionProcessor {
                 // Optional overlay; if unavailable, gc_overlay_active=0 keeps web bubble visible
             }
         }
-        val overlayActive = shiftSnapshot.isActive && FloatingQuickMenuManager.isShowing()
+        val overlayActive = FloatingQuickMenuManager.isShowing()
         val pendingTips = ShiftPendingActionsStore.drainCashTips(context)
         val pendingNotes = ShiftPendingActionsStore.drainQuickNotes(context)
         val pendingOffers = ShiftPendingActionsStore.readShiftOffersForShift(context, shiftSnapshot.shiftId)

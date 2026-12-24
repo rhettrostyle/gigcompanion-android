@@ -85,6 +85,7 @@ object FloatingQuickMenuManager {
 
     private var gestureController: FloatingButtonGestureController? = null
     private var pendingSingleTapRunnable: Runnable? = null
+    private var lastOverlaySyncToTwaAtMs: Long = 0L
     private val doubleTapToggleController = DoubleTapAppToggleController()
     private val appIconCache = ConcurrentHashMap<String, Drawable>()
 
@@ -233,19 +234,18 @@ object FloatingQuickMenuManager {
             dismiss()
             return false
         }
-        val wasShowing = isShowing()
         val (hostContext, windowType) = resolveHostContextAndWindowType(context) ?: return false
         if (Looper.myLooper() == Looper.getMainLooper()) {
             showIconInternal(hostContext, windowType)
             val nowShowing = isShowing()
-            if (syncToTwaIfForeground && !wasShowing && nowShowing && isGigCompanionForegrounded()) {
+            if (syncToTwaIfForeground && nowShowing && isGigCompanionForegrounded()) {
                 syncOverlayStateToTwa(context)
             }
             return nowShowing
         }
         mainHandler.post {
             showIconInternal(hostContext, windowType)
-            if (syncToTwaIfForeground && !wasShowing && isShowing() && isGigCompanionForegrounded()) {
+            if (syncToTwaIfForeground && isShowing() && isGigCompanionForegrounded()) {
                 syncOverlayStateToTwa(context)
             }
         }
@@ -254,11 +254,16 @@ object FloatingQuickMenuManager {
 
     /**
      * Pushes a lightweight `gc-shift-sync?state=query` refresh through [BridgeDispatchActivity]
-     * strictly while GigCompanion is already in the foreground so an already-open Chrome TWA tab
-     * immediately receives `gc_overlay_active=1` via `hashchange` without ever stealing focus
-     * from a gig app like DoorDash.
+     * strictly while GigCompanion is already in the foreground (throttled to prevent loops) so
+     * an already-open Chrome TWA tab immediately receives `gc_overlay_active=1` via `hashchange`
+     * without ever stealing focus from a gig app like DoorDash.
      */
-    fun syncOverlayStateToTwa(context: Context) {
+    fun syncOverlayStateToTwa(context: Context, force: Boolean = false) {
+        val nowMs = System.currentTimeMillis()
+        if (!force && (nowMs - lastOverlaySyncToTwaAtMs) < OVERLAY_SYNC_COOLDOWN_MS) {
+            return
+        }
+        lastOverlaySyncToTwaAtMs = nowMs
         try {
             val uri = Uri.parse(
                 "${GigCompanionBridge.CUSTOM_SCHEME}://${GigCompanionBridge.SHIFT_SYNC_HOST}" +
@@ -721,7 +726,7 @@ object FloatingQuickMenuManager {
         cashTipTrayView = tipTray
         root.addView(tipTray)
 
-        // Compact Report Bug + End / Pause Shift Row
+        // Compact Report Bug + Pause/Resume GPS + End Shift Row
         val utilityRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
@@ -732,7 +737,7 @@ object FloatingQuickMenuManager {
 
         val reportBugBtn = TextView(context).apply {
             text = "Report Bug"
-            textSize = 12f
+            textSize = 11f
             gravity = Gravity.CENTER
             setTypeface(Typeface.DEFAULT, Typeface.BOLD)
             setTextColor(0xFFFDE68A.toInt())
@@ -747,16 +752,55 @@ object FloatingQuickMenuManager {
                 0,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 1f,
-            ).apply { marginEnd = (6f * density).toInt() }
+            ).apply { marginEnd = (5f * density).toInt() }
             setOnClickListener {
                 startOverlayBugReportCapture(context)
             }
         }
         utilityRow.addView(reportBugBtn)
 
+        val gpsRunning = ShiftLocationService.isTrackingActive
+        val pauseResumeBtn = TextView(context).apply {
+            text = if (gpsRunning) "Pause GPS" else "Resume GPS"
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(if (gpsRunning) 0xFF93C5FD.toInt() else 0xFF6EE7B7.toInt())
+            minHeight = (44f * density).toInt()
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 12f * density
+                setColor(if (gpsRunning) 0x263B82F6 else 0x2610B981)
+                setStroke((1f * density).toInt().coerceAtLeast(1), if (gpsRunning) 0x883B82F6.toInt() else 0x8810B981.toInt())
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f,
+            ).apply { marginEnd = (5f * density).toInt() }
+            setOnClickListener {
+                if (ShiftLocationService.isTrackingActive) {
+                    ShiftLocationService.pauseGps(context)
+                    Toast.makeText(context, "Shift GPS paused", Toast.LENGTH_SHORT).show()
+                } else {
+                    val started = ShiftLocationService.start(context, snapshot.platform)
+                    Toast.makeText(
+                        context,
+                        if (started) "Shift GPS resumed" else "Grant Location permission to resume GPS",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+                collapseMenuInternal()
+                if (isGigCompanionForegrounded()) {
+                    syncOverlayStateToTwa(context, force = true)
+                }
+            }
+        }
+        utilityRow.addView(pauseResumeBtn)
+
         val endBtn = TextView(context).apply {
             text = "End Shift"
-            textSize = 12f
+            textSize = 11f
             gravity = Gravity.CENTER
             setTypeface(Typeface.DEFAULT, Typeface.BOLD)
             setTextColor(0xFFFCA5A5.toInt())
@@ -773,9 +817,13 @@ object FloatingQuickMenuManager {
                 1f,
             )
             setOnClickListener {
+                val shouldSync = isGigCompanionForegrounded()
                 ShiftLocationService.stop(context)
                 Toast.makeText(context, "Shift ended", Toast.LENGTH_SHORT).show()
                 dismissInternal()
+                if (shouldSync) {
+                    syncOverlayStateToTwa(context, force = true)
+                }
             }
         }
         utilityRow.addView(endBtn)
@@ -1752,4 +1800,5 @@ object FloatingQuickMenuManager {
     }
 
     private const val SCREENSHOT_FRAME_SETTLE_MS = 60L
+    private const val OVERLAY_SYNC_COOLDOWN_MS = 2_000L
 }

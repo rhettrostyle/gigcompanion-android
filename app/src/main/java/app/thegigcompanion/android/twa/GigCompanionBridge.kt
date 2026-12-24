@@ -170,7 +170,7 @@ object GigCompanionBridge {
             "$FRAGMENT_SHIFT_EARNINGS_KEY=${String.format(Locale.US, "%.2f", snapshot.earningsUsd)}",
             "$FRAGMENT_SHIFT_NET_HR_KEY=${String.format(Locale.US, "%.2f", ShiftStateStore.computeLiveHourlyRate(snapshot, syncedAtMs))}",
             "$FRAGMENT_BG_GPS_KEY=${if (backgroundGpsRunning && snapshot.isActive) "1" else "0"}",
-            "$FRAGMENT_OVERLAY_ACTIVE_KEY=${if (overlayActive && snapshot.isActive) "1" else "0"}",
+            "$FRAGMENT_OVERLAY_ACTIVE_KEY=${if (overlayActive) "1" else "0"}",
             "$FRAGMENT_SHIFT_TS_KEY=$syncedAtMs",
             "$FRAGMENT_SRC_KEY=$BRIDGE_SOURCE",
         )

@@ -162,6 +162,13 @@ class ShiftLocationService : Service() {
                 stopTrackingAndShutdown()
                 return START_NOT_STICKY
             }
+            ACTION_PAUSE_GPS -> {
+                isTrackingActive = false
+                stopLocationUpdates()
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return START_NOT_STICKY
+            }
             ACTION_DISMISS_REMINDER -> {
                 ShiftReminderNotifier.cancel(this)
                 ShiftStateStore.resetIdleTimer(this)
@@ -212,7 +219,9 @@ class ShiftLocationService : Service() {
         isTrackingActive = false
         stopPeriodicCheckLoop()
         stopLocationUpdates()
-        FloatingQuickMenuManager.dismiss()
+        if (!ShiftStateStore.read(this).isActive) {
+            FloatingQuickMenuManager.dismiss()
+        }
         super.onDestroy()
     }
 
@@ -391,6 +400,7 @@ class ShiftLocationService : Service() {
         const val NOTIFICATION_ID = 1101
         const val ACTION_START_SHIFT = "app.thegigcompanion.android.action.START_SHIFT"
         const val ACTION_STOP_SHIFT = "app.thegigcompanion.android.action.STOP_SHIFT"
+        const val ACTION_PAUSE_GPS = "app.thegigcompanion.android.action.PAUSE_GPS"
         const val ACTION_DISMISS_REMINDER = "app.thegigcompanion.android.action.DISMISS_REMINDER"
         const val EXTRA_PLATFORM = "extra_platform"
         private const val PERIODIC_CHECK_INTERVAL_MS = 60_000L
@@ -423,6 +433,18 @@ class ShiftLocationService : Service() {
                 false
             } catch (_: Exception) {
                 false
+            }
+        }
+
+        fun pauseGps(context: Context) {
+            isTrackingActive = false
+            val intent = Intent(context, ShiftLocationService::class.java).apply {
+                action = ACTION_PAUSE_GPS
+            }
+            try {
+                context.startService(intent)
+            } catch (_: Exception) {
+                // Already paused
             }
         }
 

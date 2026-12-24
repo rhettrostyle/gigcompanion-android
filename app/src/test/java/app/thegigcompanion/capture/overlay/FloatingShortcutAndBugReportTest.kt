@@ -476,13 +476,28 @@ class FloatingShortcutAndBugReportTest {
         )
         assertTrue("Expected gc_overlay_active=0 when overlay is not attached", fragHidden.contains("gc_overlay_active=0"))
 
-        val fragOffDuty = app.thegigcompanion.android.twa.GigCompanionBridge.buildNativeShiftFragmentString(
+        val fragPausedGps = app.thegigcompanion.android.twa.GigCompanionBridge.buildNativeShiftFragmentString(
+            snapshot = activeSnap,
+            backgroundGpsRunning = false,
+            syncedAtMs = 1_766_503_600_000L,
+            overlayActive = true,
+        )
+        assertTrue(
+            "Expected gc_overlay_active=1 whenever overlay is visibly attached even if GPS is paused",
+            fragPausedGps.contains("gc_overlay_active=1"),
+        )
+        assertTrue(fragPausedGps.contains("gc_bg_gps=0"))
+
+        val fragOffDutyOverlayStillAttached = app.thegigcompanion.android.twa.GigCompanionBridge.buildNativeShiftFragmentString(
             snapshot = activeSnap.copy(isActive = false),
             backgroundGpsRunning = false,
             syncedAtMs = 1_766_503_600_000L,
             overlayActive = true,
         )
-        assertTrue("Expected gc_overlay_active=0 when shift is inactive", fragOffDuty.contains("gc_overlay_active=0"))
+        assertTrue(
+            "Expected gc_overlay_active=1 strictly reflecting FloatingQuickMenuManager.isShowing()",
+            fragOffDutyOverlayStillAttached.contains("gc_overlay_active=1"),
+        )
     }
 
     private fun resolveAppModuleDir(): File {
