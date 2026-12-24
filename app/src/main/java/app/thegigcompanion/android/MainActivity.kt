@@ -20,13 +20,13 @@ import app.thegigcompanion.capture.overlay.FloatingQuickMenuManager
 import com.google.android.material.button.MaterialButton
 
 /**
- * Minimal first-run Welcome Screen & fast launcher router for GigCompanion Android:
- * - Returning users who have already completed onboarding/permissions (or have an active shift)
- *   are routed immediately into the full-screen TWA Shift tab (`/`) and this activity finishes
- *   so drivers are never bounced back here during shifts.
- * - First-time drivers see a clean centered Welcome screen (GigCompanion logo, local zero-login
- *   greeting, and a single "Start Driving" CTA) plus a top-right gear icon for native
- *   [CompanionSettingsActivity].
+ * Minimal Welcome Launch Screen for GigCompanion Android:
+ * - Always lands drivers on the clean centered Welcome screen on app open (GigCompanion logo,
+ *   local zero-login greeting, single "Start Driving" CTA, and top-right gear icon for native
+ *   [CompanionSettingsActivity]) rather than auto-skipping straight into the full TWA/browser view.
+ * - In-shift actions from the web cockpit (`Start Shift`, `Pin This Spot`) and notifications
+ *   continue routing via [app.thegigcompanion.android.twa.BridgeDispatchActivity] and
+ *   [app.thegigcompanion.android.twa.TwaLauncherActivity] without bouncing back here.
  */
 class MainActivity : AppCompatActivity() {
 
@@ -44,7 +44,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        // Returning users & active shifts bypass the Welcome screen straight into the TWA Shift tab
+        // Only skip the simplified launch screen if a caller explicitly requests direct TWA routing
         if (shouldRouteDirectlyToTwa(intent)) {
             launchTwaShiftTabAndFinish()
             return
@@ -97,6 +97,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun shouldRouteDirectlyToTwa(incomingIntent: Intent?): Boolean {
         val forceStay = incomingIntent?.getBooleanExtra(EXTRA_STAY_ON_WELCOME, false) == true
+        val explicitDirect = incomingIntent?.getBooleanExtra(EXTRA_DIRECT_TO_TWA, false) == true
         val snapshot = ShiftStateStore.read(this)
         val ctx = WelcomeLaunchContext(
             welcomeCompleted = ShiftStateStore.isWelcomeCompleted(this),
@@ -106,6 +107,7 @@ class MainActivity : AppCompatActivity() {
             accessibilityEnabled = AutoCaptureConsentManager.isAccessibilityServiceEnabled(this),
             notificationListenerEnabled = AutoCaptureConsentManager.isNotificationListenerEnabled(this),
             forceStayOnWelcome = forceStay,
+            explicitDirectToTwa = explicitDirect,
         )
         return WelcomeLaunchRouter.shouldRouteDirectlyToTwa(ctx)
     }
@@ -170,5 +172,6 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_STAY_ON_WELCOME = "gc_stay_on_welcome"
+        const val EXTRA_DIRECT_TO_TWA = "gc_direct_to_twa"
     }
 }

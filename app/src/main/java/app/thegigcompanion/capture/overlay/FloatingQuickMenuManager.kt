@@ -227,6 +227,7 @@ object FloatingQuickMenuManager {
      */
     fun buildOpenGigCompanionIntent(context: Context): Intent {
         return Intent(context, MainActivity::class.java).apply {
+            putExtra(MainActivity.EXTRA_DIRECT_TO_TWA, true)
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_SINGLE_TOP or

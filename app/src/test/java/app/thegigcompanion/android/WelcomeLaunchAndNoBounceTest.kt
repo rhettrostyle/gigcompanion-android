@@ -26,32 +26,32 @@ class WelcomeLaunchAndNoBounceTest {
     }
 
     @Test
-    fun shouldRouteDirectlyToTwa_showsWelcomeOnlyForFreshUsersAndRoutesReturningUsersDirect() {
+    fun shouldRouteDirectlyToTwa_alwaysShowsSimplifiedWelcomePageOnAppOpenUnlessExplicitlyRequested() {
         // Brand-new driver -> show Minimal Welcome Screen
         assertFalse(WelcomeLaunchRouter.shouldRouteDirectlyToTwa(WelcomeLaunchContext()))
 
-        // Returning users (any onboarding/permission completion or active shift) -> straight to TWA
-        assertTrue(WelcomeLaunchRouter.shouldRouteDirectlyToTwa(WelcomeLaunchContext(welcomeCompleted = true)))
-        assertTrue(WelcomeLaunchRouter.shouldRouteDirectlyToTwa(WelcomeLaunchContext(isShiftActive = true)))
-        assertTrue(
+        // Returning users & granted permissions -> still land on Minimal Welcome Screen on app open
+        assertFalse(WelcomeLaunchRouter.shouldRouteDirectlyToTwa(WelcomeLaunchContext(welcomeCompleted = true)))
+        assertFalse(WelcomeLaunchRouter.shouldRouteDirectlyToTwa(WelcomeLaunchContext(isShiftActive = true)))
+        assertFalse(
             WelcomeLaunchRouter.shouldRouteDirectlyToTwa(
                 WelcomeLaunchContext(autoCaptureDisclosureAccepted = true),
             ),
         )
-        assertTrue(WelcomeLaunchRouter.shouldRouteDirectlyToTwa(WelcomeLaunchContext(locationGranted = true)))
-        assertTrue(WelcomeLaunchRouter.shouldRouteDirectlyToTwa(WelcomeLaunchContext(accessibilityEnabled = true)))
-        assertTrue(
+        assertFalse(WelcomeLaunchRouter.shouldRouteDirectlyToTwa(WelcomeLaunchContext(locationGranted = true)))
+        assertFalse(WelcomeLaunchRouter.shouldRouteDirectlyToTwa(WelcomeLaunchContext(accessibilityEnabled = true)))
+        assertFalse(
             WelcomeLaunchRouter.shouldRouteDirectlyToTwa(
                 WelcomeLaunchContext(notificationListenerEnabled = true),
             ),
         )
 
-        // Explicit forceStayOnWelcome override always stays on Welcome screen
+        // Explicit direct-to-TWA request routes directly unless forceStayOnWelcome is also set
+        assertTrue(WelcomeLaunchRouter.shouldRouteDirectlyToTwa(WelcomeLaunchContext(explicitDirectToTwa = true)))
         assertFalse(
             WelcomeLaunchRouter.shouldRouteDirectlyToTwa(
                 WelcomeLaunchContext(
-                    welcomeCompleted = true,
-                    isShiftActive = true,
+                    explicitDirectToTwa = true,
                     forceStayOnWelcome = true,
                 ),
             ),

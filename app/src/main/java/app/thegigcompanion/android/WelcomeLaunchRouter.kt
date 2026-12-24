@@ -12,6 +12,7 @@ data class WelcomeLaunchContext(
     val accessibilityEnabled: Boolean = false,
     val notificationListenerEnabled: Boolean = false,
     val forceStayOnWelcome: Boolean = false,
+    val explicitDirectToTwa: Boolean = false,
 )
 
 /**
@@ -22,18 +23,14 @@ object WelcomeLaunchRouter {
     const val MAX_DISPLAY_NAME_LENGTH = 32
 
     /**
-     * Returns `true` for returning users who have already completed onboarding/permissions
-     * (or have an active shift) so launcher taps go straight to the TWA Shift tab (`/`)
-     * instead of stopping on [MainActivity].
+     * Always lands drivers on the simplified native Welcome launch page on normal app open
+     * (never auto-skipping straight into the full TWA/browser view). Only routes directly
+     * when a caller explicitly requests [WelcomeLaunchContext.explicitDirectToTwa] without
+     * [WelcomeLaunchContext.forceStayOnWelcome].
      */
     fun shouldRouteDirectlyToTwa(ctx: WelcomeLaunchContext): Boolean {
         if (ctx.forceStayOnWelcome) return false
-        return ctx.welcomeCompleted ||
-            ctx.isShiftActive ||
-            ctx.autoCaptureDisclosureAccepted ||
-            ctx.locationGranted ||
-            ctx.accessibilityEnabled ||
-            ctx.notificationListenerEnabled
+        return ctx.explicitDirectToTwa
     }
 
     /**
