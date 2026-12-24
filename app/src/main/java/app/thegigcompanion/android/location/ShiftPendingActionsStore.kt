@@ -37,6 +37,24 @@ data class PendingAcceptedOfferAction(
 )
 
 /**
+ * Compact, URL/message-safe representation of a reconciled [app.thegigcompanion.capture.OrderCompletionLedgerEntry]
+ * persisted for replay on TWA attach/resume and live `hashchange` sync.
+ * Deduplicated strictly by [dedupeKey] so breakdown enrichments overwrite in place.
+ */
+data class BridgedOrderCompletionAction(
+    val dedupeKey: String,
+    val shiftId: String?,
+    val platform: String,
+    val totalPay: Double,
+    val basePay: Double? = null,
+    val tip: Double? = null,
+    val distanceMiles: Double? = null,
+    val orderCount: Int = 1,
+    val completedAt: Long,
+    val updatedAt: Long = completedAt,
+)
+
+/**
  * Lightweight local queue for cash tips & quick notes captured from the floating quick-action
  * overlay so they immediately update native shift stats AND sync cleanly into the TWA web cockpit
  * on next resume without requiring any network login.
@@ -46,6 +64,7 @@ object ShiftPendingActionsStore {
     private const val KEY_CASH_TIPS_JSON = "pending_cash_tips_json"
     private const val KEY_QUICK_NOTES_JSON = "pending_quick_notes_json"
     private const val KEY_ACCEPTED_OFFERS_JSON = "pending_accepted_offers_json"
+    private const val KEY_COMPLETED_ORDERS_JSON = "pending_completed_orders_json"
     private const val MAX_QUEUED_ITEMS = 40
 
     private fun prefs(context: Context) =
@@ -187,6 +206,154 @@ object ShiftPendingActionsStore {
     @Synchronized
     fun clearShiftOffers(context: Context) {
         prefs(context).edit().remove(KEY_ACCEPTED_OFFERS_JSON).apply()
+    }
+
+    /**
+     * Upserts a reconciled order-completion record strictly by [BridgedOrderCompletionAction.dedupeKey].
+     * Re-sending the same `dedupeKey` (e.g., delayed base/tip breakdown expansion) updates the
+     * existing entry in place and advances `updatedAt` without creating a duplicate row.
+     */
+    @Synchronized
+    fun upsertCompletedOrder(
+        context: Context,
+        item: BridgedOrderCompletionAction,
+    ): List<BridgedOrderCompletionAction> {
+        val current = readCompletedOrders(context)
+        val merged = mergeCompletedOrderList(current, item).takeLast(MAX_QUEUED_ITEMS)
+        prefs(context).edit()
+            .putString(KEY_COMPLETED_ORDERS_JSON, serializeCompletedOrdersJson(merged))
+            .apply()
+        return merged
+    }
+
+    @Synchronized
+    fun readCompletedOrders(context: Context): List<BridgedOrderCompletionAction> {
+        val raw = prefs(context).getString(KEY_COMPLETED_ORDERS_JSON, null) ?: return emptyList()
+        return parseCompletedOrdersJson(raw)
+    }
+
+    @Synchronized
+    fun readCompletedOrdersForShift(
+        context: Context,
+        shiftId: String?,
+    ): List<BridgedOrderCompletionAction> {
+        val all = readCompletedOrders(context)
+        if (shiftId.isNullOrBlank()) return all
+        return all.filter { it.shiftId == null || it.shiftId == shiftId }
+    }
+
+    @Synchronized
+    fun clearCompletedOrders(context: Context) {
+        prefs(context).edit().remove(KEY_COMPLETED_ORDERS_JSON).apply()
+    }
+
+    /**
+     * Pure merge helper deduplicating strictly by `dedupeKey` and enriching nullable
+     * breakdown fields (`basePay`, `tip`, `distanceMiles`) in place.
+     */
+    fun mergeCompletedOrderList(
+        existing: List<BridgedOrderCompletionAction>,
+        incoming: BridgedOrderCompletionAction,
+    ): List<BridgedOrderCompletionAction> {
+        val cleanKey = incoming.dedupeKey.trim()
+        if (cleanKey.isEmpty() || !incoming.totalPay.isFinite() || incoming.totalPay <= 0.0) {
+            return existing
+        }
+        val list = existing.toMutableList()
+        val matchIdx = list.indexOfLast { it.dedupeKey == cleanKey }
+        if (matchIdx >= 0) {
+            val prev = list[matchIdx]
+            val merged = prev.copy(
+                shiftId = prev.shiftId ?: incoming.shiftId,
+                platform = incoming.platform.ifBlank { prev.platform },
+                totalPay = if (incoming.totalPay > 0.0) incoming.totalPay else prev.totalPay,
+                basePay = incoming.basePay ?: prev.basePay,
+                tip = incoming.tip ?: prev.tip,
+                distanceMiles = incoming.distanceMiles ?: prev.distanceMiles,
+                orderCount = maxOf(prev.orderCount.coerceAtLeast(1), incoming.orderCount.coerceAtLeast(1)),
+                completedAt = if (prev.completedAt > 0L) prev.completedAt else incoming.completedAt,
+                updatedAt = maxOf(prev.updatedAt, incoming.updatedAt),
+            )
+            list[matchIdx] = merged
+        } else {
+            list.add(
+                incoming.copy(
+                    dedupeKey = cleanKey,
+                    orderCount = incoming.orderCount.coerceAtLeast(1),
+                    updatedAt = maxOf(incoming.completedAt, incoming.updatedAt),
+                ),
+            )
+        }
+        return list
+    }
+
+    fun serializeCompletedOrdersJson(items: List<BridgedOrderCompletionAction>): String {
+        val arr = JSONArray()
+        for (entry in items) {
+            arr.put(
+                JSONObject().apply {
+                    put("dedupeKey", entry.dedupeKey)
+                    if (!entry.shiftId.isNullOrBlank()) put("shiftId", entry.shiftId)
+                    put("platform", entry.platform)
+                    put("totalPay", entry.totalPay)
+                    if (entry.basePay != null) put("basePay", entry.basePay)
+                    if (entry.tip != null) put("tip", entry.tip)
+                    if (entry.distanceMiles != null) put("distanceMiles", entry.distanceMiles)
+                    put("orderCount", entry.orderCount.coerceAtLeast(1))
+                    put("completedAt", entry.completedAt)
+                    put("updatedAt", entry.updatedAt)
+                },
+            )
+        }
+        return arr.toString()
+    }
+
+    fun parseCompletedOrdersJson(raw: String): List<BridgedOrderCompletionAction> {
+        return try {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val key = obj.optString("dedupeKey").trim()
+                    if (key.isEmpty()) continue
+                    val totalPay = obj.optDouble("totalPay", 0.0)
+                    if (!totalPay.isFinite() || totalPay <= 0.0) continue
+                    val basePay = if (obj.has("basePay") && !obj.isNull("basePay")) {
+                        obj.optDouble("basePay").takeIf { it.isFinite() && it >= 0.0 }
+                    } else {
+                        null
+                    }
+                    val tip = if (obj.has("tip") && !obj.isNull("tip")) {
+                        obj.optDouble("tip").takeIf { it.isFinite() && it >= 0.0 }
+                    } else {
+                        null
+                    }
+                    val distanceMiles = if (obj.has("distanceMiles") && !obj.isNull("distanceMiles")) {
+                        obj.optDouble("distanceMiles").takeIf { it.isFinite() && it >= 0.0 }
+                    } else {
+                        null
+                    }
+                    val completedAt = obj.optLong("completedAt", 0L)
+                    val updatedAt = obj.optLong("updatedAt", completedAt)
+                    add(
+                        BridgedOrderCompletionAction(
+                            dedupeKey = key,
+                            shiftId = obj.optString("shiftId").ifBlank { null },
+                            platform = obj.optString("platform", "DoorDash").trim().ifBlank { "DoorDash" },
+                            totalPay = totalPay,
+                            basePay = basePay,
+                            tip = tip,
+                            distanceMiles = distanceMiles,
+                            orderCount = obj.optInt("orderCount", 1).coerceAtLeast(1),
+                            completedAt = completedAt,
+                            updatedAt = maxOf(completedAt, updatedAt),
+                        ),
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     @Synchronized

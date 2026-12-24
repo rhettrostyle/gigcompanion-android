@@ -10,6 +10,7 @@ import androidx.browser.trusted.TrustedWebActivityCallbackRemote
 import androidx.core.content.ContextCompat
 import app.thegigcompanion.android.location.NativeLocationHelper
 import app.thegigcompanion.android.location.ShiftLocationService
+import app.thegigcompanion.android.location.ShiftPendingActionsStore
 import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.capture.CaptureHealthEvaluator
 import app.thegigcompanion.capture.overlay.FloatingQuickMenuManager
@@ -125,6 +126,7 @@ internal class GigCompanionLocationCommandHandler(
     private fun buildShiftStateBundle(context: Context): Bundle {
         val snap = ShiftStateStore.read(context)
         val health = CaptureHealthEvaluator.captureCurrentHealth(context)
+        val completedOrders = ShiftPendingActionsStore.readCompletedOrdersForShift(context, snap.shiftId)
         return Bundle().apply {
             putBoolean("isShiftActive", snap.isActive)
             putString("activeShiftId", snap.shiftId)
@@ -138,6 +140,12 @@ internal class GigCompanionLocationCommandHandler(
             putBoolean("accessibilityEnabled", health.accessibilityEnabled)
             putBoolean("notificationListenerEnabled", health.notificationListenerEnabled)
             putBoolean("preciseLocationGranted", health.preciseLocationGranted)
+            if (completedOrders.isNotEmpty()) {
+                putString(
+                    "completedOrdersJson",
+                    GigCompanionBridge.serializeCompletedOrdersPayload(completedOrders),
+                )
+            }
             putBoolean(KEY_SUCCESS, true)
         }
     }

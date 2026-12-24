@@ -128,6 +128,7 @@ object ShiftBridgeActionProcessor {
         val pendingTips = ShiftPendingActionsStore.drainCashTips(context)
         val pendingNotes = ShiftPendingActionsStore.drainQuickNotes(context)
         val pendingOffers = ShiftPendingActionsStore.readShiftOffersForShift(context, shiftSnapshot.shiftId)
+        val pendingCompletedOrders = ShiftPendingActionsStore.readCompletedOrdersForShift(context, shiftSnapshot.shiftId)
         val health = CaptureHealthEvaluator.captureCurrentHealth(context)
         return GigCompanionBridge.appendNativeBridgeFragment(
             baseUri = baseUri,
@@ -140,6 +141,7 @@ object ShiftBridgeActionProcessor {
             pendingAcceptedOffers = pendingOffers,
             health = health,
             overlayActive = overlayActive,
+            pendingCompletedOrders = pendingCompletedOrders,
         )
     }
 }

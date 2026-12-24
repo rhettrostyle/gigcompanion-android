@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import app.thegigcompanion.android.data.DoorstepPinStore
+import app.thegigcompanion.android.location.BridgedOrderCompletionAction
 import app.thegigcompanion.android.location.NativeGpsFix
 import app.thegigcompanion.android.location.PendingAcceptedOfferAction
 import app.thegigcompanion.android.location.PendingCashTipAction
@@ -59,6 +60,7 @@ object GigCompanionBridge {
     const val FRAGMENT_PENDING_TIPS_KEY = "gc_pending_tips"
     const val FRAGMENT_PENDING_NOTES_KEY = "gc_pending_notes"
     const val FRAGMENT_PENDING_OFFERS_KEY = "gc_pending_offers"
+    const val FRAGMENT_COMPLETED_ORDERS_KEY = "gc_completed_orders"
     const val FRAGMENT_HEALTH_A11Y_KEY = "gc_health_a11y"
     const val FRAGMENT_HEALTH_NOTIF_KEY = "gc_health_notif"
     const val FRAGMENT_HEALTH_FINE_LOC_KEY = "gc_health_fine_loc"
@@ -162,6 +164,7 @@ object GigCompanionBridge {
         pendingAcceptedOffers: List<PendingAcceptedOfferAction> = emptyList(),
         health: CaptureHealthSnapshot? = null,
         overlayActive: Boolean = false,
+        pendingCompletedOrders: List<BridgedOrderCompletionAction> = emptyList(),
     ): String {
         val parts = mutableListOf(
             "$FRAGMENT_SHIFT_ACTIVE_KEY=${if (snapshot.isActive) "1" else "0"}",
@@ -244,7 +247,41 @@ object GigCompanionBridge {
             }
             parts.add("$FRAGMENT_PENDING_OFFERS_KEY=${urlEncode(offersJson)}")
         }
+        if (pendingCompletedOrders.isNotEmpty()) {
+            val completedJson = serializeCompletedOrdersPayload(pendingCompletedOrders.takeLast(25))
+            parts.add("$FRAGMENT_COMPLETED_ORDERS_KEY=${urlEncode(completedJson)}")
+        }
         return parts.joinToString("&")
+    }
+
+    /**
+     * Pure-Kotlin compact JSON serializer for bridged [BridgedOrderCompletionAction] entries
+     * safe for URL hash fragments (`#gc_completed_orders=...`) and delegation service bundles.
+     */
+    fun serializeCompletedOrdersPayload(items: List<BridgedOrderCompletionAction>): String {
+        return items.joinToString(prefix = "[", postfix = "]") { item ->
+            buildString {
+                append("{\"dedupeKey\":").append(jsonQuote(item.dedupeKey))
+                if (!item.shiftId.isNullOrBlank()) {
+                    append(",\"shiftId\":").append(jsonQuote(item.shiftId))
+                }
+                append(",\"platform\":").append(jsonQuote(item.platform.ifBlank { "DoorDash" }))
+                append(",\"totalPay\":").append(String.format(Locale.US, "%.2f", item.totalPay))
+                if (item.basePay != null) {
+                    append(",\"basePay\":").append(String.format(Locale.US, "%.2f", item.basePay))
+                }
+                if (item.tip != null) {
+                    append(",\"tip\":").append(String.format(Locale.US, "%.2f", item.tip))
+                }
+                if (item.distanceMiles != null) {
+                    append(",\"distanceMiles\":").append(String.format(Locale.US, "%.2f", item.distanceMiles))
+                }
+                append(",\"orderCount\":").append(item.orderCount.coerceAtLeast(1))
+                append(",\"completedAt\":").append(item.completedAt)
+                append(",\"updatedAt\":").append(maxOf(item.completedAt, item.updatedAt))
+                append('}')
+            }
+        }
     }
 
     private val MANAGED_SHIFT_FRAGMENT_KEYS = setOf(
@@ -261,6 +298,7 @@ object GigCompanionBridge {
         FRAGMENT_PENDING_TIPS_KEY,
         FRAGMENT_PENDING_NOTES_KEY,
         FRAGMENT_PENDING_OFFERS_KEY,
+        FRAGMENT_COMPLETED_ORDERS_KEY,
         FRAGMENT_HEALTH_A11Y_KEY,
         FRAGMENT_HEALTH_NOTIF_KEY,
         FRAGMENT_HEALTH_FINE_LOC_KEY,
@@ -301,6 +339,7 @@ object GigCompanionBridge {
         pendingAcceptedOffers: List<PendingAcceptedOfferAction> = emptyList(),
         health: CaptureHealthSnapshot? = null,
         overlayActive: Boolean = false,
+        pendingCompletedOrders: List<BridgedOrderCompletionAction> = emptyList(),
     ): Uri {
         val sections = mutableListOf<String>()
         val rawExisting = baseUri.encodedFragment.orEmpty().trim()
@@ -336,6 +375,7 @@ object GigCompanionBridge {
                     pendingAcceptedOffers = pendingAcceptedOffers,
                     health = health,
                     overlayActive = overlayActive,
+                    pendingCompletedOrders = pendingCompletedOrders,
                 ),
             )
         }

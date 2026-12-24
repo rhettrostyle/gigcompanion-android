@@ -186,6 +186,16 @@ class GigScreenReaderService : AccessibilityService() {
         super.onServiceConnected()
         activeServiceRef = WeakReference(this)
         AutoCaptureDiagnostics.setAccessibilityBound(true)
+        offerStateTracker.onOrderCompletionEnriched = { dedupeKey, enrichedSummary ->
+            ShiftStateStore.upsertCompletedOrderBreakdown(
+                context = this,
+                dedupeKey = dedupeKey,
+                summary = enrichedSummary,
+            )
+            if (FloatingQuickMenuManager.isGigCompanionForegrounded()) {
+                FloatingQuickMenuManager.syncOverlayStateToTwa(this, force = true)
+            }
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -283,6 +293,9 @@ class GigScreenReaderService : AccessibilityService() {
                 context = this,
                 summary = resolvedEvent.completionSummary,
             )
+            if (FloatingQuickMenuManager.isGigCompanionForegrounded()) {
+                FloatingQuickMenuManager.syncOverlayStateToTwa(this, force = true)
+            }
             val totalStr = resolvedEvent.completionSummary.offerPayout
                 ?.let { String.format(Locale.US, "$%.2f", it) }
                 ?: "summary"
@@ -295,7 +308,11 @@ class GigScreenReaderService : AccessibilityService() {
             ShiftStateStore.recordOrderCompletion(
                 context = this,
                 summary = resolvedEvent.orderCompletion,
+                reconciledMiles = resolvedEvent.offer.miles,
             )
+            if (FloatingQuickMenuManager.isGigCompanionForegrounded()) {
+                FloatingQuickMenuManager.syncOverlayStateToTwa(this, force = true)
+            }
             val totalStr = resolvedEvent.orderCompletion.payoutUsd
                 ?.let { String.format(Locale.US, "$%.2f", it) }
                 ?: "summary"

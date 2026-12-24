@@ -72,6 +72,9 @@ class OfferStateTracker(
     private val orderCompletionLedger = ArrayList<OrderCompletionLedgerEntry>()
     private var activeShiftTotals = ActiveShiftTotals()
 
+    @Volatile
+    var onOrderCompletionEnriched: ((dedupeKey: String, summary: OrderCompletionSummary) -> Unit)? = null
+
     fun onNotification(payload: NotificationPayload): OfferSnapshot? {
         val parser = registry.parserForPackage(payload.packageName) ?: return null
         val snapshot = parser.parseNotification(payload) ?: return null
@@ -543,6 +546,7 @@ class OfferStateTracker(
         )
         if (mergedSummary != current.summary) {
             orderCompletionLedger[idx] = current.copy(summary = mergedSummary)
+            onOrderCompletionEnriched?.invoke(dedupeKey, mergedSummary)
         }
     }
 
@@ -561,6 +565,17 @@ class OfferStateTracker(
         )
         if (mergedSummary != current.summary) {
             completedLedger[idx] = current.copy(summary = mergedSummary)
+            val normalizedMerged = mergedSummary.toOrderCompletionSummary()
+            val ordIdx = orderCompletionLedger.indexOfLast {
+                it.summary.gigPlatform == GigPlatform.DOORDASH &&
+                    it.completedAtMs == current.completedAtMs
+            }
+            if (ordIdx >= 0) {
+                orderCompletionLedger[ordIdx] = orderCompletionLedger[ordIdx].copy(
+                    summary = normalizedMerged,
+                )
+            }
+            onOrderCompletionEnriched?.invoke(dedupeKey, normalizedMerged)
         }
     }
 

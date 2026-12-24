@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import app.thegigcompanion.capture.DoorDashCompletionSummary
 import app.thegigcompanion.capture.OfferSnapshot
 import app.thegigcompanion.capture.OrderCompletionSummary
+import app.thegigcompanion.capture.toOrderCompletionSummary
 import app.thegigcompanion.capture.overlay.OfferOverlayMapper
 import java.util.UUID
 
@@ -434,6 +435,7 @@ object ShiftStateStore {
 
         val newShiftId = "shift_${UUID.randomUUID().toString().replace("-", "").take(12)}"
         ShiftPendingActionsStore.clearShiftOffers(context)
+        ShiftPendingActionsStore.clearCompletedOrders(context)
         prefs(context).edit()
             .putBoolean(KEY_ACTIVE, true)
             .putBoolean(KEY_WELCOME_COMPLETED, true)
@@ -812,6 +814,27 @@ object ShiftStateStore {
             editor.putLong(KEY_OFFER_PAYOUT_BITS, updated.activeOffer.payoutUsd.toRawBits())
         }
         editor.apply()
+        val normalized = summary.toOrderCompletionSummary()
+        val bridgedTotal = normalized.payoutUsd ?: summary.dashTotal?.takeIf { it > 0.0 }
+        if (bridgedTotal != null && bridgedTotal > 0.0) {
+            ShiftPendingActionsStore.upsertCompletedOrder(
+                context = context,
+                item = BridgedOrderCompletionAction(
+                    dedupeKey = summary.dedupeKey,
+                    shiftId = current.shiftId,
+                    platform = normalized.platform,
+                    totalPay = bridgedTotal,
+                    basePay = normalized.basePayUsd,
+                    tip = normalized.tipUsd,
+                    distanceMiles = current.activeOffer
+                        ?.takeIf { it.platform.equals("DoorDash", ignoreCase = true) && it.miles > 0.0 }
+                        ?.miles,
+                    orderCount = normalized.orderCount,
+                    completedAt = summary.capturedAtMs,
+                    updatedAt = summary.capturedAtMs,
+                ),
+            )
+        }
         return read(context)
     }
 
@@ -854,6 +877,7 @@ object ShiftStateStore {
     fun recordOrderCompletion(
         context: Context,
         summary: OrderCompletionSummary,
+        reconciledMiles: Double? = null,
     ): ShiftSnapshot {
         val current = read(context)
         if (!current.isActive) return current
@@ -866,7 +890,60 @@ object ShiftStateStore {
             editor.putLong(KEY_OFFER_PAYOUT_BITS, updated.activeOffer.payoutUsd.toRawBits())
         }
         editor.apply()
+        val bridgedTotal = summary.payoutUsd
+            ?: summary.basePayUsd?.let { it + (summary.tipUsd ?: 0.0) }
+        if (bridgedTotal != null && bridgedTotal > 0.0) {
+            ShiftPendingActionsStore.upsertCompletedOrder(
+                context = context,
+                item = BridgedOrderCompletionAction(
+                    dedupeKey = summary.dedupeKey,
+                    shiftId = current.shiftId,
+                    platform = summary.platform,
+                    totalPay = bridgedTotal,
+                    basePay = summary.basePayUsd,
+                    tip = summary.tipUsd,
+                    distanceMiles = summary.distanceMiles ?: reconciledMiles,
+                    orderCount = summary.orderCount,
+                    completedAt = summary.capturedAtMs,
+                    updatedAt = summary.capturedAtMs,
+                ),
+            )
+        }
         return read(context)
+    }
+
+    /**
+     * Enriches an already-bridged order completion in place (e.g., when the driver expands
+     * base/tip breakdown on a repeated redraw) without double-counting native shift totals.
+     */
+    @Synchronized
+    fun upsertCompletedOrderBreakdown(
+        context: Context,
+        dedupeKey: String,
+        summary: OrderCompletionSummary,
+        updatedAtMs: Long = System.currentTimeMillis(),
+    ) {
+        val current = read(context)
+        if (!current.isActive) return
+        val bridgedTotal = summary.payoutUsd
+            ?: summary.basePayUsd?.let { it + (summary.tipUsd ?: 0.0) }
+            ?: return
+        if (bridgedTotal <= 0.0) return
+        ShiftPendingActionsStore.upsertCompletedOrder(
+            context = context,
+            item = BridgedOrderCompletionAction(
+                dedupeKey = dedupeKey,
+                shiftId = current.shiftId,
+                platform = summary.platform,
+                totalPay = bridgedTotal,
+                basePay = summary.basePayUsd,
+                tip = summary.tipUsd,
+                distanceMiles = summary.distanceMiles,
+                orderCount = summary.orderCount,
+                completedAt = summary.capturedAtMs,
+                updatedAt = maxOf(summary.capturedAtMs, updatedAtMs),
+            ),
+        )
     }
 
     @Synchronized
