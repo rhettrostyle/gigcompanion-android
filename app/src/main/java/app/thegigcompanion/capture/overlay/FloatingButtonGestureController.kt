@@ -13,6 +13,17 @@ sealed class DoubleTapToggleAction {
     data class ReturnToGigApp(val targetPackages: List<String>) : DoubleTapToggleAction()
 }
 
+enum class FloatingButtonVisualMode {
+    GIGCOMPANION_DEFAULT,
+    RETURN_TO_GIG_APP,
+}
+
+data class FloatingButtonVisualState(
+    val mode: FloatingButtonVisualMode,
+    val targetGigAppCandidates: List<String>,
+    val contentDescription: String,
+)
+
 /**
  * Pure, unit-testable smart toggle state machine for double-tapping the floating shortcut button
  * between the active gig app (e.g., DoorDash Dasher) and GigCompanion.
@@ -73,17 +84,36 @@ class DoubleTapAppToggleController(
         return isGigCompanionSessionForeground
     }
 
+    fun resolveReturnTargetPackages(): List<String> {
+        val saved = lastGigAppPackage
+        return if (saved != null) {
+            listOf(saved)
+        } else {
+            listOf(DEFAULT_FALLBACK_GIG_APP_PACKAGE, DOORDASH_PLAY_PACKAGE)
+        }
+    }
+
+    fun resolveVisualState(currentForegroundPackage: String? = null): FloatingButtonVisualState {
+        return if (isGigCompanionInForeground(currentForegroundPackage)) {
+            FloatingButtonVisualState(
+                mode = FloatingButtonVisualMode.RETURN_TO_GIG_APP,
+                targetGigAppCandidates = resolveReturnTargetPackages(),
+                contentDescription = CD_RETURN_TO_GIG_APP,
+            )
+        } else {
+            FloatingButtonVisualState(
+                mode = FloatingButtonVisualMode.GIGCOMPANION_DEFAULT,
+                targetGigAppCandidates = emptyList(),
+                contentDescription = CD_GIGCOMPANION_QUICK_ACTIONS,
+            )
+        }
+    }
+
     fun onDoubleTap(currentForegroundPackage: String?): DoubleTapToggleAction {
         val normalized = currentForegroundPackage?.trim()?.ifEmpty { null }
         if (isGigCompanionInForeground(normalized)) {
             isGigCompanionSessionForeground = false
-            val saved = lastGigAppPackage
-            val candidates = if (saved != null) {
-                listOf(saved)
-            } else {
-                listOf(DEFAULT_FALLBACK_GIG_APP_PACKAGE, DOORDASH_PLAY_PACKAGE)
-            }
-            return DoubleTapToggleAction.ReturnToGigApp(candidates)
+            return DoubleTapToggleAction.ReturnToGigApp(resolveReturnTargetPackages())
         }
 
         if (normalized != null && normalized != gigCompanionPackage && isKnownGigApp(normalized)) {
@@ -103,6 +133,8 @@ class DoubleTapAppToggleController(
         const val DEFAULT_FALLBACK_GIG_APP_PACKAGE = "com.dd.driver"
         const val DOORDASH_PLAY_PACKAGE = "com.doordash.driverapp"
         const val NO_PREVIOUS_GIG_APP_TOAST = "No previous gig app found"
+        const val CD_GIGCOMPANION_QUICK_ACTIONS = "GigCompanion quick actions"
+        const val CD_RETURN_TO_GIG_APP = "Double-tap to return to previous gig app"
 
         private val TWA_BROWSER_PACKAGES = setOf(
             "com.android.chrome",

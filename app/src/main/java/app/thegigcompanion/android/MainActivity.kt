@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.view.View
 import android.widget.ImageButton
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -124,15 +125,27 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun launchTwaShiftTabAndFinish() {
-        val cachedFix = NativeLocationHelper.readCachedShiftFix(this)
-        GigCompanionBridge.openTwa(
-            context = this,
-            uri = Uri.parse(GigCompanionBridge.PWA_APP_URL),
-            nativeFix = cachedFix,
-        )
-        finish()
-        @Suppress("DEPRECATION")
-        overridePendingTransition(0, 0)
+        val cachedFix = try {
+            NativeLocationHelper.readCachedShiftFix(this)
+        } catch (_: Exception) {
+            null
+        }
+        try {
+            GigCompanionBridge.openTwa(
+                context = this,
+                uri = Uri.parse(GigCompanionBridge.PWA_APP_URL),
+                nativeFix = cachedFix,
+            )
+            finish()
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        } catch (_: Exception) {
+            Toast.makeText(
+                this,
+                "Unable to launch browser cockpit — check Chrome is enabled",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
     }
 
     private fun applySystemBarInsets(container: View) {

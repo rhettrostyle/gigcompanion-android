@@ -2,8 +2,11 @@ package app.thegigcompanion.capture.overlay
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Outline
 import android.graphics.PixelFormat
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -14,6 +17,7 @@ import android.view.Choreographer
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -41,6 +45,7 @@ import app.thegigcompanion.capture.AutoCaptureDiagnostics
 import app.thegigcompanion.capture.GigScreenReaderService
 import app.thegigcompanion.capture.OverlayScreenBugCapture
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /**
@@ -65,6 +70,7 @@ object FloatingQuickMenuManager {
     private var activeWindowType: Int? = null
 
     private var iconView: View? = null
+    private var iconImageView: ImageView? = null
     private var iconParams: WindowManager.LayoutParams? = null
     private var scrimView: View? = null
     private var menuView: View? = null
@@ -80,20 +86,99 @@ object FloatingQuickMenuManager {
     private var gestureController: FloatingButtonGestureController? = null
     private var pendingSingleTapRunnable: Runnable? = null
     private val doubleTapToggleController = DoubleTapAppToggleController()
+    private val appIconCache = ConcurrentHashMap<String, Drawable>()
 
     val lastGigAppPackage: String?
         get() = doubleTapToggleController.lastGigAppPackage
 
     fun onForegroundPackageChanged(packageName: String?) {
         doubleTapToggleController.onForegroundPackageChanged(packageName)
+        refreshFloatingButtonIcon()
     }
 
     fun markGigCompanionForegrounded() {
         doubleTapToggleController.onGigCompanionForegrounded()
+        refreshFloatingButtonIcon()
     }
 
     fun onGigAppLaunched(packageName: String?) {
         doubleTapToggleController.onGigAppLaunched(packageName)
+        refreshFloatingButtonIcon()
+    }
+
+    /**
+     * Dynamically fetches and caches the installed launcher icon for the target gig app via
+     * `packageManager.getApplicationIcon(pkg)` using the manifest `<queries>` allowlist.
+     * Returns `null` cleanly on `NameNotFoundException` or any lookup error so callers render
+     * the bundled generic return-bag vector fallback instead.
+     */
+    fun resolveDynamicGigAppIcon(
+        context: Context,
+        candidatePackages: List<String>,
+    ): Drawable? {
+        val pm = context.packageManager
+        for (pkg in candidatePackages) {
+            appIconCache[pkg]?.let { return it }
+            val loaded = try {
+                pm.getApplicationIcon(pkg)
+            } catch (_: PackageManager.NameNotFoundException) {
+                null
+            } catch (_: Exception) {
+                null
+            }
+            if (loaded != null) {
+                appIconCache[pkg] = loaded
+                return loaded
+            }
+        }
+        return null
+    }
+
+    fun refreshFloatingButtonIcon() {
+        if (iconView == null) return
+        mainHandler.post {
+            refreshFloatingButtonIconInternal()
+        }
+    }
+
+    private fun refreshFloatingButtonIconInternal() {
+        val ctx = activeContext ?: return
+        val container = iconView ?: return
+        val img = iconImageView ?: return
+        val density = ctx.resources.displayMetrics.density
+        val liveForegroundPkg = GigScreenReaderService.getActiveInstance()?.getCurrentForegroundPackage()
+        val visual = doubleTapToggleController.resolveVisualState(liveForegroundPkg)
+
+        container.contentDescription = visual.contentDescription
+
+        if (visual.mode == FloatingButtonVisualMode.RETURN_TO_GIG_APP) {
+            val dynamicIcon = resolveDynamicGigAppIcon(ctx, visual.targetGigAppCandidates)
+            if (dynamicIcon != null) {
+                img.setPadding(0, 0, 0, 0)
+                img.scaleType = ImageView.ScaleType.CENTER_CROP
+                img.setImageDrawable(dynamicIcon)
+            } else {
+                val pad = (8f * density).toInt()
+                img.setPadding(pad, pad, pad, pad)
+                img.scaleType = ImageView.ScaleType.FIT_CENTER
+                img.setImageResource(R.drawable.ic_return_gig_app)
+            }
+            container.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xF2090D16.toInt())
+                setStroke((2f * density).toInt().coerceAtLeast(2), 0xFF38BDF8.toInt())
+            }
+        } else {
+            val pad = (6f * density).toInt()
+            img.setPadding(pad, pad, pad, pad)
+            img.scaleType = ImageView.ScaleType.CENTER_CROP
+            img.setImageResource(R.mipmap.ic_launcher_round)
+            container.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xF2090D16.toInt())
+                setStroke((2f * density).toInt().coerceAtLeast(2), 0xFF10B981.toInt())
+            }
+        }
     }
 
     private val liveStatusTickRunnable = object : Runnable {
@@ -177,6 +262,7 @@ object FloatingQuickMenuManager {
         val liveForegroundPkg = GigScreenReaderService.getActiveInstance()?.getCurrentForegroundPackage()
         when (val action = doubleTapToggleController.onDoubleTap(liveForegroundPkg)) {
             is DoubleTapToggleAction.OpenGigCompanion -> {
+                refreshFloatingButtonIconInternal()
                 try {
                     context.startActivity(buildOpenGigCompanionIntent(context))
                 } catch (_: Exception) {
@@ -187,6 +273,7 @@ object FloatingQuickMenuManager {
                 val launchIntent = buildReturnToGigAppIntent(context, action.targetPackages)
                 if (launchIntent == null) {
                     doubleTapToggleController.onGigCompanionForegrounded()
+                    refreshFloatingButtonIconInternal()
                     Toast.makeText(
                         context,
                         DoubleTapAppToggleController.NO_PREVIOUS_GIG_APP_TOAST,
@@ -196,8 +283,10 @@ object FloatingQuickMenuManager {
                 }
                 try {
                     context.startActivity(launchIntent)
+                    refreshFloatingButtonIconInternal()
                 } catch (_: Exception) {
                     doubleTapToggleController.onGigCompanionForegrounded()
+                    refreshFloatingButtonIconInternal()
                     Toast.makeText(
                         context,
                         DoubleTapAppToggleController.NO_PREVIOUS_GIG_APP_TOAST,
@@ -241,6 +330,7 @@ object FloatingQuickMenuManager {
             activeWindowType = windowType
             iconView = bubble
             iconParams = params
+            refreshFloatingButtonIconInternal()
         } catch (_: Exception) {
             dismissInternal()
         }
@@ -262,13 +352,23 @@ object FloatingQuickMenuManager {
             scaleType = ImageView.ScaleType.CENTER_CROP
             val pad = (6f * density).toInt()
             setPadding(pad, pad, pad, pad)
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setOval(0, 0, view.width, view.height)
+                }
+            }
+            clipToOutline = true
         }
+        iconImageView = iconImg
+        val insetPx = (5f * density).toInt()
         container.addView(
             iconImg,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT,
-            ),
+            ).apply {
+                setMargins(insetPx, insetPx, insetPx, insetPx)
+            },
         )
 
         val liveDot = View(context).apply {
@@ -1567,6 +1667,7 @@ object FloatingQuickMenuManager {
         val wm = windowManager
         val icon = iconView
         iconView = null
+        iconImageView = null
         iconParams = null
         windowManager = null
         activeContext = null

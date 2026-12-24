@@ -4,6 +4,7 @@ import app.thegigcompanion.android.feedback.FeedbackClient
 import app.thegigcompanion.android.feedback.FeedbackMetadata
 import app.thegigcompanion.android.feedback.FeedbackOfflineQueue
 import app.thegigcompanion.android.feedback.QueuedFeedbackReport
+import app.thegigcompanion.android.location.ShiftServiceStartGuard
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -358,10 +359,84 @@ class FloatingShortcutAndBugReportTest {
         assertTrue(manifestXml.contains("""<package android:name="com.ubercab.driver" />"""))
         assertTrue(manifestXml.contains("""<package android:name="com.instacart.shopper" />"""))
         assertTrue(manifestXml.contains("""<package android:name="com.walmart.sparkdriver" />"""))
+        // TWA provider discovery on Android 11+ requires CustomTabsService + http/https VIEW intents
+        assertTrue(manifestXml.contains("""<action android:name="android.support.customtabs.action.CustomTabsService" />"""))
+        assertTrue(manifestXml.contains("""<data android:scheme="http" />"""))
+        assertTrue(manifestXml.contains("""<data android:scheme="https" />"""))
         assertFalse(
             "Manifest must never request QUERY_ALL_PACKAGES",
             manifestXml.contains("android.permission.QUERY_ALL_PACKAGES"),
         )
+    }
+
+    @Test
+    fun startDrivingAndFgsGuards_preventFreshInstallCrashWithoutPermissions() {
+        // Android 14+ FOREGROUND_SERVICE_LOCATION must never start when both fine & coarse are denied
+        assertFalse(
+            ShiftServiceStartGuard.canStartLocationForegroundService(
+                hasFineLocation = false,
+                hasCoarseLocation = false,
+            ),
+        )
+        assertTrue(
+            ShiftServiceStartGuard.canStartLocationForegroundService(
+                hasFineLocation = true,
+                hasCoarseLocation = false,
+            ),
+        )
+        assertTrue(
+            ShiftServiceStartGuard.canStartLocationForegroundService(
+                hasFineLocation = false,
+                hasCoarseLocation = true,
+            ),
+        )
+        assertEquals(0, ShiftServiceStartGuard.resolveForegroundServiceType(28))
+
+        val moduleDir = resolveAppModuleDir()
+        val bridgeSrc = File(moduleDir, "src/main/java/app/thegigcompanion/android/twa/GigCompanionBridge.kt").readText()
+        val twaSrc = File(moduleDir, "src/main/java/app/thegigcompanion/android/twa/TwaLauncherActivity.kt").readText()
+        val mainSrc = File(moduleDir, "src/main/java/app/thegigcompanion/android/MainActivity.kt").readText()
+        val svcSrc = File(moduleDir, "src/main/java/app/thegigcompanion/android/location/ShiftLocationService.kt").readText()
+
+        assertTrue("openTwa must set FLAG_ACTIVITY_NEW_TASK so LauncherActivity never double-restarts on fresh install", bridgeSrc.contains("addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)"))
+        assertTrue("TwaLauncherActivity must guard launchTwa() against missing Custom Tabs providers", twaSrc.contains("override fun launchTwa()"))
+        assertTrue("MainActivity must guard openTwa() before finish()", mainSrc.contains("Unable to launch browser cockpit"))
+        assertTrue("ShiftLocationService must check ShiftServiceStartGuard before startForeground", svcSrc.contains("ShiftServiceStartGuard.canStartLocationForegroundService"))
+    }
+
+    @Test
+    fun floatingButtonVisualState_switchesToDynamicGigAppIconInsideGigCompanionWithFallback() {
+        val toggle = DoubleTapAppToggleController()
+
+        // Outside GigCompanion (e.g., Dasher foreground) -> standard GigCompanion icon
+        toggle.onForegroundPackageChanged("com.dd.driver")
+        val inDasher = toggle.resolveVisualState("com.dd.driver")
+        assertEquals(FloatingButtonVisualMode.GIGCOMPANION_DEFAULT, inDasher.mode)
+        assertTrue(inDasher.targetGigAppCandidates.isEmpty())
+        assertEquals("GigCompanion quick actions", inDasher.contentDescription)
+
+        // Inside GigCompanion after coming from Dasher -> return-to-gig-app icon targeting com.dd.driver
+        toggle.onGigCompanionForegrounded()
+        val inAppWithSaved = toggle.resolveVisualState("app.thegigcompanion.android")
+        assertEquals(FloatingButtonVisualMode.RETURN_TO_GIG_APP, inAppWithSaved.mode)
+        assertEquals(listOf("com.dd.driver"), inAppWithSaved.targetGigAppCandidates)
+        assertEquals("Double-tap to return to previous gig app", inAppWithSaved.contentDescription)
+
+        // Inside GigCompanion with no saved gig app -> defaults to com.dd.driver (+ Play ID fallback)
+        toggle.reset()
+        toggle.onGigCompanionForegrounded()
+        val inAppDefault = toggle.resolveVisualState("app.thegigcompanion.android")
+        assertEquals(FloatingButtonVisualMode.RETURN_TO_GIG_APP, inAppDefault.mode)
+        assertEquals(listOf("com.dd.driver", "com.doordash.driverapp"), inAppDefault.targetGigAppCandidates)
+
+        val moduleDir = resolveAppModuleDir()
+        val quickMenuSrc = File(moduleDir, "src/main/java/app/thegigcompanion/capture/overlay/FloatingQuickMenuManager.kt").readText()
+        val fallbackDrawable = File(moduleDir, "src/main/res/drawable/ic_return_gig_app.xml")
+
+        assertTrue("FloatingQuickMenuManager must load gig app icon dynamically at runtime", quickMenuSrc.contains("getApplicationIcon(pkg)"))
+        assertTrue("FloatingQuickMenuManager must cache loaded Drawables in memory", quickMenuSrc.contains("appIconCache"))
+        assertTrue("Bundled generic fallback vector drawable must exist", fallbackDrawable.exists())
+        assertTrue("Fallback vector must be referenced when getApplicationIcon fails", quickMenuSrc.contains("R.drawable.ic_return_gig_app"))
     }
 
     private fun resolveAppModuleDir(): File {

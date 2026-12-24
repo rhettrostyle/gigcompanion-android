@@ -3,6 +3,7 @@ package app.thegigcompanion.android.twa
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import app.thegigcompanion.android.auto.CarAlertCoordinator
 import app.thegigcompanion.android.data.DoorstepPinStore
 import app.thegigcompanion.android.location.ActiveOfferSnapshot
@@ -63,6 +64,42 @@ class TwaLauncherActivity : LauncherActivity() {
 
     override fun shouldLaunchImmediately(): Boolean {
         return !awaitingNativeGpsFetch
+    }
+
+    override fun launchTwa() {
+        try {
+            super.launchTwa()
+        } catch (_: Exception) {
+            // Graceful fallback if no Custom Tabs / TWA provider is available on device
+            val fallbackUri = try {
+                getLaunchingUrl()
+            } catch (_: Exception) {
+                Uri.parse(GigCompanionBridge.PWA_APP_URL)
+            }
+            val browserIntent = Intent(Intent.ACTION_VIEW, fallbackUri).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val resolved = packageManager
+                .queryIntentActivities(browserIntent, 0)
+                .firstOrNull { it.activityInfo?.packageName != packageName }
+            if (resolved != null) {
+                browserIntent.setPackage(resolved.activityInfo.packageName)
+                try {
+                    startActivity(browserIntent)
+                    finish()
+                    return
+                } catch (_: Exception) {
+                    // Fall through to toast
+                }
+            }
+            Toast.makeText(
+                this,
+                "Please enable Chrome or a web browser to open GigCompanion",
+                Toast.LENGTH_LONG,
+            ).show()
+            finish()
+        }
     }
 
     override fun getLaunchingUrl(): Uri {

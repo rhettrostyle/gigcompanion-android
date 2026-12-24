@@ -452,9 +452,9 @@ object GigCompanionBridge {
             if (!quickAction.isNullOrBlank()) {
                 putExtra(EXTRA_QUICK_ACTION, quickAction.trim())
             }
-            if (context !is android.app.Activity) {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
+            // Always set FLAG_ACTIVITY_NEW_TASK so androidbrowserhelper's LauncherActivity.restartInNewTask()
+            // never finishes and re-launches TwaLauncherActivity in a competing task on fresh install.
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
     }

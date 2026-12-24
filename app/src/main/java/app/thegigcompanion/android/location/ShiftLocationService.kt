@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -33,6 +34,26 @@ import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
 import java.util.Locale
+
+/**
+ * Pure, unit-testable preflight guard for Android 14+ (API 34+) `FOREGROUND_SERVICE_LOCATION`
+ * compliance. Prevents calling `startForeground(..., FOREGROUND_SERVICE_TYPE_LOCATION)` when
+ * neither fine nor coarse location permission is granted, avoiding uncaught `SecurityException`.
+ */
+object ShiftServiceStartGuard {
+    fun canStartLocationForegroundService(
+        hasFineLocation: Boolean,
+        hasCoarseLocation: Boolean,
+    ): Boolean = hasFineLocation || hasCoarseLocation
+
+    fun resolveForegroundServiceType(sdkInt: Int): Int {
+        return if (sdkInt >= Build.VERSION_CODES.Q) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        } else {
+            0
+        }
+    }
+}
 
 /**
  * Continuous foreground GPS shift mileage service (`FOREGROUND_SERVICE_LOCATION`).
@@ -138,13 +159,34 @@ class ShiftLocationService : Service() {
             ACTION_START_SHIFT, null -> {
                 announcedArrivalPinIds.clear()
                 val platform = intent?.getStringExtra(EXTRA_PLATFORM) ?: "Multi-App"
+                val hasFine = ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                ) == PackageManager.PERMISSION_GRANTED
+                val hasCoarse = ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!ShiftServiceStartGuard.canStartLocationForegroundService(hasFine, hasCoarse)) {
+                    // Android 14+ throws SecurityException if FOREGROUND_SERVICE_TYPE_LOCATION starts without location permission.
+                    isTrackingActive = false
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 val snapshot = ShiftStateStore.startShift(this, platform)
                 isTrackingActive = true
                 ShiftReminderNotifier.ensureChannel(this)
-                startForegroundWithNotification(snapshot)
+                if (!startForegroundWithNotification(snapshot)) {
+                    stopTrackingAndShutdown()
+                    return START_NOT_STICKY
+                }
                 startLocationUpdates()
                 startPeriodicCheckLoop()
-                FloatingQuickMenuManager.show(this, isShiftActive = true)
+                try {
+                    FloatingQuickMenuManager.show(this, isShiftActive = true)
+                } catch (_: Exception) {
+                    // Overlay permission is optional; never crash the GPS shift service
+                }
                 return START_STICKY
             }
             else -> return START_STICKY
@@ -170,14 +212,19 @@ class ShiftLocationService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun startForegroundWithNotification(snapshot: ShiftSnapshot) {
-        val notification = buildNotification(snapshot)
-        val serviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-        } else {
-            0
+    private fun startForegroundWithNotification(snapshot: ShiftSnapshot): Boolean {
+        return try {
+            val notification = buildNotification(snapshot)
+            val serviceType = ShiftServiceStartGuard.resolveForegroundServiceType(Build.VERSION.SDK_INT)
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, serviceType)
+            true
+        } catch (_: SecurityException) {
+            false
+        } catch (_: IllegalStateException) {
+            false
+        } catch (_: Exception) {
+            false
         }
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, serviceType)
     }
 
     private fun startLocationUpdates() {
@@ -335,12 +382,33 @@ class ShiftLocationService : Service() {
         // ~100 meters (0.062 mi) arrival geofence for spoken doorstep gate-note readouts
         private const val ARRIVAL_GEOFENCE_MILES = 0.062
 
-        fun start(context: Context, platform: String = "Multi-App") {
+        fun start(context: Context, platform: String = "Multi-App"): Boolean {
+            if (!NativeLocationHelper.hasLocationPermission(context)) {
+                try {
+                    Toast.makeText(
+                        context.applicationContext,
+                        "Grant Location permission in Companion Settings for background shift GPS",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                } catch (_: Exception) {
+                    // Ignore non-UI context toast failures
+                }
+                return false
+            }
             val intent = Intent(context, ShiftLocationService::class.java).apply {
                 action = ACTION_START_SHIFT
                 putExtra(EXTRA_PLATFORM, platform)
             }
-            ContextCompat.startForegroundService(context, intent)
+            return try {
+                ContextCompat.startForegroundService(context, intent)
+                true
+            } catch (_: SecurityException) {
+                false
+            } catch (_: IllegalStateException) {
+                false
+            } catch (_: Exception) {
+                false
+            }
         }
 
         fun stop(context: Context) {

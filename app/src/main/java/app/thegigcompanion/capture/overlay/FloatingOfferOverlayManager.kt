@@ -115,10 +115,14 @@ object FloatingOfferOverlayManager {
         if (context is AccessibilityService) {
             return WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
         }
-        val canDraw = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            Settings.canDrawOverlays(context)
-        } else {
-            true
+        val canDraw = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                Settings.canDrawOverlays(context)
+            } else {
+                true
+            }
+        } catch (_: Exception) {
+            false
         }
         return if (canDraw) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
