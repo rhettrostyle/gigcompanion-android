@@ -2,6 +2,23 @@
 
 All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) are documented in this file.
 
+## [Unreleased] — v1.3.0 (Build 17 — `feat/v1.3-auto-capture`)
+
+### Added
+- **Minimal Welcome Launch Screen & Dedicated Companion Settings:** Streamlined `MainActivity` (`activity_main.xml`) into a centered launch screen with the GigCompanion logo, local zero-login greeting (`Welcome` / `Welcome, <name>`), a single **Start Driving** button, and a top-right Settings gear opening dedicated `CompanionSettingsActivity` (`activity_companion_settings.xml`) housing Vehicle Preset, Voice & Android Auto, shift-prompt toggle, and Accessibility prominent disclosure + live toggles.
+- **Smart Double-Tap Floating Shortcut Toggle & Dynamic Gig-App Icon:** Added `FloatingButtonGestureController` and `DoubleTapAppToggleController` so double-tapping outside GigCompanion saves `lastGigAppPackage` and brings GigCompanion to the foreground, while double-tapping inside GigCompanion returns straight to the last active gig app (with graceful fallback toast). When inside GigCompanion, the floating button dynamically renders the cached launcher icon of the target installed gig app via `packageManager.getApplicationIcon` with a bundled generic delivery-bag/return-arrow vector fallback (`ic_return_gig_app.xml`).
+- **Inline Overlay "Report Bug", Pin Note Modal & Share (`X/5`) Actions:** Added **Report Bug** inside the expanded floating menu (temporarily hides overlays for one frame, captures API 30+ `AccessibilityService.takeScreenshot()` + PII-sanitized `AccessibilityNodeInfo` tree dump + device/parser metadata, opens a focusable inline note modal, and submits/queues via `FeedbackClient`), upgraded **Pin** to open an inline note modal attached to the dropped pin, and added **Share** (`OverlayShareHelper.kt`) for zero-PII `?ref=<zone_slug>` 30-mile zone invites and Shift Brag Cards.
+- **Pause / Resume GPS Overlay Toggle:** Added an inline **Pause GPS / Resume GPS** control to the native floating menu alongside **Pin**, **Share**, **Snap Receipt**, **+ Cash Tip**, **Report Bug**, **End Shift**, and **Switch App**.
+- **Android 11+ `<queries>` Package Visibility:** Declared explicit `<queries>` entries in `AndroidManifest.xml` for supported gig apps (`com.dd.driver`, `com.doordash.driverapp`, `com.ubercab.driver`, `com.instacart.shopper`, `com.walmart.sparkdriver`), `CustomTabsService`, and `http`/`https` without using `QUERY_ALL_PACKAGES`.
+
+### Changed
+- **Floating Shortcut Menu Cleanup:** Removed the standalone `Quick Note` button from the expanded floating menu in favor of the inline Pin note flow and unified native quick-action controls.
+
+### Fixed
+- **Unified Single Floating Menu & Live `gc_overlay_active` Sync (`v10` / `v11`):** Emitted `gc_overlay_active=1|0` strictly from `FloatingQuickMenuManager.isShowing()` on overlay attach/detach, TWA resume, and delegation—even while Background Shift GPS is paused—eliminating duplicate or missing floating bubbles inside active shifts.
+- **Zero-Bounce TWA Bridge:** Added translucent `BridgeDispatchActivity` and `ShiftBridgeActionProcessor` so web cockpit actions (`Start Shift`, `Pin This Spot`, shift sync) run in the background without bouncing users back over the TWA onto `MainActivity`.
+- **Fresh-Install "Start Driving" Crash & Welcome Screen Restore (`v8` / `v9`):** Added `Intent.FLAG_ACTIVITY_NEW_TASK` and safe fallbacks in `GigCompanionBridge.openTwa` / `TwaLauncherActivity` / `MainActivity`, guarded Android 14+ `startForegroundService` and `FOREGROUND_SERVICE_TYPE_LOCATION` via `ShiftServiceStartGuard`, and restored the simplified Welcome launch screen on normal app opens (`117/117` unit tests passing).
+
 ## [1.3.0] (Build 17 — `feat/v1.3-auto-capture`) — 2026-12-22
 
 ### Milestone v1.3 — Read-Only Multi-App Offer Capture, Floating Offer Overlay & In-App Feedback
