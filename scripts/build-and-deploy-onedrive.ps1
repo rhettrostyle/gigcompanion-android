@@ -11,7 +11,9 @@
        `C:\Users\rhett\OneDrive\GigCompanion-Builds\GigCompanion-v<versionName>-b<versionCode>-debug.apk`.
     5. Rotates any previous APK from Cloudflare R2 `latest/` to `archive/` and uploads the new versioned APK
        to R2 `latest/` via `wrangler r2 object put --remote`.
-    6. Prints the new live OneDrive path, confirms `Archive\` contents, and confirms the live `/download` status.
+    6. Optionally posts a Discord release embed to `$env:DISCORD_BUILDS_WEBHOOK_URL` after R2 upload succeeds
+       (skips gracefully if the env var is not set; keep distinct from the bot's polling channel to avoid duplicates).
+    7. Prints the new live OneDrive path, confirms `Archive\` contents, and confirms the live `/download` status.
 #>
 [CmdletBinding()]
 param(
@@ -236,6 +238,7 @@ if ($archivedApks.Count -gt 5) {
 }
 
 # Confirm live /download endpoint
+$liveManifest = $null
 try {
     $liveManifest = Invoke-RestMethod -Uri "$DownloadBaseUrl/download/manifest.json" -Method Get -TimeoutSec 10
     if ($liveManifest.r2_bound -and $null -ne $liveManifest.latest) {
@@ -245,6 +248,53 @@ try {
     }
 } catch {
     Write-Host "    Live /download    : $DownloadBaseUrl/download (manifest check skipped: $($_.Exception.Message); $r2StatusMessage)" -ForegroundColor Yellow
+}
+
+# Optional instant Discord build webhook notification (only after R2 upload succeeds)
+$webhookUrl = $env:DISCORD_BUILDS_WEBHOOK_URL
+if ([string]::IsNullOrWhiteSpace($webhookUrl)) {
+    Write-Host "    Discord Webhook   : Skipped (DISCORD_BUILDS_WEBHOOK_URL not set)" -ForegroundColor DarkGray
+} elseif (-not $r2Published) {
+    Write-Host "    Discord Webhook   : Skipped (R2 upload did not run or did not succeed)" -ForegroundColor DarkGray
+} else {
+    $directApkUrl = if ($null -ne $liveManifest -and $null -ne $liveManifest.latest -and -not [string]::IsNullOrWhiteSpace($liveManifest.latest.downloadPath)) {
+        "$DownloadBaseUrl$($liveManifest.latest.downloadPath)"
+    } else {
+        "$DownloadBaseUrl/download/latest/$([System.Uri]::EscapeDataString($apkFileName))"
+    }
+    $uploadedLabel = if ($null -ne $liveManifest -and $null -ne $liveManifest.latest -and -not [string]::IsNullOrWhiteSpace($liveManifest.latest.uploadedDateLabel)) {
+        [string]$liveManifest.latest.uploadedDateLabel
+    } else {
+        (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm 'UTC'")
+    }
+    $embedPayload = @{
+        username = "GigCompanion Releases"
+        embeds   = @(
+            @{
+                title       = "GigCompanion Android v$versionName (Build $newVersionCode)"
+                url         = "$DownloadBaseUrl/download"
+                description = "A new Android beta build is live on Cloudflare R2 and ready to install."
+                color       = 1096065
+                fields      = @(
+                    @{ name = "Version"; value = "v$versionName"; inline = $true },
+                    @{ name = "Build"; value = "#$newVersionCode"; inline = $true },
+                    @{ name = "Size"; value = "$sizeMb MB"; inline = $true },
+                    @{ name = "Uploaded"; value = $uploadedLabel; inline = $false },
+                    @{ name = "Direct APK"; value = "[$apkFileName]($directApkUrl)"; inline = $false },
+                    @{ name = "Downloads Page"; value = "$DownloadBaseUrl/download"; inline = $false }
+                )
+                footer      = @{ text = "GigCompanion R2 Release Pipeline ($R2Bucket)" }
+                timestamp   = (Get-Date).ToUniversalTime().ToString("o")
+            }
+        )
+    } | ConvertTo-Json -Depth 6
+
+    try {
+        $null = Invoke-RestMethod -Uri $webhookUrl.Trim() -Method Post -ContentType "application/json; charset=utf-8" -Body ([System.Text.Encoding]::UTF8.GetBytes($embedPayload)) -TimeoutSec 15
+        Write-Host "    Discord Webhook   : Sent release embed for v$versionName (Build $newVersionCode)" -ForegroundColor Green
+    } catch {
+        Write-Warning "Discord webhook POST failed (non-fatal; APK is already live): $($_.Exception.Message)"
+    }
 }
 
 Write-Host ""

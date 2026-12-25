@@ -36,7 +36,7 @@ Native Android Kotlin companion for **GigCompanion** ([thegigcompanion.app](http
   ```powershell
   powershell -ExecutionPolicy Bypass -File .\scripts\build-and-deploy-onedrive.ps1
   ```
-  Automatically increments `versionCode` by `+1` in `app/build.gradle.kts`, syncs cross-repo versions (`npm run version:sync`), runs `.\gradlew.bat testDebugUnitTest assembleDebug`, moves previous root `.apk` files into `C:\Users\rhett\OneDrive\GigCompanion-Builds\Archive\`, copies `GigCompanion-v<versionName>-b<versionCode>-debug.apk` to the OneDrive root, and rotates/uploads Cloudflare R2 `gigcompanion-builds` (`latest/` -> `archive/`) for `https://thegigcompanion.app/download`.
+  Automatically increments `versionCode` by `+1` in `app/build.gradle.kts`, syncs cross-repo versions (`npm run version:sync`), runs `.\gradlew.bat testDebugUnitTest assembleDebug`, moves previous root `.apk` files into `C:\Users\rhett\OneDrive\GigCompanion-Builds\Archive\`, copies `GigCompanion-v<versionName>-b<versionCode>-debug.apk` to the OneDrive root, rotates/uploads Cloudflare R2 `gigcompanion-builds` (`latest/` -> `archive/`) for `https://thegigcompanion.app/download`, and optionally posts a Discord release embed if `$env:DISCORD_BUILDS_WEBHOOK_URL` is set (keep distinct from the bot's polling channel to avoid duplicate posts).
 - Run standalone unit tests or signed Play release `.aab`:
   ```bash
   ./gradlew clean testDebugUnitTest assembleDebug
