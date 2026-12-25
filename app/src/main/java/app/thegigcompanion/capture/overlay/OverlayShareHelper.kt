@@ -34,7 +34,7 @@ object OverlayShareHelper {
 
     fun buildZoneUnlockShareMessage(zoneSlug: String): String {
         val safe = resolveCoarseZoneSlug(zoneSlug)
-        return "I'm tracking real active $/hr and $/mi on GigCompanion (zero login required). Join my 30-mile zone so we hit 5/5 drivers and unlock live local pay benchmarks for all of us: https://thegigcompanion.app?ref=$safe"
+        return "I'm tracking real active $/hr and $/mi on GigCompanion (no gig-app login required). Join my 30-mile zone so we hit 5/5 drivers and unlock live local pay benchmarks for all of us: https://thegigcompanion.app?ref=$safe"
     }
 
     fun buildShareTextIntent(shareText: String): Intent {

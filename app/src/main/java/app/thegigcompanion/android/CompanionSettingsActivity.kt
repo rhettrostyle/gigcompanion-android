@@ -63,7 +63,7 @@ import java.util.concurrent.Executors
  * - Opt-in "Prompt to start shift when a gig app opens" toggle (default OFF)
  * - Vehicle Preset (`Gas Car`, `Hybrid`, `EV`, `Scooter`)
  * - Voice & Android Auto controls + gated `Advanced / Debug` mode
- * - Optional local-only greeting name (zero login) & native Photo Picker feedback dialog
+ * - Optional local-only greeting name (no gig-app login required) & native Photo Picker feedback dialog
  *
  * Also handles `gigcompanion://gc-permissions` and `gigcompanion://gc-rerun-setup` deep links
  * directly from the TWA without ever launching [MainActivity].

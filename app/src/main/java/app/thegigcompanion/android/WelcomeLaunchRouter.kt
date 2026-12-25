@@ -17,7 +17,7 @@ data class WelcomeLaunchContext(
 
 /**
  * Pure routing & greeting helpers for the streamlined [MainActivity] Welcome Screen.
- * Zero login required — display names live strictly in local SharedPreferences.
+ * No gig-app login required — display names live strictly in local SharedPreferences.
  */
 object WelcomeLaunchRouter {
     const val MAX_DISPLAY_NAME_LENGTH = 32

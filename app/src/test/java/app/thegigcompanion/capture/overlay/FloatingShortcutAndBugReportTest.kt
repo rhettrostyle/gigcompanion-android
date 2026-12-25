@@ -222,7 +222,7 @@ class FloatingShortcutAndBugReportTest {
         assertEquals("local-zone", OverlayShareHelper.resolveCoarseZoneSlug(null))
 
         val msg = OverlayShareHelper.buildZoneUnlockShareMessage("9vkn42p")
-        assertTrue(msg.contains("zero login required"))
+        assertTrue(msg.contains("no gig-app login required"))
         assertTrue(msg.contains("hit 5/5 drivers"))
         assertTrue(msg.endsWith("https://thegigcompanion.app?ref=9vkn"))
     }

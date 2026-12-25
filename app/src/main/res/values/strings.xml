@@ -2,13 +2,15 @@
 <resources>
     <string name="app_name">GigCompanion</string>
     <string name="welcome_greeting_default">Welcome</string>
+    <string name="no_gig_app_login_required">No Gig-App Login Required</string>
+    <string name="welcome_no_gig_app_login_note">Never asks for your DoorDash, Uber Eats, Instacart, or other gig-app passwords.</string>
     <string name="cta_start_driving">Start Driving</string>
     <string name="cd_companion_settings">Companion Settings</string>
     <string name="cd_back">Back</string>
     <string name="companion_settings_title">Companion Settings</string>
     <string name="companion_settings_subtitle">Native Android &amp; Android Auto controls</string>
     <string name="card_greeting_name_title">Local Greeting Name (Optional)</string>
-    <string name="card_greeting_name_note">Saved only on this device for your Welcome screen. Zero login required.</string>
+    <string name="card_greeting_name_note">Saved only on this device for your Welcome screen. No gig-app login required.</string>
     <string name="hint_local_display_name">First name or driver handle</string>
     <string name="cta_save_name">Save</string>
     <string name="header_badge">GIGCOMPANION</string>

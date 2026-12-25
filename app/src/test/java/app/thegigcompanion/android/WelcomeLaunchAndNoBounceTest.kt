@@ -67,6 +67,8 @@ class WelcomeLaunchAndNoBounceTest {
         assertTrue(mainLayout.contains("android:id=\"@+id/rootContentContainer\""))
         assertTrue(mainLayout.contains("android:id=\"@+id/ivWelcomeLogo\""))
         assertTrue(mainLayout.contains("android:id=\"@+id/tvWelcomeGreeting\""))
+        assertTrue(mainLayout.contains("android:id=\"@+id/tvNoGigAppLoginBadge\""))
+        assertTrue(mainLayout.contains("@string/no_gig_app_login_required"))
         assertTrue(mainLayout.contains("android:id=\"@+id/btnStartDriving\""))
         assertTrue(mainLayout.contains("android:id=\"@+id/btnCompanionSettings\""))
         assertTrue(mainLayout.contains("@string/cta_start_driving"))

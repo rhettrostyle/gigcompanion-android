@@ -582,7 +582,7 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- Local-Only Optional Greeting Name (Zero Login Required) -->
+        <!-- Local-Only Optional Greeting Name (No Gig-App Login Required) -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

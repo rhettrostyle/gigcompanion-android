@@ -52,11 +52,22 @@
             android:textSize="28sp"
             android:textStyle="bold" />
 
+        <TextView
+            android:id="@+id/tvNoGigAppLoginBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center"
+            android:text="@string/no_gig_app_login_required"
+            android:textColor="@color/gc_emerald"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnStartDriving"
             android:layout_width="match_parent"
             android:layout_height="56dp"
-            android:layout_marginTop="32dp"
+            android:layout_marginTop="28dp"
             android:text="@string/cta_start_driving"
             android:textAllCaps="false"
             android:textColor="@color/gc_obsidian_bg"
@@ -64,5 +75,15 @@
             android:textStyle="bold"
             app:backgroundTint="@color/gc_emerald"
             app:cornerRadius="14dp" />
+
+        <TextView
+            android:id="@+id/tvNoGigAppLoginNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:gravity="center"
+            android:text="@string/welcome_no_gig_app_login_note"
+            android:textColor="@color/gc_text_muted"
+            android:textSize="12sp" />
     </LinearLayout>
 </FrameLayout>

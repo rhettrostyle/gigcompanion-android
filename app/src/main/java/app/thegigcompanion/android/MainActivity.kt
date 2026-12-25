@@ -22,7 +22,7 @@ import com.google.android.material.button.MaterialButton
 /**
  * Minimal Welcome Launch Screen for GigCompanion Android:
  * - Always lands drivers on the clean centered Welcome screen on app open (GigCompanion logo,
- *   local zero-login greeting, single "Start Driving" CTA, and top-right gear icon for native
+ *   local greeting with No Gig-App Login Required note, single "Start Driving" CTA, and top-right gear icon for native
  *   [CompanionSettingsActivity]) rather than auto-skipping straight into the full TWA/browser view.
  * - In-shift actions from the web cockpit (`Start Shift`, `Pin This Spot`) and notifications
  *   continue routing via [app.thegigcompanion.android.twa.BridgeDispatchActivity] and
