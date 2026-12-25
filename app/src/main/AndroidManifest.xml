@@ -22,9 +22,6 @@
     <!-- Ongoing shift notification on Android 13+ (API 33+) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- Android Auto Car App Library map templates (PlaceListMapTemplate) -->
-    <uses-permission android:name="androidx.car.app.MAP_TEMPLATES" />
-
     <!-- Optional fallback overlay permission when TYPE_ACCESSIBILITY_OVERLAY is unavailable -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
@@ -217,14 +214,14 @@
             android:name=".location.ShiftLaunchPromptReceiver"
             android:exported="false" />
 
-        <!-- Android Auto Car App Service (POI Category) -->
+        <!-- Android Auto Car App Service (IOT Category — PaneTemplate Shift Status) -->
         <service
             android:name=".auto.GigCompanionCarAppService"
             android:exported="true"
             android:label="@string/app_name">
             <intent-filter>
                 <action android:name="androidx.car.app.CarAppService" />
-                <category android:name="androidx.car.app.category.POI" />
+                <category android:name="androidx.car.app.category.IOT" />
             </intent-filter>
         </service>
 

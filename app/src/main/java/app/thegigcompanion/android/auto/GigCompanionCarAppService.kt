@@ -6,7 +6,7 @@ import androidx.car.app.Session
 import androidx.car.app.validation.HostValidator
 
 /**
- * Android Auto Car App Library entrypoint (`androidx.car.app.category.POI`).
+ * Android Auto Car App Library entrypoint (`androidx.car.app.category.IOT`).
  *
  * Allows all hosts in debug builds for Desktop Head Unit (DHU) and sideloaded
  * Android Auto Developer Mode testing, and uses the official Car App allowlist

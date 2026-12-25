@@ -14,6 +14,7 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 - **Android 11+ `<queries>` Package Visibility:** Declared explicit `<queries>` entries in `AndroidManifest.xml` for supported gig apps (`com.dd.driver`, `com.doordash.driverapp`, `com.ubercab.driver`, `com.instacart.shopper`, `com.walmart.sparkdriver`), `CustomTabsService`, and `http`/`https` without using `QUERY_ALL_PACKAGES`.
 
 ### Changed
+- **Android Auto `IOT` Shift Status Root Screen (`PaneTemplate`):** Switched `GigCompanionCarAppService` in `AndroidManifest.xml` to `androidx.car.app.category.IOT` (with `automotive_app_desc.xml` `<uses name="template" />`, `minCarApiLevel = 1`, and `androidx.car.app:app:1.7.0`) and simplified `DriverCompanionScreen` to a live `PaneTemplate` displaying current shift status (active/inactive), earnings, miles, and order count from `ShiftStateStore` (`ShiftStatusCarSummaryTest.kt`).
 - **Floating Shortcut Menu Cleanup:** Removed the standalone `Quick Note` button from the expanded floating menu in favor of the inline Pin note flow and unified native quick-action controls.
 
 ### Fixed
