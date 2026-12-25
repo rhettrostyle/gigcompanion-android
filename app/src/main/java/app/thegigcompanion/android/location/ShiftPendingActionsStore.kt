@@ -209,6 +209,110 @@ object ShiftPendingActionsStore {
     }
 
     /**
+     * Removes and returns the most recent matching `"accepted"` pending offer for [platform]
+     * in [shiftId] when a reconciled order-completion event supersedes it, preventing the same
+     * delivery from being bridged twice (once as accepted and once as completed).
+     */
+    @Synchronized
+    fun consumeMatchingAcceptedOffer(
+        context: Context,
+        shiftId: String?,
+        platform: String,
+        payoutUsd: Double?,
+    ): PendingAcceptedOfferAction? {
+        val current = readAcceptedOffers(context)
+        val (remaining, matched) = removeMatchingAcceptedOffer(current, shiftId, platform, payoutUsd)
+        if (matched != null) {
+            writeAcceptedOffers(context, remaining)
+        }
+        return matched
+    }
+
+    /**
+     * Prunes any queued offers or completed orders belonging to a stale/different shift ID so
+     * only items for the single active [activeShiftId] remain in storage.
+     */
+    @Synchronized
+    fun pruneStaleShiftItems(context: Context, activeShiftId: String?) {
+        if (activeShiftId.isNullOrBlank()) return
+        val offers = readAcceptedOffers(context)
+        val keptOffers = offers.filter { it.shiftId == null || it.shiftId == activeShiftId }
+        if (keptOffers.size != offers.size) {
+            writeAcceptedOffers(context, keptOffers)
+        }
+        val completed = readCompletedOrders(context)
+        val keptCompleted = completed.filter { it.shiftId == null || it.shiftId == activeShiftId }
+        if (keptCompleted.size != completed.size) {
+            prefs(context).edit()
+                .putString(KEY_COMPLETED_ORDERS_JSON, serializeCompletedOrdersJson(keptCompleted))
+                .apply()
+        }
+    }
+
+    private fun writeAcceptedOffers(context: Context, list: List<PendingAcceptedOfferAction>) {
+        val trimmed = list.takeLast(MAX_QUEUED_ITEMS)
+        val arr = JSONArray()
+        for (entry in trimmed) {
+            arr.put(
+                JSONObject().apply {
+                    put("id", entry.id)
+                    put("shiftId", entry.shiftId ?: JSONObject.NULL)
+                    put("platform", entry.platform)
+                    put("payoutUsd", entry.payoutUsd)
+                    if (entry.miles != null) put("miles", entry.miles)
+                    if (entry.estimatedMinutes != null) put("estimatedMinutes", entry.estimatedMinutes)
+                    if (!entry.merchantName.isNullOrBlank()) put("merchantName", entry.merchantName.take(64))
+                    put("acceptedAtMs", entry.acceptedAtMs)
+                    put("status", entry.status)
+                    if (!entry.stableKey.isNullOrBlank()) put("stableKey", entry.stableKey)
+                },
+            )
+        }
+        prefs(context).edit().putString(KEY_ACCEPTED_OFFERS_JSON, arr.toString()).apply()
+    }
+
+    /**
+     * Pure helper matching and removing the most recent `"accepted"` offer for [platform] in
+     * [shiftId] when a completion arrives for that delivery (prefers close payout match, falls
+     * back to the latest accepted offer for the same platform within the active shift).
+     */
+    fun removeMatchingAcceptedOffer(
+        items: List<PendingAcceptedOfferAction>,
+        shiftId: String?,
+        platform: String,
+        payoutUsd: Double?,
+    ): Pair<List<PendingAcceptedOfferAction>, PendingAcceptedOfferAction?> {
+        val candidates = items.indices.filter { idx ->
+            val item = items[idx]
+            item.status == "accepted" &&
+                item.platform.equals(platform, ignoreCase = true) &&
+                (shiftId.isNullOrBlank() || item.shiftId == null || item.shiftId == shiftId)
+        }
+        if (candidates.isEmpty()) return items to null
+
+        val exactIdx = if (payoutUsd != null && payoutUsd > 0.0) {
+            candidates.lastOrNull { idx ->
+                kotlin.math.abs(items[idx].payoutUsd - payoutUsd) < 0.01
+            }
+        } else {
+            null
+        }
+        // Hidden-tip match: final payout >= accepted payout (typically up to +$50)
+        val hiddenTipIdx = exactIdx ?: if (payoutUsd != null && payoutUsd > 0.0) {
+            candidates.lastOrNull { idx ->
+                val diff = payoutUsd - items[idx].payoutUsd
+                diff >= -0.50 && diff <= 50.0
+            }
+        } else {
+            null
+        }
+        val matchIdx = hiddenTipIdx ?: candidates.last()
+        val matched = items[matchIdx]
+        val remaining = items.filterIndexed { index, _ -> index != matchIdx }
+        return remaining to matched
+    }
+
+    /**
      * Upserts a reconciled order-completion record strictly by [BridgedOrderCompletionAction.dedupeKey].
      * Re-sending the same `dedupeKey` (e.g., delayed base/tip breakdown expansion) updates the
      * existing entry in place and advances `updatedAt` without creating a duplicate row.

@@ -158,7 +158,9 @@ object ShiftStateStore {
     private const val KEY_DECLINED_ORDERS = "declined_orders"
     private const val KEY_LAST_ACCEPTED_OFFER_DEDUPE = "last_accepted_offer_dedupe"
     private const val KEY_LAST_DECLINED_OFFER_DEDUPE = "last_declined_offer_dedupe"
+    private const val KEY_SEEN_COMPLETION_KEYS = "seen_completion_keys_v1"
     private const val KEY_OFFER_OVERLAY_Y_PX = "offer_overlay_y_px"
+    const val COMPLETION_DEDUPE_WINDOW_MS = 120_000L
 
     // Filter out stationary GPS jitter (< ~26 ft) and implausible GPS teleport spikes (> 2 mi / tick)
     private const val MAX_ACCEPTABLE_ACCURACY_METERS = 50f
@@ -424,6 +426,148 @@ object ShiftStateStore {
         return safe
     }
 
+    /**
+     * Pure single-active-shift reconciler: given a list of persisted shift snapshots (e.g., if
+     * a race ever left 2 active rows in storage), collapses them so strictly AT MOST ONE shift
+     * remains active, preserving the canonical active shift ID and highest miles/earnings/orders.
+     */
+    fun enforceSingleActiveShift(shifts: List<ShiftSnapshot>): List<ShiftSnapshot> {
+        val activeIndices = shifts.indices.filter { shifts[it].isActive }
+        if (activeIndices.size <= 1) return shifts
+
+        // Keep the earliest active shift with a non-blank shiftId (or first active row) as canonical
+        val primaryIdx = activeIndices.firstOrNull { !shifts[it].shiftId.isNullOrBlank() } ?: activeIndices.first()
+        var merged = shifts[primaryIdx]
+        for (idx in activeIndices) {
+            if (idx == primaryIdx) continue
+            val dup = shifts[idx]
+            merged = merged.copy(
+                shiftId = merged.shiftId?.ifBlank { null } ?: dup.shiftId,
+                startedAtMs = when {
+                    merged.startedAtMs > 0L && dup.startedAtMs > 0L -> minOf(merged.startedAtMs, dup.startedAtMs)
+                    merged.startedAtMs > 0L -> merged.startedAtMs
+                    else -> dup.startedAtMs
+                },
+                totalMiles = maxOf(merged.totalMiles, dup.totalMiles),
+                earningsUsd = maxOf(merged.earningsUsd, dup.earningsUsd),
+                netPerHourUsd = maxOf(merged.netPerHourUsd, dup.netPerHourUsd),
+                acceptedOrders = maxOf(merged.acceptedOrders, dup.acceptedOrders),
+                declinedOrders = maxOf(merged.declinedOrders, dup.declinedOrders),
+                cashTipsUsd = maxOf(merged.cashTipsUsd, dup.cashTipsUsd),
+            )
+        }
+
+        return shifts.mapIndexedNotNull { idx, item ->
+            when {
+                idx == primaryIdx -> merged
+                item.isActive -> null // Remove duplicate active shift row
+                else -> item
+            }
+        }
+    }
+
+    /**
+     * Pure start-shift guard: if a shift is already active, reuses it (never creating a second
+     * active shift or wiping its totals); otherwise starts a clean single active shift.
+     */
+    fun startOrReuseActiveShift(
+        current: ShiftSnapshot,
+        platform: String = "Multi-App",
+        nowMs: Long = System.currentTimeMillis(),
+        newShiftIdProvider: () -> String = { "shift_${UUID.randomUUID().toString().replace("-", "").take(12)}" },
+    ): ShiftSnapshot {
+        if (current.isActive) {
+            val repairedId = current.shiftId?.trim()?.ifBlank { null } ?: newShiftIdProvider()
+            return if (repairedId != current.shiftId) current.copy(shiftId = repairedId) else current
+        }
+        return current.copy(
+            isActive = true,
+            shiftId = newShiftIdProvider(),
+            platform = platform.ifBlank { "Multi-App" }.take(64),
+            startedAtMs = nowMs,
+            totalMiles = 0.0,
+            earningsUsd = 0.0,
+            netPerHourUsd = 0.0,
+            cashTipsUsd = 0.0,
+            acceptedOrders = 0,
+            declinedOrders = 0,
+            quickNotesCount = 0,
+            fixCount = 0,
+            lastLat = null,
+            lastLng = null,
+            lastGeohash = null,
+            lastFixAtMs = 0L,
+            idleAnchorLat = null,
+            idleAnchorLng = null,
+            idleAnchorAtMs = nowMs,
+            idleReminderSent = false,
+            checkin8hSent = false,
+            checkin12hSent = false,
+        )
+    }
+
+    /**
+     * Builds a stable completion fingerprint combining `(platform, payout, window)` (and for
+     * DoorDash, `(dashTotal, offersAccepted, offerPayout)` excluding ticking `onlineTimeMinutes`)
+     * so repeated Accessibility captures of the same screen never double-count pay or orders.
+     */
+    fun buildCompletionFingerprint(
+        platform: String,
+        payoutUsd: Double?,
+        capturedAtMs: Long,
+        dashTotalUsd: Double? = null,
+        offersAccepted: Int? = null,
+        windowMs: Long = COMPLETION_DEDUPE_WINDOW_MS,
+    ): String {
+        val normPlatform = platform.trim().lowercase(java.util.Locale.US).ifEmpty { "unknown" }
+        val payCents = payoutUsd?.takeIf { it.isFinite() && it >= 0.0 }?.let { kotlin.math.round(it * 100.0).toLong() } ?: -1L
+        if (normPlatform == "doordash" && dashTotalUsd != null && offersAccepted != null) {
+            val dashCents = kotlin.math.round(dashTotalUsd.coerceAtLeast(0.0) * 100.0).toLong()
+            return "fp|doordash|dash=$dashCents|acc=$offersAccepted|pay=$payCents"
+        }
+        val bucket = if (windowMs > 0L) capturedAtMs / windowMs else 0L
+        return "fp|$normPlatform|pay=$payCents|win=$bucket"
+    }
+
+    /**
+     * Pure deduplicated completion check against a set of previously recorded fingerprints/keys.
+     * Also checks the adjacent previous time bucket to protect against window-boundary splits.
+     */
+    fun isDuplicateCompletionFingerprint(
+        seenFingerprints: Set<String>,
+        dedupeKey: String,
+        platform: String,
+        payoutUsd: Double?,
+        capturedAtMs: Long,
+        dashTotalUsd: Double? = null,
+        offersAccepted: Int? = null,
+        windowMs: Long = COMPLETION_DEDUPE_WINDOW_MS,
+    ): Boolean {
+        if (dedupeKey.isNotBlank() && seenFingerprints.contains(dedupeKey)) return true
+        val primaryFp = buildCompletionFingerprint(
+            platform = platform,
+            payoutUsd = payoutUsd,
+            capturedAtMs = capturedAtMs,
+            dashTotalUsd = dashTotalUsd,
+            offersAccepted = offersAccepted,
+            windowMs = windowMs,
+        )
+        if (seenFingerprints.contains(primaryFp)) return true
+        // Also check previous bucket if timestamp is near the start of a bucket
+        if (windowMs > 0L && capturedAtMs >= windowMs) {
+            val prevBucketFp = buildCompletionFingerprint(
+                platform = platform,
+                payoutUsd = payoutUsd,
+                capturedAtMs = capturedAtMs - windowMs,
+                dashTotalUsd = dashTotalUsd,
+                offersAccepted = offersAccepted,
+                windowMs = windowMs,
+            )
+            if (seenFingerprints.contains(prevBucketFp)) return true
+        }
+        return false
+    }
+
     @Synchronized
     fun startShift(
         context: Context,
@@ -431,7 +575,15 @@ object ShiftStateStore {
         nowMs: Long = System.currentTimeMillis(),
     ): ShiftSnapshot {
         val current = read(context)
-        if (current.isActive) return current
+        if (current.isActive) {
+            val repairedId = current.shiftId?.trim()?.ifBlank { null }
+                ?: "shift_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+            if (repairedId != current.shiftId) {
+                prefs(context).edit().putString(KEY_SHIFT_ID, repairedId).apply()
+            }
+            ShiftPendingActionsStore.pruneStaleShiftItems(context, repairedId)
+            return read(context)
+        }
 
         val newShiftId = "shift_${UUID.randomUUID().toString().replace("-", "").take(12)}"
         ShiftPendingActionsStore.clearShiftOffers(context)
@@ -460,6 +612,7 @@ object ShiftStateStore {
             .putBoolean(KEY_CHECKIN_12H_SENT, false)
             .remove(KEY_LAST_ACCEPTED_OFFER_DEDUPE)
             .remove(KEY_LAST_DECLINED_OFFER_DEDUPE)
+            .remove(KEY_SEEN_COMPLETION_KEYS)
             .apply()
         return read(context)
     }
@@ -805,17 +958,64 @@ object ShiftStateStore {
     ): ShiftSnapshot {
         val current = read(context)
         if (!current.isActive) return current
-        val updated = applyDoorDashCompletionSummary(current, summary)
-        val editor = prefs(context).edit()
+
+        val p = prefs(context)
+        val seenKeys = (p.getStringSet(KEY_SEEN_COMPLETION_KEYS, emptySet()) ?: emptySet()).toMutableSet()
+        val normalized = summary.toOrderCompletionSummary()
+        val bridgedTotal = normalized.payoutUsd ?: summary.dashTotal?.takeIf { it > 0.0 }
+        val isDuplicate = isDuplicateCompletionFingerprint(
+            seenFingerprints = seenKeys,
+            dedupeKey = summary.dedupeKey,
+            platform = normalized.platform,
+            payoutUsd = bridgedTotal,
+            capturedAtMs = summary.capturedAtMs,
+            dashTotalUsd = summary.dashTotal,
+            offersAccepted = summary.offersAccepted,
+        )
+        if (isDuplicate) {
+            // Repeated capture on the same DoorDash completion screen: enrich nullable breakdown
+            // in-place without double-counting earnings or order count.
+            upsertCompletedOrderBreakdown(context, summary.dedupeKey, normalized, summary.capturedAtMs)
+            return current
+        }
+
+        // Consume any previously logged pending accepted offer for this DoorDash delivery so
+        // the same order is never counted twice on Android or bridged twice to the TWA cockpit.
+        val consumedAccepted = ShiftPendingActionsStore.consumeMatchingAcceptedOffer(
+            context = context,
+            shiftId = current.shiftId,
+            platform = normalized.platform,
+            payoutUsd = bridgedTotal,
+        )
+        val adjustedCurrent = if (consumedAccepted != null) {
+            current.copy(
+                earningsUsd = (current.earningsUsd - consumedAccepted.payoutUsd).coerceAtLeast(0.0),
+                acceptedOrders = (current.acceptedOrders - 1).coerceAtLeast(0),
+            )
+        } else {
+            current
+        }
+
+        val updated = applyDoorDashCompletionSummary(adjustedCurrent, summary)
+        val fp = buildCompletionFingerprint(
+            platform = normalized.platform,
+            payoutUsd = bridgedTotal,
+            capturedAtMs = summary.capturedAtMs,
+            dashTotalUsd = summary.dashTotal,
+            offersAccepted = summary.offersAccepted,
+        )
+        seenKeys.add(summary.dedupeKey)
+        seenKeys.add(fp)
+
+        val editor = p.edit()
             .putLong(KEY_EARNINGS_BITS, updated.earningsUsd.coerceAtLeast(0.0).toRawBits())
             .putLong(KEY_NET_PER_HR_BITS, updated.netPerHourUsd.toRawBits())
             .putInt(KEY_ACCEPTED_ORDERS, updated.acceptedOrders.coerceAtLeast(0))
+            .putStringSet(KEY_SEEN_COMPLETION_KEYS, seenKeys)
         if (updated.activeOffer != null && updated.activeOffer.payoutUsd != current.activeOffer?.payoutUsd) {
             editor.putLong(KEY_OFFER_PAYOUT_BITS, updated.activeOffer.payoutUsd.toRawBits())
         }
         editor.apply()
-        val normalized = summary.toOrderCompletionSummary()
-        val bridgedTotal = normalized.payoutUsd ?: summary.dashTotal?.takeIf { it > 0.0 }
         if (bridgedTotal != null && bridgedTotal > 0.0) {
             ShiftPendingActionsStore.upsertCompletedOrder(
                 context = context,
@@ -826,9 +1026,10 @@ object ShiftStateStore {
                     totalPay = bridgedTotal,
                     basePay = normalized.basePayUsd,
                     tip = normalized.tipUsd,
-                    distanceMiles = current.activeOffer
-                        ?.takeIf { it.platform.equals("DoorDash", ignoreCase = true) && it.miles > 0.0 }
-                        ?.miles,
+                    distanceMiles = consumedAccepted?.miles
+                        ?: current.activeOffer
+                            ?.takeIf { it.platform.equals("DoorDash", ignoreCase = true) && it.miles > 0.0 }
+                            ?.miles,
                     orderCount = normalized.orderCount,
                     completedAt = summary.capturedAtMs,
                     updatedAt = summary.capturedAtMs,
@@ -881,17 +1082,58 @@ object ShiftStateStore {
     ): ShiftSnapshot {
         val current = read(context)
         if (!current.isActive) return current
-        val updated = applyOrderCompletionSummary(current, summary)
-        val editor = prefs(context).edit()
+
+        val p = prefs(context)
+        val seenKeys = (p.getStringSet(KEY_SEEN_COMPLETION_KEYS, emptySet()) ?: emptySet()).toMutableSet()
+        val bridgedTotal = summary.payoutUsd
+            ?: summary.basePayUsd?.let { it + (summary.tipUsd ?: 0.0) }
+        val isDuplicate = isDuplicateCompletionFingerprint(
+            seenFingerprints = seenKeys,
+            dedupeKey = summary.dedupeKey,
+            platform = summary.platform,
+            payoutUsd = bridgedTotal,
+            capturedAtMs = summary.capturedAtMs,
+            dashTotalUsd = summary.shiftTotalUsd,
+        )
+        if (isDuplicate) {
+            upsertCompletedOrderBreakdown(context, summary.dedupeKey, summary, summary.capturedAtMs)
+            return current
+        }
+
+        val consumedAccepted = ShiftPendingActionsStore.consumeMatchingAcceptedOffer(
+            context = context,
+            shiftId = current.shiftId,
+            platform = summary.platform,
+            payoutUsd = bridgedTotal,
+        )
+        val adjustedCurrent = if (consumedAccepted != null) {
+            current.copy(
+                earningsUsd = (current.earningsUsd - consumedAccepted.payoutUsd).coerceAtLeast(0.0),
+                acceptedOrders = (current.acceptedOrders - 1).coerceAtLeast(0),
+            )
+        } else {
+            current
+        }
+
+        val updated = applyOrderCompletionSummary(adjustedCurrent, summary)
+        val fp = buildCompletionFingerprint(
+            platform = summary.platform,
+            payoutUsd = bridgedTotal,
+            capturedAtMs = summary.capturedAtMs,
+            dashTotalUsd = summary.shiftTotalUsd,
+        )
+        seenKeys.add(summary.dedupeKey)
+        seenKeys.add(fp)
+
+        val editor = p.edit()
             .putLong(KEY_EARNINGS_BITS, updated.earningsUsd.coerceAtLeast(0.0).toRawBits())
             .putLong(KEY_NET_PER_HR_BITS, updated.netPerHourUsd.toRawBits())
             .putInt(KEY_ACCEPTED_ORDERS, updated.acceptedOrders.coerceAtLeast(0))
+            .putStringSet(KEY_SEEN_COMPLETION_KEYS, seenKeys)
         if (updated.activeOffer != null && updated.activeOffer.payoutUsd != current.activeOffer?.payoutUsd) {
             editor.putLong(KEY_OFFER_PAYOUT_BITS, updated.activeOffer.payoutUsd.toRawBits())
         }
         editor.apply()
-        val bridgedTotal = summary.payoutUsd
-            ?: summary.basePayUsd?.let { it + (summary.tipUsd ?: 0.0) }
         if (bridgedTotal != null && bridgedTotal > 0.0) {
             ShiftPendingActionsStore.upsertCompletedOrder(
                 context = context,
@@ -902,7 +1144,7 @@ object ShiftStateStore {
                     totalPay = bridgedTotal,
                     basePay = summary.basePayUsd,
                     tip = summary.tipUsd,
-                    distanceMiles = summary.distanceMiles ?: reconciledMiles,
+                    distanceMiles = summary.distanceMiles ?: reconciledMiles ?: consumedAccepted?.miles,
                     orderCount = summary.orderCount,
                     completedAt = summary.capturedAtMs,
                     updatedAt = summary.capturedAtMs,

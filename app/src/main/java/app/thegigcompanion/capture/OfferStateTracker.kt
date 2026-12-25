@@ -64,10 +64,20 @@ class OfferStateTracker(
         val acceptedAtMs: Long,
     )
 
+    private data class RecordedCompletionWindow(
+        val dedupeKey: String,
+        val platform: GigPlatform,
+        val payoutUsd: Double?,
+        val dashTotalUsd: Double?,
+        val offersAccepted: Int?,
+        val capturedAtMs: Long,
+    )
+
     private val pendingByPlatform = LinkedHashMap<GigPlatform, PendingEntry>()
     private val recentlyClearedPendingByPlatform = LinkedHashMap<GigPlatform, PendingEntry>()
     private val activeAcceptedByPlatform = LinkedHashMap<GigPlatform, AcceptedEntry>()
     private val seenCompletionKeys = LinkedHashSet<String>()
+    private val recentCompletionWindows = ArrayList<RecordedCompletionWindow>()
     private val completedLedger = ArrayList<CompletedOrderLedgerEntry>()
     private val orderCompletionLedger = ArrayList<OrderCompletionLedgerEntry>()
     private var activeShiftTotals = ActiveShiftTotals()
@@ -387,12 +397,30 @@ class OfferStateTracker(
         }
 
         val key = summary.dedupeKey
-        if (!seenCompletionKeys.add(key)) {
-            // Repeated accessibility/UI redraw: do not double-log or double-count shift totals.
-            // If the driver expanded the breakdown row after initial draw, enrich nullable fields in-place.
-            enrichExistingLedgerBreakdown(key, summary)
+        val matchingWindow = findDuplicateCompletionWindow(
+            platform = GigPlatform.DOORDASH,
+            payoutUsd = summary.offerPayout,
+            dashTotalUsd = summary.dashTotal,
+            offersAccepted = summary.offersAccepted,
+            capturedAtMs = summary.capturedAtMs,
+        )
+        if (!seenCompletionKeys.add(key) || matchingWindow != null) {
+            // Repeated accessibility/UI redraw (including when DoorDash onlineTimeMinutes ticks):
+            // do not double-log or double-count shift totals; enrich nullable breakdown fields in-place.
+            val targetKey = matchingWindow?.dedupeKey ?: key
+            enrichExistingLedgerBreakdown(targetKey, summary)
             return null
         }
+        recentCompletionWindows.add(
+            RecordedCompletionWindow(
+                dedupeKey = key,
+                platform = GigPlatform.DOORDASH,
+                payoutUsd = summary.offerPayout,
+                dashTotalUsd = summary.dashTotal,
+                offersAccepted = summary.offersAccepted,
+                capturedAtMs = summary.capturedAtMs,
+            ),
+        )
 
         val accepted = activeAcceptedByPlatform.remove(GigPlatform.DOORDASH)
         val reconciledOffer = if (accepted != null) {
@@ -465,10 +493,28 @@ class OfferStateTracker(
         }
 
         val key = summary.dedupeKey
-        if (!seenCompletionKeys.add(key)) {
-            enrichExistingOrderCompletionBreakdown(key, summary)
+        val matchingWindow = findDuplicateCompletionWindow(
+            platform = summary.gigPlatform,
+            payoutUsd = summary.payoutUsd ?: summary.basePayUsd?.let { it + (summary.tipUsd ?: 0.0) },
+            dashTotalUsd = summary.shiftTotalUsd,
+            offersAccepted = null,
+            capturedAtMs = summary.capturedAtMs,
+        )
+        if (!seenCompletionKeys.add(key) || matchingWindow != null) {
+            val targetKey = matchingWindow?.dedupeKey ?: key
+            enrichExistingOrderCompletionBreakdown(targetKey, summary)
             return null
         }
+        recentCompletionWindows.add(
+            RecordedCompletionWindow(
+                dedupeKey = key,
+                platform = summary.gigPlatform,
+                payoutUsd = summary.payoutUsd ?: summary.basePayUsd?.let { it + (summary.tipUsd ?: 0.0) },
+                dashTotalUsd = summary.shiftTotalUsd,
+                offersAccepted = null,
+                capturedAtMs = summary.capturedAtMs,
+            ),
+        )
 
         val accepted = activeAcceptedByPlatform.remove(summary.gigPlatform)
         val reconciledOffer = if (accepted != null) {
@@ -616,11 +662,48 @@ class OfferStateTracker(
 
     fun getActiveShiftTotals(): ActiveShiftTotals = activeShiftTotals
 
+    private fun findDuplicateCompletionWindow(
+        platform: GigPlatform,
+        payoutUsd: Double?,
+        dashTotalUsd: Double?,
+        offersAccepted: Int?,
+        capturedAtMs: Long,
+    ): RecordedCompletionWindow? {
+        for (i in recentCompletionWindows.indices.reversed()) {
+            val prev = recentCompletionWindows[i]
+            if (prev.platform != platform) continue
+            val deltaMs = kotlin.math.abs(capturedAtMs - prev.capturedAtMs)
+
+            // DoorDash completion screen often ticks onlineTimeMinutes (e.g. 18 min -> 19 min)
+            // while showing the exact same dashTotal, offersAccepted, and offerPayout.
+            if (platform == GigPlatform.DOORDASH &&
+                prev.dashTotalUsd != null && dashTotalUsd != null &&
+                kotlin.math.abs(prev.dashTotalUsd - dashTotalUsd) < 0.01 &&
+                prev.offersAccepted != null && offersAccepted != null &&
+                prev.offersAccepted == offersAccepted
+            ) {
+                val sameOfferPay = prev.payoutUsd == null || payoutUsd == null ||
+                    kotlin.math.abs(prev.payoutUsd - payoutUsd) < 0.01
+                if (sameOfferPay) return prev
+            }
+
+            // Same platform + same payout within the completion dedupe window -> repeated redraw.
+            if (deltaMs <= COMPLETION_DEDUPE_WINDOW_MS &&
+                prev.payoutUsd != null && payoutUsd != null &&
+                kotlin.math.abs(prev.payoutUsd - payoutUsd) < 0.01
+            ) {
+                return prev
+            }
+        }
+        return null
+    }
+
     fun resetShift() {
         pendingByPlatform.clear()
         recentlyClearedPendingByPlatform.clear()
         activeAcceptedByPlatform.clear()
         seenCompletionKeys.clear()
+        recentCompletionWindows.clear()
         completedLedger.clear()
         orderCompletionLedger.clear()
         activeShiftTotals = ActiveShiftTotals()
@@ -639,5 +722,6 @@ class OfferStateTracker(
     companion object {
         const val DEFAULT_OFFER_TIMEOUT_MS = 45_000L
         const val RECENT_PENDING_RECOVERY_MS = 10_000L
+        const val COMPLETION_DEDUPE_WINDOW_MS = 120_000L
     }
 }

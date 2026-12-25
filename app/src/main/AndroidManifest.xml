@@ -218,6 +218,7 @@
         <service
             android:name=".auto.GigCompanionCarAppService"
             android:exported="true"
+            android:icon="@mipmap/ic_launcher"
             android:label="@string/app_name">
             <intent-filter>
                 <action android:name="androidx.car.app.CarAppService" />
