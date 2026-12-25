@@ -30,9 +30,14 @@ Native Android Kotlin companion for **GigCompanion** ([thegigcompanion.app](http
   1. **In-App & Native Settings** (`SettingsDrawer` → **Auto-Capture & Permissions** → `gigcompanion://gc-permissions` → `MainActivity` live ON/OFF controls), and
   2. **Rerun Initial Setup** (`gigcompanion://gc-rerun-setup` & native `Rerun Initial Setup` button), which clears prior `dismissed` flags and walks through every registered permission in order (`Intro → Opt-In ("Not Now" vs. "Turn It On") → Prominent Disclosure → OS Prompt/Settings`) while keeping manual Offer Check and Doorstep Pins 100% functional if skipped.
 
-## Prerequisites & Build / Test Commands
+## Prerequisites & Mandatory Build / Deploy Command
 - **JDK 21** (for Gradle 8.13; Java 17 bytecode target) and **Android SDK Platform 36** (`local.properties` sets `sdk.dir`).
-- Run unit tests and assemble the debug APK or signed release `.aab`:
+- **Mandatory OneDrive & R2 Beta Build/Deploy Command (Windows PowerShell):**
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\scripts\build-and-deploy-onedrive.ps1
+  ```
+  Automatically increments `versionCode` by `+1` in `app/build.gradle.kts`, syncs cross-repo versions (`npm run version:sync`), runs `.\gradlew.bat testDebugUnitTest assembleDebug`, moves previous root `.apk` files into `C:\Users\rhett\OneDrive\GigCompanion-Builds\Archive\`, copies `GigCompanion-v<versionName>-b<versionCode>-debug.apk` to the OneDrive root, and rotates/uploads Cloudflare R2 `gigcompanion-builds` (`latest/` -> `archive/`) for `https://thegigcompanion.app/download`.
+- Run standalone unit tests or signed Play release `.aab`:
   ```bash
   ./gradlew clean testDebugUnitTest assembleDebug
   ./gradlew bundleRelease
@@ -51,7 +56,7 @@ Native Android Kotlin companion for **GigCompanion** ([thegigcompanion.app](http
 ## Pairing With the Web / Cloudflare Worker Repo (`~/gigcompanion`)
 1. **Digital Asset Links:** Keep the signing keystore's SHA-256 fingerprint synced with `ANDROID_SHA256_CERT_FINGERPRINTS` in `~/gigcompanion/wrangler.jsonc` and `~/gigcompanion/web/public/.well-known/assetlinks.json`.
 2. **Cloudflare D1 Doorstep Pins:** `DoorstepPinStore` mirrors `migrations/0003_doorstep_coordinates.sql` (`doorstep_pins`) and `GET/POST/DELETE /api/doorstep-pins` (`worker/doorstepPins.ts`) with identical `address_key` normalization.
-3. **Beta APK Hosting:** After each `assembleDebug` build, copy `app/build/outputs/apk/debug/app-debug.apk` to `~/gigcompanion/web/public/downloads/gigcompanion-v1.1a.apk` and deploy via `npm --prefix web run build && npx wrangler deploy` so `https://thegigcompanion.app/downloads/gigcompanion-v1.1a.apk` stays current.
+3. **Beta APK Hosting (`/download`):** Run `.\scripts\build-and-deploy-onedrive.ps1` to archive old builds and publish the new versioned APK to OneDrive and Cloudflare R2 `gigcompanion-builds` (`latest/` & `archive/`), served at `https://thegigcompanion.app/download`.
 
 ## Simple Driver Mode Convention (Enforce on All Future Builds)
 - **`advanced_debug_mode = false` is the default UX** in `ShiftStateStore` (`SharedPreferences`) across `MainActivity` and all Android Auto screens (`DriverCompanionScreen`, `CompanionDetailScreens`).
@@ -60,7 +65,7 @@ Native Android Kotlin companion for **GigCompanion** ([thegigcompanion.app](http
 
 ## Versioning & Release Sync (Single Release Rule)
 - **Shared Semantic Version:** Web/PWA (`~/gigcompanion/package.json`, `~/gigcompanion/web/package.json`, and the in-app Settings badge) and Android (`app/build.gradle.kts` `versionName`) share the **exact same semantic version** (currently `1.3.0`).
-- **Monotonic `versionCode`:** Android `versionCode` increments by **`+1`** for every Play or internal release (currently `17`) so upgrades install cleanly without `INSTALL_FAILED_VERSION_DOWNGRADE`.
+- **Monotonic `versionCode`:** Android `versionCode` increments by **`+1`** for every Play or internal/OneDrive build (currently `18`) so upgrades install cleanly without `INSTALL_FAILED_VERSION_DOWNGRADE`.
 - **Update Both Repos Together:** Before every build or deployment, run the single bump script in `~/gigcompanion` (`npm run version:sync -- <semver> <versionCode>`, e.g. `npm run version:sync -- 1.3.1 18`) and verify with `npm run version:check`, updating `CHANGELOG.md` alongside each release.
 
 ## v1.4+ / Upcoming Features *(Roadmap Summary — Tracked in `~/gigcompanion/TODO.md`)*
