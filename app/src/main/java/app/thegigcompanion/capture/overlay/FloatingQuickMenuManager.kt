@@ -82,6 +82,7 @@ object FloatingQuickMenuManager {
     private var shareTrayView: View? = null
     private var isMenuExpanded = false
     private var isCapturingBugReport = false
+    private var isDraggingBubble = false
 
     private var gestureController: FloatingButtonGestureController? = null
     private var pendingSingleTapRunnable: Runnable? = null
@@ -95,8 +96,17 @@ object FloatingQuickMenuManager {
     fun isGigCompanionForegrounded(): Boolean =
         doubleTapToggleController.isGigCompanionSessionForeground
 
-    fun onForegroundPackageChanged(packageName: String?) {
-        doubleTapToggleController.onForegroundPackageChanged(packageName)
+    fun onForegroundPackageChanged(
+        packageName: String?,
+        isWindowStateChanged: Boolean = true,
+        context: Context? = null,
+    ) {
+        doubleTapToggleController.onForegroundPackageChanged(packageName, isWindowStateChanged)
+        if (!packageName.isNullOrBlank() && app.thegigcompanion.capture.GigPlatform.isAllowed(packageName)) {
+            (context ?: activeContext)?.let { ctx ->
+                ShiftStateStore.recordRecentGigAppPackage(ctx, packageName)
+            }
+        }
         refreshFloatingButtonIcon()
     }
 
@@ -105,8 +115,13 @@ object FloatingQuickMenuManager {
         refreshFloatingButtonIcon()
     }
 
-    fun onGigAppLaunched(packageName: String?) {
+    fun onGigAppLaunched(packageName: String?, context: Context? = null) {
         doubleTapToggleController.onGigAppLaunched(packageName)
+        if (!packageName.isNullOrBlank() && app.thegigcompanion.capture.GigPlatform.isAllowed(packageName)) {
+            (context ?: activeContext)?.let { ctx ->
+                ShiftStateStore.recordRecentGigAppPackage(ctx, packageName)
+            }
+        }
         refreshFloatingButtonIcon()
     }
 
@@ -150,8 +165,10 @@ object FloatingQuickMenuManager {
         val container = iconView ?: return
         val img = iconImageView ?: return
         val density = ctx.resources.displayMetrics.density
+        doubleTapToggleController.hydrateRecentGigApps(ShiftStateStore.getRecentGigAppPackages(ctx))
+        val preferredPlatform = ShiftStateStore.read(ctx).platform
         val liveForegroundPkg = GigScreenReaderService.getActiveInstance()?.getCurrentForegroundPackage()
-        val visual = doubleTapToggleController.resolveVisualState(liveForegroundPkg)
+        val visual = doubleTapToggleController.resolveVisualState(liveForegroundPkg, preferredPlatform)
 
         container.contentDescription = visual.contentDescription
 
@@ -181,6 +198,37 @@ object FloatingQuickMenuManager {
                 shape = GradientDrawable.OVAL
                 setColor(0xF2090D16.toInt())
                 setStroke((2f * density).toInt().coerceAtLeast(2), 0xFF10B981.toInt())
+            }
+        }
+
+        applyPerAppBubblePositionInternal(ctx, liveForegroundPkg)
+    }
+
+    private fun applyPerAppBubblePositionInternal(
+        context: Context,
+        liveForegroundPkg: String?,
+    ) {
+        if (isDraggingBubble) return
+        val wm = windowManager ?: return
+        val view = iconView ?: return
+        val params = iconParams ?: return
+        val dm = context.resources.displayMetrics
+        val positionPkg = doubleTapToggleController.resolveEffectivePositionPackage(liveForegroundPkg)
+        val savedY = ShiftStateStore.getFloatingBubbleYOffsetPx(context, positionPkg)
+        val targetY = FloatingBubblePositionPolicy.resolveBubbleYOffsetPx(
+            savedYPx = savedY,
+            screenHeightPx = dm.heightPixels,
+            density = dm.density,
+            bubbleSizePx = params.height,
+        )
+        val targetX = FloatingBubblePositionPolicy.RIGHT_EDGE_X_PX
+        if (params.x != targetX || params.y != targetY) {
+            params.x = targetX
+            params.y = targetY
+            try {
+                wm.updateViewLayout(view, params)
+            } catch (_: Exception) {
+                // Ignore detached view
             }
         }
     }
@@ -311,32 +359,49 @@ object FloatingQuickMenuManager {
     }
 
     /**
-     * Resolves the launch intent for returning to the previously active gig app (or DoorDash
-     * fallback) when double-tapping the floating shortcut button from inside GigCompanion.
+     * Resolves the first launchable gig app package & intent from [targetPackages] using
+     * `FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_REORDER_TO_FRONT` so switching back brings
+     * the existing gig app task straight to the front without resetting it.
      */
-    fun buildReturnToGigAppIntent(
+    fun resolveReturnToGigAppTarget(
         context: Context,
         targetPackages: List<String>,
-    ): Intent? {
+    ): Pair<String, Intent>? {
         val pm = context.packageManager
         for (pkg in targetPackages) {
             val launchIntent = pm.getLaunchIntentForPackage(pkg) ?: continue
             launchIntent.addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED,
+                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT,
             )
-            return launchIntent
+            return pkg to launchIntent
         }
         return null
     }
+
+    /**
+     * Resolves the launch intent for returning to the previously active gig app (or most
+     * recently used / enabled gig app fallback) when double-tapping from inside GigCompanion.
+     */
+    fun buildReturnToGigAppIntent(
+        context: Context,
+        targetPackages: List<String>,
+    ): Intent? = resolveReturnToGigAppTarget(context, targetPackages)?.second
 
     private fun handleDoubleTapToggle(context: Context) {
         collapseMenuInternal()
         dismissInlineModalInternal()
 
+        doubleTapToggleController.hydrateRecentGigApps(ShiftStateStore.getRecentGigAppPackages(context))
+        val preferredPlatform = ShiftStateStore.read(context).platform
         val liveForegroundPkg = GigScreenReaderService.getActiveInstance()?.getCurrentForegroundPackage()
-        when (val action = doubleTapToggleController.onDoubleTap(liveForegroundPkg)) {
+        when (val action = doubleTapToggleController.onDoubleTap(liveForegroundPkg, preferredPlatform)) {
             is DoubleTapToggleAction.OpenGigCompanion -> {
+                if (!liveForegroundPkg.isNullOrBlank() &&
+                    app.thegigcompanion.capture.GigPlatform.isAllowed(liveForegroundPkg)
+                ) {
+                    ShiftStateStore.recordRecentGigAppPackage(context, liveForegroundPkg)
+                }
                 refreshFloatingButtonIconInternal()
                 try {
                     context.startActivity(buildOpenGigCompanionIntent(context))
@@ -345,8 +410,8 @@ object FloatingQuickMenuManager {
                 }
             }
             is DoubleTapToggleAction.ReturnToGigApp -> {
-                val launchIntent = buildReturnToGigAppIntent(context, action.targetPackages)
-                if (launchIntent == null) {
+                val resolved = resolveReturnToGigAppTarget(context, action.targetPackages)
+                if (resolved == null) {
                     doubleTapToggleController.onGigCompanionForegrounded()
                     refreshFloatingButtonIconInternal()
                     Toast.makeText(
@@ -356,8 +421,11 @@ object FloatingQuickMenuManager {
                     ).show()
                     return
                 }
+                val (matchedPkg, launchIntent) = resolved
                 try {
                     context.startActivity(launchIntent)
+                    ShiftStateStore.recordRecentGigAppPackage(context, matchedPkg)
+                    doubleTapToggleController.onGigAppLaunched(matchedPkg)
                     refreshFloatingButtonIconInternal()
                 } catch (_: Exception) {
                     doubleTapToggleController.onGigCompanionForegrounded()
@@ -381,8 +449,20 @@ object FloatingQuickMenuManager {
         }
         try {
             val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
-            val density = context.resources.displayMetrics.density
-            val sizePx = (52f * density).toInt()
+            val dm = context.resources.displayMetrics
+            val density = dm.density
+            val sizePx = (FloatingBubblePositionPolicy.BUBBLE_SIZE_DP * density).toInt()
+
+            doubleTapToggleController.hydrateRecentGigApps(ShiftStateStore.getRecentGigAppPackages(context))
+            val liveForegroundPkg = GigScreenReaderService.getActiveInstance()?.getCurrentForegroundPackage()
+            val positionPkg = doubleTapToggleController.resolveEffectivePositionPackage(liveForegroundPkg)
+            val savedY = ShiftStateStore.getFloatingBubbleYOffsetPx(context, positionPkg)
+            val initialY = FloatingBubblePositionPolicy.resolveBubbleYOffsetPx(
+                savedYPx = savedY,
+                screenHeightPx = dm.heightPixels,
+                density = density,
+                bubbleSizePx = sizePx,
+            )
 
             val bubble = buildFloatingIconBubble(context, density)
             val params = WindowManager.LayoutParams(
@@ -393,8 +473,8 @@ object FloatingQuickMenuManager {
                 PixelFormat.TRANSLUCENT,
             ).apply {
                 gravity = Gravity.TOP or Gravity.END
-                x = (12f * density).toInt()
-                y = (180f * density).toInt()
+                x = FloatingBubblePositionPolicy.RIGHT_EDGE_X_PX
+                y = initialY
             }
 
             attachDragAndTapHandler(context, bubble, params, wm, density)
@@ -516,11 +596,18 @@ object FloatingQuickMenuManager {
                 MotionEvent.ACTION_MOVE -> {
                     val outcome = controller.onMove(event.rawX, event.rawY, touchSlopPx)
                     if (outcome == FloatingButtonGestureOutcome.DRAGGING) {
+                        isDraggingBubble = true
+                        val dm = context.resources.displayMetrics
                         val dx = event.rawX - downRawX
                         val dy = event.rawY - downRawY
                         // Gravity.END means x is offset from right edge
                         params.x = (initialX - dx.toInt()).coerceAtLeast(0)
-                        params.y = (initialY + dy.toInt()).coerceAtLeast((36f * density).toInt())
+                        params.y = FloatingBubblePositionPolicy.resolveBubbleYOffsetPx(
+                            savedYPx = initialY + dy.toInt(),
+                            screenHeightPx = dm.heightPixels,
+                            density = density,
+                            bubbleSizePx = params.height,
+                        )
                         try {
                             wm.updateViewLayout(view, params)
                         } catch (_: Exception) {
@@ -530,10 +617,30 @@ object FloatingQuickMenuManager {
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    controller.onUp(event.eventTime)
+                    val outcome = controller.onUp(event.eventTime)
+                    if (outcome == FloatingButtonGestureOutcome.DRAG_ENDED) {
+                        isDraggingBubble = false
+                        val dm = context.resources.displayMetrics
+                        params.x = FloatingBubblePositionPolicy.RIGHT_EDGE_X_PX
+                        params.y = FloatingBubblePositionPolicy.resolveBubbleYOffsetPx(
+                            savedYPx = params.y,
+                            screenHeightPx = dm.heightPixels,
+                            density = density,
+                            bubbleSizePx = params.height,
+                        )
+                        try {
+                            wm.updateViewLayout(view, params)
+                        } catch (_: Exception) {
+                            // Ignore detached view
+                        }
+                        val liveFg = GigScreenReaderService.getActiveInstance()?.getCurrentForegroundPackage()
+                        val positionPkg = doubleTapToggleController.resolveEffectivePositionPackage(liveFg)
+                        ShiftStateStore.setFloatingBubbleYOffsetPx(context, positionPkg, params.y)
+                    }
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
+                    isDraggingBubble = false
                     controller.onCancel()
                     true
                 }
@@ -593,7 +700,12 @@ object FloatingQuickMenuManager {
             ).apply {
                 gravity = Gravity.TOP or Gravity.END
                 x = (12f * density).toInt()
-                val iconY = iconParams?.y ?: (180f * density).toInt()
+                val defaultBubbleY = FloatingBubblePositionPolicy.resolveBubbleYOffsetPx(
+                    savedYPx = null,
+                    screenHeightPx = ctx.resources.displayMetrics.heightPixels,
+                    density = density,
+                )
+                val iconY = iconParams?.y ?: defaultBubbleY
                 y = (iconY + (58f * density).toInt()).coerceAtMost(
                     (ctx.resources.displayMetrics.heightPixels * 0.42f).toInt(),
                 )
@@ -1775,6 +1887,7 @@ object FloatingQuickMenuManager {
 
     private fun dismissInternal() {
         isCapturingBugReport = false
+        isDraggingBubble = false
         FloatingOfferOverlayManager.setTemporarilyHidden(false)
         gestureController?.reset()
         gestureController = null

@@ -108,6 +108,7 @@ class WelcomeLaunchAndNoBounceTest {
             "rowPermOverlayFallback",
             "btnRerunInitialSetup",
             "etLocalDisplayName",
+            "tvAndroidAutoGmapsTip",
         )
         for (id in requiredIds) {
             assertTrue("activity_companion_settings.xml missing '$id'", settingsLayout.contains(id))
@@ -146,7 +147,11 @@ class WelcomeLaunchAndNoBounceTest {
         assertFalse("ShiftLocationService must not reference MainActivity", shiftSvc.contains("MainActivity"))
 
         // Version and Play-policy read-only compliance remain untouched
-        assertTrue(gradleKts.contains("versionCode = 17"))
+        val versionCodeMatch = Regex("""versionCode\s*=\s*(\d+)""").find(gradleKts)
+        assertTrue(
+            "Expected versionCode >= 18",
+            (versionCodeMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0) >= 18,
+        )
         assertTrue(gradleKts.contains("""versionName = "1.3.0""""))
         assertTrue(a11yConfig.contains("""android:canPerformGestures="false""""))
         assertFalse(a11yConfig.contains("isAccessibilityTool"))

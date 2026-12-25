@@ -29,12 +29,18 @@ object MultiAppLauncher {
      * Resolves candidate package names in priority order (official Play ID first, then alias).
      */
     fun candidatePackagesFor(platform: GigPlatform): List<String> = when (platform) {
-        GigPlatform.DOORDASH -> listOf("com.doordash.driverapp", "com.dd.driver")
+        GigPlatform.DOORDASH -> listOf("com.doordash.driverapp", "com.dd.driver", "com.dasher.driver")
         GigPlatform.UBER_EATS -> listOf("com.ubercab.driver")
         GigPlatform.WALMART_SPARK -> listOf("com.walmart.sparkdriver")
         GigPlatform.INSTACART -> listOf("com.instacart.shopper", "com.instacart.client.shopper")
         GigPlatform.GRUBHUB -> listOf("com.grubhub.driver")
     }
+
+    /**
+     * All supported gig app package candidates in default priority order.
+     */
+    val ALL_FALLBACK_PACKAGES: List<String> =
+        DEFAULT_OPTIONS.flatMap { candidatePackagesFor(it.platform) }.distinct()
 
     /**
      * Pure helper to pick the first installed package from [installedPackages].
@@ -54,10 +60,10 @@ object MultiAppLauncher {
         val pm = context.packageManager
         for (pkg in candidatePackagesFor(platform)) {
             val launchIntent = pm.getLaunchIntentForPackage(pkg) ?: continue
-            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
             return try {
                 context.startActivity(launchIntent)
-                FloatingQuickMenuManager.onGigAppLaunched(pkg)
+                FloatingQuickMenuManager.onGigAppLaunched(pkg, context)
                 true
             } catch (_: Exception) {
                 false

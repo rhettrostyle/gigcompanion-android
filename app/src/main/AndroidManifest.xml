@@ -29,6 +29,7 @@
     <queries>
         <package android:name="com.doordash.driverapp" />
         <package android:name="com.dd.driver" />
+        <package android:name="com.dasher.driver" />
         <package android:name="com.ubercab.driver" />
         <package android:name="com.walmart.sparkdriver" />
         <package android:name="com.instacart.shopper" />

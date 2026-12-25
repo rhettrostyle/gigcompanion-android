@@ -13,6 +13,7 @@ import app.thegigcompanion.android.R
 import app.thegigcompanion.android.location.NativeGpsFix
 import app.thegigcompanion.android.location.NativeLocationHelper
 import app.thegigcompanion.android.location.ShiftStateStore
+import app.thegigcompanion.capture.overlay.FloatingQuickMenuManager
 import com.google.androidbrowserhelper.trusted.SessionStore
 import com.google.androidbrowserhelper.trusted.SharedPreferencesTokenStore
 import com.google.androidbrowserhelper.trusted.TwaLauncher
@@ -49,6 +50,7 @@ class BridgeDispatchActivity : Activity() {
         overridePendingTransition(0, 0)
 
         ShiftStateStore.setWelcomeCompleted(this, true)
+        FloatingQuickMenuManager.markGigCompanionForegrounded()
         mainHandler.postDelayed(safetyFinishRunnable, SAFETY_FINISH_TIMEOUT_MS)
 
         val data = intent?.data

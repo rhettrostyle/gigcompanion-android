@@ -25,7 +25,8 @@
     <string name="card_vehicle_title">What do you drive?</string>
     <string name="card_vehicle_note">Auto-sets fuel estimates &amp; $0.76/mi 2026 IRS tax rate.</string>
     <string name="card_auto_title">Voice &amp; Android Auto</string>
-    <string name="card_auto_note">Plug into Android Auto for glanceable verdicts and one-tap Google Maps directions.</string>
+    <string name="card_auto_note">Plug into Android Auto for glanceable shift status and one-tap Google Maps directions.</string>
+    <string name="android_auto_gmaps_tip">Android Auto Tip: Set your gig app\'s navigation to Google Maps for best compatibility (e.g., DoorDash: Account → Settings → Mapping Service → Google Maps).</string>
     <string name="switch_advanced_debug">Advanced / Debug Mode</string>
     <string name="twa_host" translatable="false">thegigcompanion.app</string>
     <string name="twa_launch_url" translatable="false">https://thegigcompanion.app/</string>

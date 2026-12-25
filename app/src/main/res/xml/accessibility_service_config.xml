@@ -8,4 +8,4 @@
     android:canRetrieveWindowContent="true"
     android:description="@string/accessibility_service_description"
     android:notificationTimeout="350"
-    android:packageNames="com.doordash.driverapp,com.dd.driver,com.ubercab.driver,com.instacart.shopper,com.instacart.client.shopper,com.grubhub.driver,com.walmart.sparkdriver" />
+    android:packageNames="com.doordash.driverapp,com.dd.driver,com.dasher.driver,com.ubercab.driver,com.instacart.shopper,com.instacart.client.shopper,com.grubhub.driver,com.walmart.sparkdriver" />

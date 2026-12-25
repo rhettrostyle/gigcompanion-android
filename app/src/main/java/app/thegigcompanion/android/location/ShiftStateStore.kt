@@ -160,6 +160,8 @@ object ShiftStateStore {
     private const val KEY_LAST_DECLINED_OFFER_DEDUPE = "last_declined_offer_dedupe"
     private const val KEY_SEEN_COMPLETION_KEYS = "seen_completion_keys_v1"
     private const val KEY_OFFER_OVERLAY_Y_PX = "offer_overlay_y_px"
+    private const val KEY_FLOATING_BUBBLE_Y_PREFIX = "floating_bubble_y_px_"
+    private const val KEY_RECENT_GIG_APPS_CSV = "recent_gig_app_packages_v1"
     const val COMPLETION_DEDUPE_WINDOW_MS = 120_000L
 
     // Filter out stationary GPS jitter (< ~26 ft) and implausible GPS teleport spikes (> 2 mi / tick)
@@ -424,6 +426,57 @@ object ShiftStateStore {
             .putInt(KEY_OFFER_OVERLAY_Y_PX, safe)
             .apply()
         return safe
+    }
+
+    /**
+     * Pure SharedPreferences key builder for per-app floating shortcut bubble Y-offsets.
+     */
+    fun floatingBubbleYPrefKey(packageName: String?): String {
+        val normalized = app.thegigcompanion.capture.overlay.FloatingBubblePositionPolicy
+            .normalizePositionPackageKey(packageName)
+        return "$KEY_FLOATING_BUBBLE_Y_PREFIX$normalized"
+    }
+
+    fun getFloatingBubbleYOffsetPx(context: Context, packageName: String?): Int? {
+        val key = floatingBubbleYPrefKey(packageName)
+        val p = prefs(context)
+        if (!p.contains(key)) return null
+        return p.getInt(key, -1).takeIf { it >= 0 }
+    }
+
+    @Synchronized
+    fun setFloatingBubbleYOffsetPx(context: Context, packageName: String?, yPx: Int): Int {
+        val safe = yPx.coerceAtLeast(0)
+        prefs(context).edit()
+            .putInt(floatingBubbleYPrefKey(packageName), safe)
+            .apply()
+        return safe
+    }
+
+    fun getRecentGigAppPackages(context: Context): List<String> {
+        val raw = prefs(context).getString(KEY_RECENT_GIG_APPS_CSV, null).orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return raw.split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+    }
+
+    @Synchronized
+    fun recordRecentGigAppPackage(context: Context, packageName: String?): List<String> {
+        val normalized = packageName?.trim()?.ifEmpty { null } ?: return getRecentGigAppPackages(context)
+        val updated = buildList {
+            add(normalized)
+            for (existing in getRecentGigAppPackages(context)) {
+                if (existing != normalized && size < 8) {
+                    add(existing)
+                }
+            }
+        }
+        prefs(context).edit()
+            .putString(KEY_RECENT_GIG_APPS_CSV, updated.joinToString(","))
+            .apply()
+        return updated
     }
 
     /**

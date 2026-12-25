@@ -205,7 +205,11 @@ class FloatingShortcutAndBugReportTest {
         // Play Policy & version lock unchanged
         assertTrue(a11yConfigXml.contains("""android:canPerformGestures="false""""))
         assertFalse(a11yConfigXml.contains("isAccessibilityTool"))
-        assertTrue(gradleKts.contains("versionCode = 17"))
+        val versionCodeMatch = Regex("""versionCode\s*=\s*(\d+)""").find(gradleKts)
+        assertTrue(
+            "Expected versionCode >= 18",
+            (versionCodeMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0) >= 18,
+        )
         assertTrue(gradleKts.contains("""versionName = "1.3.0""""))
     }
 
@@ -278,21 +282,29 @@ class FloatingShortcutAndBugReportTest {
 
     @Test
     fun doubleTapToggle_insideGigCompanionReturnsToLastGigAppOrFallsBackGracefully() {
-        val toggle = DoubleTapAppToggleController()
+        var fakeNow = 10_000L
+        val toggle = DoubleTapAppToggleController(clockMs = { fakeNow })
 
-        // 1. Inside GigCompanion with no prior gig app observed -> falls back to Dasher candidates
+        // 1. Inside GigCompanion with no prior gig app observed -> falls back to Dasher + remaining supported gig apps
         val fallbackAction = toggle.onDoubleTap("app.thegigcompanion.android")
         assertTrue(fallbackAction is DoubleTapToggleAction.ReturnToGigApp)
+        val fallbackTargets = (fallbackAction as DoubleTapToggleAction.ReturnToGigApp).targetPackages
         assertEquals(
-            listOf("com.dd.driver", "com.doordash.driverapp"),
-            (fallbackAction as DoubleTapToggleAction.ReturnToGigApp).targetPackages,
+            listOf("com.dd.driver", "com.doordash.driverapp", "com.dasher.driver"),
+            fallbackTargets.take(3),
         )
+        assertTrue(fallbackTargets.contains("com.ubercab.driver"))
+        assertTrue(fallbackTargets.contains("com.instacart.shopper"))
+        assertTrue(fallbackTargets.contains("com.walmart.sparkdriver"))
+        assertTrue(fallbackTargets.contains("com.grubhub.driver"))
 
         // 2. If fallback launch fails (no gig app installed), caller restores foreground state cleanly
+        fakeNow += 2_000L
         toggle.onGigCompanionForegrounded()
         assertTrue(toggle.isGigCompanionInForeground("app.thegigcompanion.android"))
 
-        // 3. Driver uses Instacart Shopper -> double-tap opens GigCompanion -> double-tap inside TWA (Chrome host) returns to Instacart
+        // 3. Driver uses Instacart Shopper -> double-tap opens GigCompanion -> double-tap inside TWA (Chrome host) returns to Instacart first
+        fakeNow += 2_000L
         assertEquals(
             DoubleTapToggleAction.OpenGigCompanion,
             toggle.onDoubleTap("com.instacart.shopper"),
@@ -302,28 +314,113 @@ class FloatingShortcutAndBugReportTest {
             "TWA hosted inside Chrome right after opening GigCompanion must count as GigCompanion foreground",
             toggle.isGigCompanionInForeground("com.android.chrome"),
         )
+        fakeNow += 2_000L
         val returnFromTwa = toggle.onDoubleTap("com.android.chrome")
-        assertEquals(
-            DoubleTapToggleAction.ReturnToGigApp(listOf("com.instacart.shopper")),
-            returnFromTwa,
-        )
+        assertTrue(returnFromTwa is DoubleTapToggleAction.ReturnToGigApp)
+        assertEquals("com.instacart.shopper", (returnFromTwa as DoubleTapToggleAction.ReturnToGigApp).targetPackages.first())
         assertFalse(toggle.isGigCompanionSessionForeground)
 
         // 4. Chrome opened independently (not from GigCompanion) must open GigCompanion instead of toggling away
+        fakeNow += 2_000L
         assertFalse(toggle.isGigCompanionInForeground("com.android.chrome"))
         assertEquals(
             DoubleTapToggleAction.OpenGigCompanion,
             toggle.onDoubleTap("com.android.chrome"),
         )
 
-        // 5. Native GigCompanion screen (MainActivity / CompanionSettingsActivity) toggles back to Spark
+        // 5. Native GigCompanion screen (MainActivity / CompanionSettingsActivity) toggles back to Spark first
+        fakeNow += 2_000L
         toggle.onGigAppLaunched("com.walmart.sparkdriver")
         assertEquals("com.walmart.sparkdriver", toggle.lastGigAppPackage)
+        fakeNow += 2_000L
         val returnToSpark = toggle.onDoubleTap("app.thegigcompanion.android")
-        assertEquals(
-            DoubleTapToggleAction.ReturnToGigApp(listOf("com.walmart.sparkdriver")),
-            returnToSpark,
+        assertTrue(returnToSpark is DoubleTapToggleAction.ReturnToGigApp)
+        assertEquals("com.walmart.sparkdriver", (returnToSpark as DoubleTapToggleAction.ReturnToGigApp).targetPackages.first())
+    }
+
+    @Test
+    fun doubleTapToggle_rapidSwitchingAndTrailingContentEventsNeverStallToggle() {
+        var fakeNow = 50_000L
+        val toggle = DoubleTapAppToggleController(clockMs = { fakeNow })
+
+        // Driver is in DoorDash (com.dasher.driver)
+        toggle.onForegroundPackageChanged("com.dasher.driver", isWindowStateChanged = true)
+        assertEquals("com.dasher.driver", toggle.lastGigAppPackage)
+
+        // Double-tap #1 -> OpenGigCompanion
+        assertEquals(DoubleTapToggleAction.OpenGigCompanion, toggle.onDoubleTap("com.dasher.driver"))
+        assertTrue(toggle.isGigCompanionSessionForeground)
+
+        // Trailing TYPE_WINDOW_CONTENT_CHANGED burst from exiting Dasher 150ms later must NOT clobber foreground state
+        fakeNow += 150L
+        toggle.onForegroundPackageChanged("com.dasher.driver", isWindowStateChanged = false)
+        assertTrue(
+            "Trailing content event from exiting gig app must not clear GigCompanion foreground state",
+            toggle.isGigCompanionSessionForeground,
         )
+        assertTrue(toggle.isGigCompanionInForeground("com.android.chrome"))
+
+        // Rapid double-tap #2 at +250ms while rootInActiveWindow still briefly reports com.dasher.driver -> returns to Dasher cleanly
+        fakeNow += 250L
+        val rapidReturn = toggle.onDoubleTap("com.dasher.driver")
+        assertTrue("Rapid second double-tap must toggle back to Dasher instead of no-opping", rapidReturn is DoubleTapToggleAction.ReturnToGigApp)
+        assertEquals("com.dasher.driver", (rapidReturn as DoubleTapToggleAction.ReturnToGigApp).targetPackages.first())
+        assertFalse(toggle.isGigCompanionSessionForeground)
+
+        // Rapid double-tap #3 at +200ms while rootInActiveWindow hasn't changed yet -> switches cleanly back to GigCompanion
+        fakeNow += 200L
+        assertEquals(DoubleTapToggleAction.OpenGigCompanion, toggle.onDoubleTap("com.dasher.driver"))
+        assertTrue(toggle.isGigCompanionSessionForeground)
+
+        // Hydrated MRU order works after fresh restart when no gig app was seen yet in this process
+        val fresh = DoubleTapAppToggleController(clockMs = { fakeNow })
+        fresh.hydrateRecentGigApps(listOf("com.ubercab.driver", "com.dd.driver"))
+        fresh.onGigCompanionForegrounded()
+        val hydratedReturn = fresh.onDoubleTap("com.android.chrome") as DoubleTapToggleAction.ReturnToGigApp
+        assertEquals("com.ubercab.driver", hydratedReturn.targetPackages[0])
+        assertEquals("com.dd.driver", hydratedReturn.targetPackages[1])
+    }
+
+    @Test
+    fun floatingBubblePositionPolicy_defaultsToRightEdge43PercentAndIsolatesPerAppKeys() {
+        // Default initial Y on a 2400px-tall screen @ 3.0 density = 43% = 1032px
+        val defaultY = FloatingBubblePositionPolicy.resolveBubbleYOffsetPx(
+            savedYPx = null,
+            screenHeightPx = 2400,
+            density = 3.0f,
+        )
+        assertEquals((2400 * 0.43f).toInt(), defaultY)
+        assertEquals(0, FloatingBubblePositionPolicy.RIGHT_EDGE_X_PX)
+
+        // Clamps extreme values safely inside screen bounds
+        val clampedTop = FloatingBubblePositionPolicy.resolveBubbleYOffsetPx(
+            savedYPx = 0,
+            screenHeightPx = 2400,
+            density = 3.0f,
+        )
+        assertEquals((36f * 3.0f).toInt(), clampedTop)
+        val clampedBottom = FloatingBubblePositionPolicy.resolveBubbleYOffsetPx(
+            savedYPx = 9999,
+            screenHeightPx = 2400,
+            density = 3.0f,
+        )
+        assertTrue(clampedBottom < 2400)
+        assertTrue(clampedBottom > defaultY)
+
+        // Per-app preference keys stay distinct across Uber Eats, Instacart, and Dasher
+        val dasherKey = app.thegigcompanion.android.location.ShiftStateStore.floatingBubbleYPrefKey("com.dd.driver")
+        val uberKey = app.thegigcompanion.android.location.ShiftStateStore.floatingBubbleYPrefKey("com.ubercab.driver")
+        val instacartKey = app.thegigcompanion.android.location.ShiftStateStore.floatingBubbleYPrefKey("com.instacart.shopper")
+        assertTrue(dasherKey != uberKey)
+        assertTrue(uberKey != instacartKey)
+        assertTrue(dasherKey != instacartKey)
+
+        // TWA browser host maps to GigCompanion's position key when GigCompanion is foregrounded
+        val toggle = DoubleTapAppToggleController()
+        toggle.onGigCompanionForegrounded()
+        assertEquals("app.thegigcompanion.android", toggle.resolveEffectivePositionPackage("com.android.chrome"))
+        toggle.onForegroundPackageChanged("com.ubercab.driver", isWindowStateChanged = true)
+        assertEquals("com.ubercab.driver", toggle.resolveEffectivePositionPackage("com.ubercab.driver"))
     }
 
     @Test
@@ -337,15 +434,22 @@ class FloatingShortcutAndBugReportTest {
             moduleDir,
             "src/main/java/app/thegigcompanion/capture/GigScreenReaderService.kt",
         ).readText()
+        val stringsXml = File(moduleDir, "src/main/res/values/strings.xml").readText()
 
         assertTrue(quickMenuSrc.contains("handleDoubleTapToggle"))
         assertTrue(quickMenuSrc.contains("buildReturnToGigAppIntent"))
         assertTrue(quickMenuSrc.contains("getLaunchIntentForPackage"))
-        assertTrue(quickMenuSrc.contains("Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED"))
+        assertTrue(quickMenuSrc.contains("Intent.FLAG_ACTIVITY_NEW_TASK"))
+        assertTrue(quickMenuSrc.contains("Intent.FLAG_ACTIVITY_REORDER_TO_FRONT"))
         assertTrue(quickMenuSrc.contains("DoubleTapAppToggleController.NO_PREVIOUS_GIG_APP_TOAST"))
+        assertTrue(quickMenuSrc.contains("FloatingBubblePositionPolicy.RIGHT_EDGE_X_PX"))
+        assertTrue(quickMenuSrc.contains("ShiftStateStore.setFloatingBubbleYOffsetPx"))
+        assertTrue(quickMenuSrc.contains("ShiftStateStore.getFloatingBubbleYOffsetPx"))
         assertEquals("No previous gig app found", DoubleTapAppToggleController.NO_PREVIOUS_GIG_APP_TOAST)
-        assertTrue(a11ySvcSrc.contains("FloatingQuickMenuManager.onForegroundPackageChanged(pkg)"))
+        assertTrue(a11ySvcSrc.contains("FloatingQuickMenuManager.onForegroundPackageChanged"))
         assertTrue(a11ySvcSrc.contains("fun getCurrentForegroundPackage(): String?"))
+        assertTrue(stringsXml.contains("android_auto_gmaps_tip"))
+        assertTrue(stringsXml.contains("Mapping Service"))
     }
 
     @Test
@@ -356,6 +460,7 @@ class FloatingShortcutAndBugReportTest {
         assertTrue("Manifest must include <queries> block for Android 11+ package visibility", manifestXml.contains("<queries>"))
         assertTrue(manifestXml.contains("""<package android:name="com.dd.driver" />"""))
         assertTrue(manifestXml.contains("""<package android:name="com.doordash.driverapp" />"""))
+        assertTrue(manifestXml.contains("""<package android:name="com.dasher.driver" />"""))
         assertTrue(manifestXml.contains("""<package android:name="com.ubercab.driver" />"""))
         assertTrue(manifestXml.contains("""<package android:name="com.instacart.shopper" />"""))
         assertTrue(manifestXml.contains("""<package android:name="com.walmart.sparkdriver" />"""))
@@ -415,19 +520,22 @@ class FloatingShortcutAndBugReportTest {
         assertTrue(inDasher.targetGigAppCandidates.isEmpty())
         assertEquals("GigCompanion quick actions", inDasher.contentDescription)
 
-        // Inside GigCompanion after coming from Dasher -> return-to-gig-app icon targeting com.dd.driver
+        // Inside GigCompanion after coming from Dasher -> return-to-gig-app icon targeting com.dd.driver first
         toggle.onGigCompanionForegrounded()
         val inAppWithSaved = toggle.resolveVisualState("app.thegigcompanion.android")
         assertEquals(FloatingButtonVisualMode.RETURN_TO_GIG_APP, inAppWithSaved.mode)
-        assertEquals(listOf("com.dd.driver"), inAppWithSaved.targetGigAppCandidates)
+        assertEquals("com.dd.driver", inAppWithSaved.targetGigAppCandidates.first())
         assertEquals("Double-tap to return to previous gig app", inAppWithSaved.contentDescription)
 
-        // Inside GigCompanion with no saved gig app -> defaults to com.dd.driver (+ Play ID fallback)
+        // Inside GigCompanion with no saved gig app -> defaults to com.dd.driver (+ Play/alias IDs + fallback apps)
         toggle.reset()
         toggle.onGigCompanionForegrounded()
         val inAppDefault = toggle.resolveVisualState("app.thegigcompanion.android")
         assertEquals(FloatingButtonVisualMode.RETURN_TO_GIG_APP, inAppDefault.mode)
-        assertEquals(listOf("com.dd.driver", "com.doordash.driverapp"), inAppDefault.targetGigAppCandidates)
+        assertEquals(
+            listOf("com.dd.driver", "com.doordash.driverapp", "com.dasher.driver"),
+            inAppDefault.targetGigAppCandidates.take(3),
+        )
 
         val moduleDir = resolveAppModuleDir()
         val quickMenuSrc = File(moduleDir, "src/main/java/app/thegigcompanion/capture/overlay/FloatingQuickMenuManager.kt").readText()

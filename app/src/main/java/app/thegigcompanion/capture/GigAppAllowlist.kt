@@ -16,7 +16,7 @@ enum class GigPlatform(
         packageName = "com.dd.driver",
         displayName = "DoorDash",
         wireKey = "doordash",
-        aliasPackages = setOf("com.doordash.driverapp"),
+        aliasPackages = setOf("com.doordash.driverapp", "com.dasher.driver"),
     ),
     UBER_EATS(
         packageName = "com.ubercab.driver",
@@ -57,6 +57,16 @@ enum class GigPlatform(
         fun fromPackage(packageName: String?): GigPlatform? {
             if (packageName.isNullOrBlank()) return null
             return byPackage[packageName.trim()]
+        }
+
+        fun fromDisplayNameOrWireKey(raw: String?): GigPlatform? {
+            val cleaned = raw?.trim()?.lowercase()?.ifEmpty { null } ?: return null
+            return GigPlatform.entries.firstOrNull { platform ->
+                platform.wireKey.equals(cleaned, ignoreCase = true) ||
+                    platform.displayName.equals(cleaned, ignoreCase = true) ||
+                    cleaned.contains(platform.displayName.lowercase()) ||
+                    (platform == WALMART_SPARK && cleaned.contains("spark"))
+            }
         }
 
         fun isAllowed(packageName: String?): Boolean = fromPackage(packageName) != null

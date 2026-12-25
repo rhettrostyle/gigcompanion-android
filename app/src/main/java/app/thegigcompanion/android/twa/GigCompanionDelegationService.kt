@@ -66,6 +66,7 @@ internal class GigCompanionLocationCommandHandler(
         callback: TrustedWebActivityCallbackRemote?,
     ): Bundle {
         if (commandName == GC_SYNC_SHIFT_STATE_COMMAND) {
+            FloatingQuickMenuManager.markGigCompanionForegrounded()
             val state = args.getString("state").orEmpty()
             val platform = args.getString("platform")?.trim().orEmpty().ifEmpty { "Multi-App" }
             val startedAtMs = args.getLong("startedAtMs", 0L).takeIf { it > 0L }
@@ -80,6 +81,7 @@ internal class GigCompanionLocationCommandHandler(
             return Bundle().apply { putBoolean(KEY_SUCCESS, true) }
         }
         if (commandName == GC_GET_SHIFT_STATE_COMMAND && callback != null) {
+            FloatingQuickMenuManager.markGigCompanionForegrounded()
             try {
                 callback.runExtraCallback(GC_GET_SHIFT_STATE_COMMAND, buildShiftStateBundle(context))
             } catch (err: RemoteException) {
