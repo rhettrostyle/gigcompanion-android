@@ -71,9 +71,9 @@ class MainActivity : AppCompatActivity() {
                 val onboardingIntent = Intent(this, CompanionSettingsActivity::class.java).apply {
                     action = Intent.ACTION_VIEW
                     data = Uri.parse(
-                        "${GigCompanionBridge.CUSTOM_SCHEME}://${GigCompanionBridge.RERUN_SETUP_HOST}" +
-                            "?return_url=${Uri.encode(GigCompanionBridge.PWA_APP_URL)}",
+                        "${GigCompanionBridge.CUSTOM_SCHEME}://${GigCompanionBridge.RERUN_SETUP_HOST}",
                     )
+                    putExtra(CompanionSettingsActivity.EXTRA_LAUNCHED_FROM_WELCOME, true)
                 }
                 startActivity(onboardingIntent)
             } else {

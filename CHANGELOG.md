@@ -4,6 +4,16 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 
 ## [Unreleased]
 
+## [1.3.0-beta.25] (Build 25) — 2026-12-26
+
+### Fixed
+- **Persistent CI Debug Signing (`build-and-publish-beta.yml`):** Decoded `DEBUG_KEYSTORE_BASE64` into `$HOME/.android/debug.keystore` with fail-fast validation before `assembleDebug`, verified and printed the APK's SHA-256 fingerprint in the job summary so TWA Digital Asset Links stay verified (`D0:F1:8A:CF:...`) and future beta builds upgrade in-place without signature conflicts.
+- **Guided Two-Button Android 13+ Restricted Settings Flow (`AndroidOnboardingFlow.kt`, `CompanionSettingsActivity.kt`, `ShiftStateStore.kt`):** Replaced the single App Info prompt with a guided two-button unlock flow (**"Open Accessibility (to unlock)"** -> highlights **"Open App Info → Allow restricted settings"** on return + subtle **"Skip / I don't see the 3 dots"** link + `onResume()` auto-advance once Accessibility is enabled), still skipped on Play Store builds and Android < 13.
+- **Duplicate App Launch & Handoff Copy (`AndroidOnboardingFlow.kt`, `CompanionSettingsActivity.kt`, `MainActivity.kt`, `GigCompanionBridge.kt`):** Replaced raw `ACTION_VIEW` handoff launches on `IN_APP_SETTINGS_HANDOFF` with `finish()` (when returning to an existing TWA) or an explicit `MainActivity` intent with `FLAG_ACTIVITY_CLEAR_TOP | FLAG_ACTIVITY_SINGLE_TOP`, and updated the buttons to **"Done — Go to Dashboard"** and **"Review Native Settings"**.
+
+### Changed
+- **Deduplicated 4-Step Native Android Onboarding (`AndroidOnboardingFlow.kt`, `CompanionSettingsActivity.kt`):** Streamlined native onboarding to OS-level permissions and handoff only (`RESTRICTED_SETTINGS` on sideloaded Android 13+, `OVERLAY_AND_ACCESSIBILITY`, `LOCATION_AND_BATTERY`, `IN_APP_SETTINGS_HANDOFF`), leaving Navigation Mode and the floating bubble Google Maps toggle editable in Companion Settings and Web onboarding without asking twice.
+
 ## [1.3.0-beta.24] (Build 24) — 2026-12-26
 
 ### Added

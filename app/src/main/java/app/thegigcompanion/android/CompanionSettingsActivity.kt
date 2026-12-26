@@ -24,6 +24,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.text.HtmlCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import app.thegigcompanion.android.auto.AutoCompanionHelper
@@ -120,6 +121,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
     private var awaitingSettingsReturnForSetup = false
     private var awaitingSettingsReturnForOnboarding = false
     private var awaitingDirectGateReturn = false
+    private var launchedFromWelcome = false
     private var pendingReturnUrl: String? = null
     private var availableBetaManifest: BetaReleaseManifest? = null
     private var pendingInstallAfterPermission: BetaReleaseManifest? = null
@@ -415,7 +417,32 @@ class CompanionSettingsActivity : AppCompatActivity() {
             advanceSetupSessionAndShowNext()
         } else if (awaitingSettingsReturnForOnboarding && activeOnboardingSession != null) {
             awaitingSettingsReturnForOnboarding = false
-            advanceOnboardingFlowAndShowNext()
+            val session = activeOnboardingSession
+            if (session?.currentStep == AndroidOnboardingStep.RESTRICTED_SETTINGS) {
+                val accessibilityEnabled = AutoCaptureConsentManager.isAccessibilityServiceEnabled(this)
+                val visitedUnlock = ShiftStateStore.hasVisitedAccessibilityForUnlock(this)
+                when (
+                    AndroidOnboardingFlow.resolveRestrictedSettingsResumeAction(
+                        isAccessibilityEnabled = accessibilityEnabled,
+                        hasVisitedAccessibilityForUnlock = visitedUnlock,
+                    )
+                ) {
+                    RestrictedSettingsResumeAction.AUTO_ADVANCE -> {
+                        advanceOnboardingFlowAndShowNext()
+                    }
+                    RestrictedSettingsResumeAction.HIGHLIGHT_APP_INFO_BUTTON,
+                    RestrictedSettingsResumeAction.SHOW_INITIAL_STATE -> {
+                        activeOnboardingSession = if (visitedUnlock) {
+                            session.markVisitedAccessibilityForUnlock()
+                        } else {
+                            session
+                        }
+                        showCurrentOnboardingStep()
+                    }
+                }
+            } else {
+                advanceOnboardingFlowAndShowNext()
+            }
         } else if (awaitingDirectGateReturn) {
             awaitingDirectGateReturn = false
             returnToTwaWithFreshHealthIfPending()
@@ -808,6 +835,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
     }
 
     private fun handleDeepLinkIntent(incomingIntent: Intent?) {
+        launchedFromWelcome = incomingIntent?.getBooleanExtra(EXTRA_LAUNCHED_FROM_WELCOME, false) == true
         val data = incomingIntent?.data ?: return
         val returnParam = data.getQueryParameter("return_url")
             ?: incomingIntent.getStringExtra(GigCompanionBridge.EXTRA_RETURN_URL)
@@ -903,12 +931,19 @@ class CompanionSettingsActivity : AppCompatActivity() {
         awaitingSettingsReturnForOnboarding = false
         activeSetupSession = null
         ShiftStateStore.clearDismissedPermissionIds(this)
-        activeOnboardingSession = AndroidOnboardingFlow.createSession(
+        val initialSession = AndroidOnboardingFlow.createSession(
             sdkInt = Build.VERSION.SDK_INT,
             isSideloadedBuild = AndroidOnboardingFlow.isSideloadedBuild(this),
-            navigationMode = ShiftStateStore.getNavigationMode(this),
-            bubbleMapsToggleEnabled = ShiftStateStore.isBubbleMapsToggleEnabled(this),
+            hasVisitedAccessibilityForUnlock = ShiftStateStore.hasVisitedAccessibilityForUnlock(this),
         )
+        activeOnboardingSession = if (
+            initialSession.currentStep == AndroidOnboardingStep.RESTRICTED_SETTINGS &&
+            AutoCaptureConsentManager.isAccessibilityServiceEnabled(this)
+        ) {
+            initialSession.advance()
+        } else {
+            initialSession
+        }
         showCurrentOnboardingStep()
     }
 
@@ -939,29 +974,147 @@ class CompanionSettingsActivity : AppCompatActivity() {
 
         when (step) {
             AndroidOnboardingStep.RESTRICTED_SETTINGS -> {
-                MaterialAlertDialogBuilder(this)
+                val guidance = AndroidOnboardingFlow.restrictedSettingsGuidance
+                val visitedUnlock = session.hasVisitedAccessibilityForUnlock ||
+                    ShiftStateStore.hasVisitedAccessibilityForUnlock(this)
+                val density = resources.displayMetrics.density
+                val padH = (20 * density).toInt()
+                val padV = (12 * density).toInt()
+                val emerald = ContextCompat.getColor(this, R.color.gc_emerald)
+                val obsidian = ContextCompat.getColor(this, R.color.gc_obsidian_bg)
+                val border = ContextCompat.getColor(this, R.color.gc_surface_border)
+                val primaryText = ContextCompat.getColor(this, R.color.gc_text_primary)
+                val mutedText = ContextCompat.getColor(this, R.color.gc_text_muted)
+
+                val container = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(padH, padV, padH, (8 * density).toInt())
+                }
+
+                val headingTv = TextView(this).apply {
+                    text = copy.heading
+                    textSize = 14f
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    setTextColor(primaryText)
+                }
+                container.addView(headingTv)
+
+                val note1Tv = TextView(this).apply {
+                    text = HtmlCompat.fromHtml(
+                        guidance.button1NoteHtml,
+                        HtmlCompat.FROM_HTML_MODE_COMPACT,
+                    )
+                    textSize = 13f
+                    setTextColor(mutedText)
+                    setPadding(0, (12 * density).toInt(), 0, (8 * density).toInt())
+                }
+                container.addView(note1Tv)
+
+                val btnOpenAccessibility = MaterialButton(this).apply {
+                    text = guidance.button1Label
+                    isAllCaps = false
+                    minimumHeight = (48 * density).toInt()
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    )
+                    if (!visitedUnlock) {
+                        backgroundTintList = ColorStateList.valueOf(emerald)
+                        setTextColor(obsidian)
+                    } else {
+                        backgroundTintList = ColorStateList.valueOf(obsidian)
+                        strokeColor = ColorStateList.valueOf(border)
+                        strokeWidth = (1 * density).toInt()
+                        setTextColor(primaryText)
+                    }
+                }
+                container.addView(btnOpenAccessibility)
+
+                val note2Tv = TextView(this).apply {
+                    text = HtmlCompat.fromHtml(
+                        guidance.button2NoteHtml,
+                        HtmlCompat.FROM_HTML_MODE_COMPACT,
+                    )
+                    textSize = 13f
+                    setTextColor(if (visitedUnlock) primaryText else mutedText)
+                    setPadding(0, (16 * density).toInt(), 0, (8 * density).toInt())
+                }
+                container.addView(note2Tv)
+
+                val btnOpenAppInfo = MaterialButton(this).apply {
+                    text = guidance.button2Label
+                    isAllCaps = false
+                    minimumHeight = (48 * density).toInt()
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    )
+                    if (visitedUnlock) {
+                        backgroundTintList = ColorStateList.valueOf(emerald)
+                        setTextColor(obsidian)
+                    } else {
+                        backgroundTintList = ColorStateList.valueOf(obsidian)
+                        strokeColor = ColorStateList.valueOf(border)
+                        strokeWidth = (1 * density).toInt()
+                        setTextColor(primaryText)
+                    }
+                }
+                container.addView(btnOpenAppInfo)
+
+                val tvSkipLink = TextView(this).apply {
+                    text = guidance.skipLinkLabel
+                    textSize = 12f
+                    gravity = Gravity.CENTER
+                    minimumHeight = (48 * density).toInt()
+                    setTextColor(mutedText)
+                    paintFlags = paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
+                    setPadding(0, (8 * density).toInt(), 0, 0)
+                    isClickable = true
+                    isFocusable = true
+                }
+                container.addView(tvSkipLink)
+
+                val scrollContainer = ScrollView(this).apply {
+                    addView(container)
+                }
+
+                val dialog = MaterialAlertDialogBuilder(this)
                     .setTitle(title)
-                    .setMessage("${copy.heading}\n\n${copy.body}")
+                    .setView(scrollContainer)
                     .setCancelable(true)
-                    .setPositiveButton(copy.primaryCta) { dialog, _ ->
-                        dialog.dismiss()
-                        awaitingSettingsReturnForOnboarding = true
-                        launchAndroidPermissionSettings(
-                            Intent(
-                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                Uri.parse("package:$packageName"),
-                            ),
-                        )
-                    }
-                    .setNegativeButton(copy.secondaryCta) { dialog, _ ->
-                        dialog.dismiss()
-                        advanceOnboardingFlowAndShowNext()
-                    }
                     .setOnCancelListener {
                         activeOnboardingSession = null
                         awaitingSettingsReturnForOnboarding = false
                     }
-                    .show()
+                    .create()
+
+                btnOpenAccessibility.setOnClickListener {
+                    ShiftStateStore.setHasVisitedAccessibilityForUnlock(this, true)
+                    activeOnboardingSession = session.markVisitedAccessibilityForUnlock()
+                    awaitingSettingsReturnForOnboarding = true
+                    dialog.dismiss()
+                    launchAndroidPermissionSettings(
+                        Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+                    )
+                }
+
+                btnOpenAppInfo.setOnClickListener {
+                    awaitingSettingsReturnForOnboarding = true
+                    dialog.dismiss()
+                    launchAndroidPermissionSettings(
+                        Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", packageName, null),
+                        ),
+                    )
+                }
+
+                tvSkipLink.setOnClickListener {
+                    dialog.dismiss()
+                    advanceOnboardingFlowAndShowNext()
+                }
+
+                dialog.show()
             }
 
             AndroidOnboardingStep.OVERLAY_AND_ACCESSIBILITY -> {
@@ -1033,87 +1186,6 @@ class CompanionSettingsActivity : AppCompatActivity() {
                     .show()
             }
 
-            AndroidOnboardingStep.NAVIGATION_AND_ANDROID_AUTO -> {
-                val density = resources.displayMetrics.density
-                val pad = (20 * density).toInt()
-                val container = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(pad, (12 * density).toInt(), pad, (4 * density).toInt())
-                }
-                val bodyTv = TextView(this).apply {
-                    text = "${copy.heading}\n\n${copy.body}"
-                    textSize = 13f
-                    setTextColor(ContextCompat.getColor(this@CompanionSettingsActivity, R.color.gc_text_muted))
-                }
-                container.addView(bodyTv)
-
-                var chosenMode = ShiftStateStore.getNavigationMode(this)
-                var chosenBubbleToggle = ShiftStateStore.isBubbleMapsToggleEnabled(this)
-
-                val radioGroup = android.widget.RadioGroup(this).apply {
-                    orientation = android.widget.RadioGroup.VERTICAL
-                    setPadding(0, (12 * density).toInt(), 0, (8 * density).toInt())
-                }
-                val rbPhone = android.widget.RadioButton(this).apply {
-                    id = View.generateViewId()
-                    text = "${NavigationMode.PHONE_ONLY.displayName} — ${NavigationMode.PHONE_ONLY.subtitle}"
-                    textSize = 13f
-                    setTextColor(ContextCompat.getColor(this@CompanionSettingsActivity, R.color.gc_text_primary))
-                    isChecked = chosenMode == NavigationMode.PHONE_ONLY
-                }
-                val rbAuto = android.widget.RadioButton(this).apply {
-                    id = View.generateViewId()
-                    text = "${NavigationMode.ANDROID_AUTO_EXTERNAL_MAPS.displayName} — ${NavigationMode.ANDROID_AUTO_EXTERNAL_MAPS.subtitle}"
-                    textSize = 13f
-                    setTextColor(ContextCompat.getColor(this@CompanionSettingsActivity, R.color.gc_text_primary))
-                    isChecked = chosenMode == NavigationMode.ANDROID_AUTO_EXTERNAL_MAPS
-                }
-                radioGroup.addView(rbPhone)
-                radioGroup.addView(rbAuto)
-                radioGroup.setOnCheckedChangeListener { _, checkedId ->
-                    chosenMode = if (checkedId == rbAuto.id) {
-                        NavigationMode.ANDROID_AUTO_EXTERNAL_MAPS
-                    } else {
-                        NavigationMode.PHONE_ONLY
-                    }
-                }
-                container.addView(radioGroup)
-
-                val cbMapsToggle = android.widget.CheckBox(this).apply {
-                    text = "Toggle to Google Maps while navigating (floating bubble)"
-                    textSize = 13f
-                    setTextColor(ContextCompat.getColor(this@CompanionSettingsActivity, R.color.gc_text_primary))
-                    isChecked = chosenBubbleToggle
-                    setOnCheckedChangeListener { _, isChecked ->
-                        chosenBubbleToggle = isChecked
-                    }
-                }
-                container.addView(cbMapsToggle)
-
-                MaterialAlertDialogBuilder(this)
-                    .setTitle(title)
-                    .setView(container)
-                    .setCancelable(true)
-                    .setPositiveButton(copy.primaryCta) { dialog, _ ->
-                        dialog.dismiss()
-                        ShiftStateStore.setNavigationMode(this, chosenMode)
-                        ShiftStateStore.setBubbleMapsToggleEnabled(this, chosenBubbleToggle)
-                        FloatingQuickMenuManager.refreshFloatingButtonIcon()
-                        renderNavigationControls()
-                        activeOnboardingSession = session.withNavigationPrefs(chosenMode, chosenBubbleToggle)
-                        advanceOnboardingFlowAndShowNext()
-                    }
-                    .setNegativeButton(copy.secondaryCta) { dialog, _ ->
-                        dialog.dismiss()
-                        advanceOnboardingFlowAndShowNext()
-                    }
-                    .setOnCancelListener {
-                        activeOnboardingSession = null
-                        awaitingSettingsReturnForOnboarding = false
-                    }
-                    .show()
-            }
-
             AndroidOnboardingStep.IN_APP_SETTINGS_HANDOFF -> {
                 ShiftStateStore.setAndroidOnboardingCompleted(this, true)
                 ShiftStateStore.setWelcomeCompleted(this, true)
@@ -1126,10 +1198,16 @@ class CompanionSettingsActivity : AppCompatActivity() {
                     .setPositiveButton(copy.primaryCta) { dialog, _ ->
                         dialog.dismiss()
                         activeOnboardingSession = null
-                        val targetUrl = pendingReturnUrl ?: GigCompanionBridge.PWA_APP_URL
-                        val cachedFix = NativeLocationHelper.readCachedShiftFix(this)
-                        GigCompanionBridge.openTwa(this, Uri.parse(targetUrl), nativeFix = cachedFix)
-                        finish()
+                        val launchedFromExistingTwa = pendingReturnUrl != null && !launchedFromWelcome
+                        when (AndroidOnboardingFlow.resolveDashboardHandoffAction(launchedFromExistingTwa)) {
+                            DashboardHandoffAction.FINISH_TO_EXISTING_TASK -> {
+                                finish()
+                            }
+                            DashboardHandoffAction.LAUNCH_MAIN_ACTIVITY_CLEAR_TOP -> {
+                                startActivity(AndroidOnboardingFlow.buildDashboardHandoffIntent(this))
+                                finish()
+                            }
+                        }
                     }
                     .setNegativeButton(copy.secondaryCta) { dialog, _ ->
                         dialog.dismiss()
@@ -1510,5 +1588,9 @@ class CompanionSettingsActivity : AppCompatActivity() {
         }
 
         dialog.show()
+    }
+
+    companion object {
+        const val EXTRA_LAUNCHED_FROM_WELCOME = "gc_launched_from_welcome"
     }
 }

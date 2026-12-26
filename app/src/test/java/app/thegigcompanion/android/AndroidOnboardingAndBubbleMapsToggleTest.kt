@@ -15,7 +15,7 @@ import org.junit.Test
 class AndroidOnboardingAndBubbleMapsToggleTest {
 
     @Test
-    fun sideloadedAndroid13PlusIncludesAllFiveStepsStartingWithRestrictedSettings() {
+    fun sideloadedAndroid13PlusIncludesAllFourOsStepsStartingWithRestrictedSettings() {
         val steps = AndroidOnboardingFlow.resolveSteps(
             sdkInt = 33,
             isSideloadedBuild = true,
@@ -25,7 +25,6 @@ class AndroidOnboardingAndBubbleMapsToggleTest {
                 AndroidOnboardingStep.RESTRICTED_SETTINGS,
                 AndroidOnboardingStep.OVERLAY_AND_ACCESSIBILITY,
                 AndroidOnboardingStep.LOCATION_AND_BATTERY,
-                AndroidOnboardingStep.NAVIGATION_AND_ANDROID_AUTO,
                 AndroidOnboardingStep.IN_APP_SETTINGS_HANDOFF,
             ),
             steps,
@@ -42,7 +41,6 @@ class AndroidOnboardingAndBubbleMapsToggleTest {
             listOf(
                 AndroidOnboardingStep.OVERLAY_AND_ACCESSIBILITY,
                 AndroidOnboardingStep.LOCATION_AND_BATTERY,
-                AndroidOnboardingStep.NAVIGATION_AND_ANDROID_AUTO,
                 AndroidOnboardingStep.IN_APP_SETTINGS_HANDOFF,
             ),
             steps,
@@ -56,7 +54,7 @@ class AndroidOnboardingAndBubbleMapsToggleTest {
             sdkInt = 32,
             isSideloadedBuild = true,
         )
-        assertEquals(4, steps.size)
+        assertEquals(3, steps.size)
         assertEquals(AndroidOnboardingStep.OVERLAY_AND_ACCESSIBILITY, steps.first())
     }
 
@@ -83,22 +81,86 @@ class AndroidOnboardingAndBubbleMapsToggleTest {
     }
 
     @Test
-    fun navigationModeWireParsingAndSessionAdvanceWorkCleanly() {
-        assertEquals(NavigationMode.PHONE_ONLY, NavigationMode.fromWireValue(null))
-        assertEquals(NavigationMode.PHONE_ONLY, NavigationMode.fromWireValue("phone_only"))
-        assertEquals(NavigationMode.ANDROID_AUTO_EXTERNAL_MAPS, NavigationMode.fromWireValue("android_auto"))
-
+    fun restrictedSettingsButtonOneStateTransitionAndResumeAutoAdvanceWork() {
         var session = AndroidOnboardingFlow.createSession(
             sdkInt = 34,
             isSideloadedBuild = true,
         )
-        assertEquals(5, session.totalSteps)
+        assertEquals(4, session.totalSteps)
         assertEquals(AndroidOnboardingStep.RESTRICTED_SETTINGS, session.currentStep)
-        session = session.withNavigationPrefs(NavigationMode.ANDROID_AUTO_EXTERNAL_MAPS, true)
-        assertEquals(NavigationMode.ANDROID_AUTO_EXTERNAL_MAPS, session.navigationMode)
-        assertTrue(session.bubbleMapsToggleEnabled)
-        repeat(5) { session = session.advance() }
+        assertFalse(session.hasVisitedAccessibilityForUnlock)
+
+        // Initial state before tapping Button 1
+        assertEquals(
+            RestrictedSettingsResumeAction.SHOW_INITIAL_STATE,
+            AndroidOnboardingFlow.resolveRestrictedSettingsResumeAction(
+                isAccessibilityEnabled = false,
+                hasVisitedAccessibilityForUnlock = session.hasVisitedAccessibilityForUnlock,
+            ),
+        )
+
+        // After tapping Button 1 ("Open Accessibility (to unlock)") and returning without enabling
+        session = session.markVisitedAccessibilityForUnlock()
+        assertTrue(session.hasVisitedAccessibilityForUnlock)
+        assertEquals(
+            RestrictedSettingsResumeAction.HIGHLIGHT_APP_INFO_BUTTON,
+            AndroidOnboardingFlow.resolveRestrictedSettingsResumeAction(
+                isAccessibilityEnabled = false,
+                hasVisitedAccessibilityForUnlock = session.hasVisitedAccessibilityForUnlock,
+            ),
+        )
+
+        // When Accessibility is enabled on onResume(), auto-advance past RESTRICTED_SETTINGS
+        assertEquals(
+            RestrictedSettingsResumeAction.AUTO_ADVANCE,
+            AndroidOnboardingFlow.resolveRestrictedSettingsResumeAction(
+                isAccessibilityEnabled = true,
+                hasVisitedAccessibilityForUnlock = session.hasVisitedAccessibilityForUnlock,
+            ),
+        )
+        assertEquals(
+            RestrictedSettingsResumeAction.AUTO_ADVANCE,
+            AndroidOnboardingFlow.resolveRestrictedSettingsResumeAction(
+                isAccessibilityEnabled = true,
+                hasVisitedAccessibilityForUnlock = false,
+            ),
+        )
+
+        val guidance = AndroidOnboardingFlow.restrictedSettingsGuidance
+        assertEquals("Open Accessibility (to unlock)", guidance.button1Label)
+        assertEquals("Open App Info → Allow restricted settings", guidance.button2Label)
+        assertEquals("Skip / I don't see the 3 dots", guidance.skipLinkLabel)
+
+        repeat(4) { session = session.advance() }
         assertTrue(session.isComplete)
+    }
+
+    @Test
+    fun inAppSettingsHandoffUsesSingleTaskNavigationWithoutRawBrowserUrl() {
+        assertEquals(
+            DashboardHandoffAction.FINISH_TO_EXISTING_TASK,
+            AndroidOnboardingFlow.resolveDashboardHandoffAction(launchedFromExistingTwa = true),
+        )
+        assertEquals(
+            DashboardHandoffAction.LAUNCH_MAIN_ACTIVITY_CLEAR_TOP,
+            AndroidOnboardingFlow.resolveDashboardHandoffAction(launchedFromExistingTwa = false),
+        )
+        assertEquals(
+            android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP,
+            AndroidOnboardingFlow.DASHBOARD_HANDOFF_INTENT_FLAGS,
+        )
+
+        val copy = AndroidOnboardingFlow.copyFor(AndroidOnboardingStep.IN_APP_SETTINGS_HANDOFF)
+        assertEquals("Done — Go to Dashboard", copy.primaryCta)
+        assertEquals("Review Native Settings", copy.secondaryCta)
+    }
+
+    @Test
+    fun navigationModeWireParsingRemainsIntactForSettingsAndBridge() {
+        assertEquals(NavigationMode.PHONE_ONLY, NavigationMode.fromWireValue(null))
+        assertEquals(NavigationMode.PHONE_ONLY, NavigationMode.fromWireValue("phone_only"))
+        assertEquals(NavigationMode.ANDROID_AUTO_EXTERNAL_MAPS, NavigationMode.fromWireValue("android_auto"))
     }
 
     @Test
