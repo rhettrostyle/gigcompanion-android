@@ -49,6 +49,21 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 - Reinstall debug APK on emulator/device and clear QA checklist items `cap-1`–`cap-7` and `pol-1`–`pol-4`.
 - Complete pre-submission checklist items `core-3` (battery saver / 2+ hr kill recovery), `sub-1` (60–90s Unlisted YouTube declaration video), and `sub-3` (Play Console App Access demo notes).
 
+## [1.2.2] (Build 17) — 2026-12-21
+
+### Android Auto Coolwalk `ListTemplate` Polish & Readable Pin Labels
+- **Map-Free `ListTemplate` Companion (`DriverCompanionScreen.kt`):** Replaced `PlaceListMapTemplate` with `androidx.car.app.model.ListTemplate` (`<= 6` rows) so Android Auto Coolwalk split-screen displays a crisp side panel next to Google Maps with no duplicate map, while keeping Shift status, Offer Preview, Doorstep Pins, and `google.navigation:q=$lat,$lng&mode=d` tap handoffs intact.
+- **Car App `ActionStrip` Fix (`ic_car_refresh.xml`):** Kept `"Pins"` as the single custom-titled text action and converted Refresh to an icon-only `CarIcon` action to satisfy the `ListTemplate` `<= 1` custom-titled action constraint.
+- **Shortened Doorstep Pin Labels (`AutoCompanionHelper.kt`, `CompanionDetailScreens.kt`):** Replaced raw coordinate keys (e.g., `pinned spot 31 2968 -92 4866`) with concise labels (`Doorstep Pin · X.X mi`, or the pin's custom label/address/note) readable at `800x480` and `1280x720`, backed by expanded unit tests (`29/29` passing).
+
+## [1.2.1] (Build 16) — 2026-12-20
+
+### TWA Location Delegation, Instant Native GPS Handoff & Edge-to-Edge Insets
+- **TWA Location Delegation (`GigCompanionDelegationService`):** Added `com.google.androidbrowserhelper:locationdelegation:1.1.2`, registered `.twa.GigCompanionDelegationService` (`TRUSTED_WEB_ACTIVITY_SERVICE`) + translucent `PermissionRequestActivity` and `ADDITIONAL_TRUSTED_ORIGINS` (`https://web.thegigcompanion.app`), added an Android 14–16 BAL permission fast-path preventing `TIMEOUT`, and kept `locationdelegation` classes intact under R8 (`proguard-rules.pro`).
+- **Native-to-TWA GPS Handoff (`NativeLocationHelper`, `GigCompanionBridge`, `TwaLauncherActivity`):** Shares `FusedLocationProviderClient` fixes from `MainActivity` directly into the TWA via local-only `#gc_lat=...&gc_lng=...&gc_acc=...` hash fragments and on-demand `gigcompanion://gc-request-gps` custom-scheme refreshes (plus `gcRequestGps` extraCommand).
+- **Status-Bar Inset Polish (`MainActivity` & `activity_main.xml`):** Applied `WindowInsetsCompat` (`systemBars() or displayCutout()`) padding to `rootContentContainer` so the `GIGCOMPANION` header clears the Android status bar clock and display cutout on Android 15/16.
+- **Unit Tests:** Added `TwaLocationDelegationTest` (7 JUnit tests) verifying BAL fast-path, manifest declarations, `#gc_lat` fragment formatting, safe return URL enforcement, and status-bar inset layout.
+
 ## [1.2.0] (Build 15) — 2026-12-20
 
 ### Milestone v1.1b — Simple Driver Mode (Zero-Jargon Consumer Polish)
