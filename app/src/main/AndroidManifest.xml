@@ -22,8 +22,34 @@
     <!-- Ongoing shift notification on Android 13+ (API 33+) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- Android Auto Car App Library map templates (PlaceListMapTemplate) -->
-    <uses-permission android:name="androidx.car.app.MAP_TEMPLATES" />
+    <!-- Optional fallback overlay permission when TYPE_ACCESSIBILITY_OVERLAY is unavailable -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
+    <!-- Android 11+ (API 30+) read-only package visibility for TWA browser discovery, Double-Tap Toggle & Multi-App Jump (never QUERY_ALL_PACKAGES) -->
+    <queries>
+        <package android:name="com.doordash.driverapp" />
+        <package android:name="com.dd.driver" />
+        <package android:name="com.dasher.driver" />
+        <package android:name="com.ubercab.driver" />
+        <package android:name="com.walmart.sparkdriver" />
+        <package android:name="com.instacart.shopper" />
+        <package android:name="com.instacart.client.shopper" />
+        <package android:name="com.grubhub.driver" />
+        <!-- Required by androidbrowserhelper TwaProviderPicker on Android 11+ (API 30+) to locate Chrome TWA / Custom Tabs -->
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="http" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
 
     <application
         android:allowBackup="false"
@@ -46,7 +72,7 @@
             android:name="androidx.car.app.minCarApiLevel"
             android:value="1" />
 
-        <!-- Primary Native Launcher / v1.1a Setup & Shift Bridge Shell -->
+        <!-- Minimal First-Run Welcome Screen & Returning-User TWA Router -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -57,14 +83,65 @@
             </intent-filter>
         </activity>
 
-        <!-- Full-Screen Trusted Web Activity (TWA) wrapping https://thegigcompanion.app/app -->
+        <!-- Dedicated Native Companion Settings Screen (Permissions, Vehicle, Voice & Auto) -->
+        <activity
+            android:name=".CompanionSettingsActivity"
+            android:exported="true"
+            android:launchMode="singleTop">
+            <!-- In-app TWA Settings -> Native Auto-Capture & Permissions Controls -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="gigcompanion"
+                    android:host="gc-permissions" />
+            </intent-filter>
+            <!-- In-app TWA Settings -> Native Rerun Initial Setup (Full Permission Registry) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="gigcompanion"
+                    android:host="gc-rerun-setup" />
+            </intent-filter>
+        </activity>
+
+        <!-- Invisible Background Bridge Dispatcher (Start/End Shift & Pin GPS without bouncing to MainActivity) -->
+        <activity
+            android:name=".twa.BridgeDispatchActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:theme="@style/Theme.GigCompanion.TranslucentNoDisplay">
+            <!-- On-demand native FusedLocationProvider GPS handoff for the TWA cockpit -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="gigcompanion"
+                    android:host="gc-request-gps" />
+            </intent-filter>
+            <!-- Bidirectional TWA-to-native shift active state sync -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="gigcompanion"
+                    android:host="gc-shift-sync" />
+            </intent-filter>
+        </activity>
+
+        <!-- Full-Screen Trusted Web Activity (TWA) wrapping https://thegigcompanion.app/ (Shift tab) -->
         <activity
             android:name=".twa.TwaLauncherActivity"
             android:exported="true"
-            android:launchMode="singleTask">
+            android:launchMode="singleTop">
             <meta-data
                 android:name="android.support.customtabs.trusted.DEFAULT_URL"
-                android:value="https://thegigcompanion.app/app" />
+                android:value="https://thegigcompanion.app/" />
             <meta-data
                 android:name="android.support.customtabs.trusted.ADDITIONAL_TRUSTED_ORIGINS"
                 android:resource="@array/additional_trusted_origins" />
@@ -88,8 +165,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:scheme="https"
-                    android:host="thegigcompanion.app"
-                    android:pathPrefix="/app" />
+                    android:host="thegigcompanion.app" />
             </intent-filter>
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
@@ -98,15 +174,6 @@
                 <data
                     android:scheme="https"
                     android:host="web.thegigcompanion.app" />
-            </intent-filter>
-            <!-- On-demand native FusedLocationProvider GPS handoff for the TWA cockpit -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:scheme="gigcompanion"
-                    android:host="gc-request-gps" />
             </intent-filter>
         </activity>
 
@@ -129,20 +196,59 @@
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- Lightweight translucent dialog for floating Quick Note (text/voice) & Cash Tip -->
+        <activity
+            android:name="app.thegigcompanion.capture.overlay.QuickActionDialogActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.GigCompanion.TranslucentDialog" />
+
         <!-- Continuous Background Shift GPS Foreground Service -->
         <service
             android:name=".location.ShiftLocationService"
             android:exported="false"
             android:foregroundServiceType="location" />
 
-        <!-- Android Auto Car App Service (POI Category) -->
+        <!-- 1-Tap Notification Actions for Opt-In Gig App Launch Shift Prompt -->
+        <receiver
+            android:name=".location.ShiftLaunchPromptReceiver"
+            android:exported="false" />
+
+        <!-- Android Auto Car App Service (IOT Category — PaneTemplate Shift Status) -->
         <service
             android:name=".auto.GigCompanionCarAppService"
             android:exported="true"
+            android:icon="@mipmap/ic_launcher"
             android:label="@string/app_name">
             <intent-filter>
                 <action android:name="androidx.car.app.CarAppService" />
-                <category android:name="androidx.car.app.category.POI" />
+                <category android:name="androidx.car.app.category.IOT" />
+            </intent-filter>
+        </service>
+
+        <!-- Read-Only Gig Offer Screen Reader (canPerformGestures="false", isAccessibilityTool unset) -->
+        <service
+            android:name="app.thegigcompanion.capture.GigScreenReaderService"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+
+        <!-- Read-Only Gig Offer Notification Listener (5 Allowlisted Gig Apps Only) -->
+        <service
+            android:name="app.thegigcompanion.capture.GigNotificationListenerService"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
     </application>

@@ -1,295 +1,152 @@
 package app.thegigcompanion.android
 
-import android.Manifest
-import android.annotation.SuppressLint
-import android.content.SharedPreferences
-import android.content.pm.PackageManager
-import android.content.res.ColorStateList
-import android.os.Build
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.View
+import android.widget.ImageButton
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import app.thegigcompanion.android.auto.AutoCompanionHelper
-import app.thegigcompanion.android.auto.CarAlertCoordinator
 import app.thegigcompanion.android.auto.CarNotificationHelper
 import app.thegigcompanion.android.auto.CarTtsManager
-import app.thegigcompanion.android.data.DoorstepPinStore
-import app.thegigcompanion.android.location.ActiveOfferSnapshot
 import app.thegigcompanion.android.location.NativeLocationHelper
-import app.thegigcompanion.android.location.ShiftLocationService
 import app.thegigcompanion.android.location.ShiftStateStore
-import app.thegigcompanion.android.location.SimpleVehiclePreset
 import app.thegigcompanion.android.twa.GigCompanionBridge
+import app.thegigcompanion.capture.AutoCaptureConsentManager
+import app.thegigcompanion.capture.overlay.FloatingQuickMenuManager
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.materialswitch.MaterialSwitch
-import java.util.Locale
 
 /**
- * Native GigCompanion Shell (Simple Driver Mode by default; Advanced / Debug opt-in):
- * - Launches the full-screen Trusted Web Activity (`https://thegigcompanion.app/app`)
- * - Starts/stops background IRS shift mileage tracking ([ShiftLocationService])
- * - One-tap "Pin This Spot" doorstep memory + 4-choice "What do you drive?" smart presets
- * - Tucks GPS diagnostics, sync bridge, and voice/banner test triggers behind `Advanced / Debug`
+ * Minimal Welcome Launch Screen for GigCompanion Android:
+ * - Always lands drivers on the clean centered Welcome screen on app open (GigCompanion logo,
+ *   local greeting with No Gig-App Login Required note, single "Start Driving" CTA, and top-right gear icon for native
+ *   [CompanionSettingsActivity]) rather than auto-skipping straight into the full TWA/browser view.
+ * - In-shift actions from the web cockpit (`Start Shift`, `Pin This Spot`) and notifications
+ *   continue routing via [app.thegigcompanion.android.twa.BridgeDispatchActivity] and
+ *   [app.thegigcompanion.android.twa.TwaLauncherActivity] without bouncing back here.
  */
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var tvShiftStatus: TextView
-    private lateinit var tvTrackedMiles: TextView
-    private lateinit var tvShiftMeta: TextView
-    private lateinit var tvVehiclePresetSummary: TextView
-    private lateinit var tvPermissionSummary: TextView
-    private lateinit var btnOpenTwa: MaterialButton
-    private lateinit var btnToggleShift: MaterialButton
-    private lateinit var btnPinThisSpot: MaterialButton
-    private lateinit var btnBridgeSync: MaterialButton
-    private lateinit var btnPresetGas: MaterialButton
-    private lateinit var btnPresetHybrid: MaterialButton
-    private lateinit var btnPresetEv: MaterialButton
-    private lateinit var btnPresetScooter: MaterialButton
-    private lateinit var btnToggleTts: MaterialButton
-    private lateinit var btnTestVoiceBanner: MaterialButton
-    private lateinit var switchAdvancedDebug: MaterialSwitch
-
-    private val shiftPrefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-        runOnUiThread {
-            renderShiftState()
-            renderVehiclePresets()
-            renderDebugAndVoiceControls()
-        }
-    }
-
-    private val permissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions(),
-    ) { grants ->
-        val fineGranted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
-            hasPermission(Manifest.permission.ACCESS_FINE_LOCATION)
-        val coarseGranted = grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true ||
-            hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
-
-        renderDebugAndVoiceControls()
-        if (fineGranted || coarseGranted) {
-            ShiftLocationService.start(this, platform = "Multi-App")
-            Toast.makeText(this, "Shift started", Toast.LENGTH_SHORT).show()
-            renderShiftState()
-        } else {
-            Toast.makeText(
-                this,
-                "Allow location access to track your shift miles.",
-                Toast.LENGTH_LONG,
-            ).show()
-        }
-    }
-
-    private val notificationPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        renderDebugAndVoiceControls()
-        dispatchTestVoiceAndBanner(notifyDenied = !granted)
-    }
-
-    private val pinLocationPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions(),
-    ) { grants ->
-        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
-            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true ||
-            hasPermission(Manifest.permission.ACCESS_FINE_LOCATION) ||
-            hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
-        renderDebugAndVoiceControls()
-        if (granted) {
-            fetchAndPinCurrentSpot()
-        } else {
-            Toast.makeText(
-                this,
-                "Allow location access to pin this spot.",
-                Toast.LENGTH_LONG,
-            ).show()
-        }
-    }
+    private var tvWelcomeGreeting: TextView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        FloatingQuickMenuManager.markGigCompanionForegrounded()
+
+        // Deep links targeting permissions/setup route directly to CompanionSettingsActivity
+        if (forwardSettingsDeepLinkIfNeeded(intent)) {
+            finish()
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+            return
+        }
+
+        // Only skip the simplified launch screen if a caller explicitly requests direct TWA routing
+        if (shouldRouteDirectlyToTwa(intent)) {
+            launchTwaShiftTabAndFinish()
+            return
+        }
+
         setContentView(R.layout.activity_main)
-
         applySystemBarInsets(findViewById(R.id.rootContentContainer))
-
-        tvShiftStatus = findViewById(R.id.tvShiftStatus)
-        tvTrackedMiles = findViewById(R.id.tvTrackedMiles)
-        tvShiftMeta = findViewById(R.id.tvShiftMeta)
-        tvVehiclePresetSummary = findViewById(R.id.tvVehiclePresetSummary)
-        tvPermissionSummary = findViewById(R.id.tvPermissionSummary)
-        btnOpenTwa = findViewById(R.id.btnOpenTwa)
-        btnToggleShift = findViewById(R.id.btnToggleShift)
-        btnPinThisSpot = findViewById(R.id.btnPinThisSpot)
-        btnBridgeSync = findViewById(R.id.btnBridgeSync)
-        btnPresetGas = findViewById(R.id.btnPresetGas)
-        btnPresetHybrid = findViewById(R.id.btnPresetHybrid)
-        btnPresetEv = findViewById(R.id.btnPresetEv)
-        btnPresetScooter = findViewById(R.id.btnPresetScooter)
-        btnToggleTts = findViewById(R.id.btnToggleTts)
-        btnTestVoiceBanner = findViewById(R.id.btnTestVoiceBanner)
-        switchAdvancedDebug = findViewById(R.id.switchAdvancedDebug)
 
         CarTtsManager.init(this)
         CarNotificationHelper.ensureAlertChannel(this)
 
-        btnOpenTwa.setOnClickListener {
-            NativeLocationHelper.fetchQuickFixForLaunch(this) { fix ->
-                GigCompanionBridge.openTwa(this, nativeFix = fix)
-            }
+        tvWelcomeGreeting = findViewById(R.id.tvWelcomeGreeting)
+        val btnStartDriving = findViewById<MaterialButton>(R.id.btnStartDriving)
+        val btnCompanionSettings = findViewById<ImageButton>(R.id.btnCompanionSettings)
+
+        renderGreeting()
+
+        btnStartDriving.setOnClickListener {
+            ShiftStateStore.setWelcomeCompleted(this, true)
+            launchTwaShiftTabAndFinish()
         }
 
-        btnToggleShift.setOnClickListener {
-            val current = ShiftStateStore.read(this)
-            if (current.isActive) {
-                ShiftLocationService.stop(this)
-                Toast.makeText(this, "Shift ended", Toast.LENGTH_SHORT).show()
-                renderShiftState()
-            } else {
-                requestPermissionsAndStartShift()
-            }
+        btnCompanionSettings.setOnClickListener {
+            startActivity(Intent(this, CompanionSettingsActivity::class.java))
         }
+    }
 
-        btnPinThisSpot.setOnClickListener {
-            handlePinThisSpot()
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (forwardSettingsDeepLinkIfNeeded(intent)) {
+            finish()
+            return
         }
+        if (shouldRouteDirectlyToTwa(intent)) {
+            launchTwaShiftTabAndFinish()
+        }
+    }
 
-        btnBridgeSync.setOnClickListener {
-            val snapshot = ShiftStateStore.read(this)
-            val bridgeState = if (snapshot.isActive) {
-                GigCompanionBridge.ShiftBridgeState.START
-            } else {
-                GigCompanionBridge.ShiftBridgeState.STOP
-            }
-            val deepLink = GigCompanionBridge.buildBridgeDeepLink(
-                state = bridgeState,
-                platform = snapshot.platform,
-                trackedMiles = snapshot.totalMiles,
+    override fun onResume() {
+        super.onResume()
+        FloatingQuickMenuManager.markGigCompanionForegrounded()
+        renderGreeting()
+    }
+
+    private fun renderGreeting() {
+        val localName = ShiftStateStore.getLocalDisplayName(this)
+        tvWelcomeGreeting?.text = WelcomeLaunchRouter.formatWelcomeGreeting(localName)
+    }
+
+    private fun shouldRouteDirectlyToTwa(incomingIntent: Intent?): Boolean {
+        val forceStay = incomingIntent?.getBooleanExtra(EXTRA_STAY_ON_WELCOME, false) == true
+        val explicitDirect = incomingIntent?.getBooleanExtra(EXTRA_DIRECT_TO_TWA, false) == true
+        val snapshot = ShiftStateStore.read(this)
+        val ctx = WelcomeLaunchContext(
+            welcomeCompleted = ShiftStateStore.isWelcomeCompleted(this),
+            isShiftActive = snapshot.isActive,
+            autoCaptureDisclosureAccepted = ShiftStateStore.isAutoCaptureDisclosureAccepted(this),
+            locationGranted = NativeLocationHelper.hasLocationPermission(this),
+            accessibilityEnabled = AutoCaptureConsentManager.isAccessibilityServiceEnabled(this),
+            notificationListenerEnabled = AutoCaptureConsentManager.isNotificationListenerEnabled(this),
+            forceStayOnWelcome = forceStay,
+            explicitDirectToTwa = explicitDirect,
+        )
+        return WelcomeLaunchRouter.shouldRouteDirectlyToTwa(ctx)
+    }
+
+    private fun forwardSettingsDeepLinkIfNeeded(incomingIntent: Intent?): Boolean {
+        val data = incomingIntent?.data ?: return false
+        val isSettingsLink = GigCompanionBridge.isPermissionsUri(data.scheme, data.host) ||
+            GigCompanionBridge.isRerunSetupUri(data.scheme, data.host)
+        if (!isSettingsLink) return false
+        val settingsIntent = Intent(this, CompanionSettingsActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            this.data = data
+            putExtras(incomingIntent)
+        }
+        startActivity(settingsIntent)
+        return true
+    }
+
+    private fun launchTwaShiftTabAndFinish() {
+        val cachedFix = try {
+            NativeLocationHelper.readCachedShiftFix(this)
+        } catch (_: Exception) {
+            null
+        }
+        try {
+            GigCompanionBridge.openTwa(
+                context = this,
+                uri = Uri.parse(GigCompanionBridge.PWA_APP_URL),
+                nativeFix = cachedFix,
             )
-            NativeLocationHelper.fetchQuickFixForLaunch(this) { fix ->
-                GigCompanionBridge.openTwa(this, deepLink, nativeFix = fix)
-            }
-        }
-
-        btnPresetGas.setOnClickListener { selectVehiclePreset(SimpleVehiclePreset.GAS_CAR) }
-        btnPresetHybrid.setOnClickListener { selectVehiclePreset(SimpleVehiclePreset.HYBRID) }
-        btnPresetEv.setOnClickListener { selectVehiclePreset(SimpleVehiclePreset.EV) }
-        btnPresetScooter.setOnClickListener { selectVehiclePreset(SimpleVehiclePreset.SCOOTER) }
-
-        btnToggleTts.setOnClickListener {
-            val enabled = ShiftStateStore.toggleTtsEnabled(this)
-            if (!enabled) CarTtsManager.stop()
-            renderDebugAndVoiceControls()
+            finish()
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        } catch (_: Exception) {
             Toast.makeText(
                 this,
-                if (enabled) "Voice alerts on" else "Voice alerts muted",
-                Toast.LENGTH_SHORT,
+                "Unable to launch browser cockpit — check Chrome is enabled",
+                Toast.LENGTH_LONG,
             ).show()
-        }
-
-        btnTestVoiceBanner.setOnClickListener {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                !hasPermission(Manifest.permission.POST_NOTIFICATIONS)
-            ) {
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            } else {
-                dispatchTestVoiceAndBanner(notifyDenied = false)
-            }
-        }
-
-        switchAdvancedDebug.setOnCheckedChangeListener { _, isChecked ->
-            if (ShiftStateStore.isAdvancedDebugMode(this) != isChecked) {
-                ShiftStateStore.setAdvancedDebugMode(this, isChecked)
-                renderShiftState()
-                renderDebugAndVoiceControls()
-            }
-        }
-    }
-
-    override fun onStart() {
-        super.onStart()
-        ShiftStateStore.registerListener(this, shiftPrefListener)
-        renderShiftState()
-        renderVehiclePresets()
-        renderDebugAndVoiceControls()
-    }
-
-    override fun onStop() {
-        ShiftStateStore.unregisterListener(this, shiftPrefListener)
-        super.onStop()
-    }
-
-    private fun selectVehiclePreset(preset: SimpleVehiclePreset) {
-        ShiftStateStore.setVehiclePreset(this, preset)
-        renderVehiclePresets()
-        Toast.makeText(
-            this,
-            "${preset.displayName} selected · \$0.76/mi IRS rate active",
-            Toast.LENGTH_SHORT,
-        ).show()
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun handlePinThisSpot() {
-        val snapshot = ShiftStateStore.read(this)
-        val hasRecentShiftFix = snapshot.isActive &&
-            snapshot.lastLat != null &&
-            snapshot.lastLng != null &&
-            (System.currentTimeMillis() - snapshot.lastFixAtMs) <= 120_000L &&
-            DoorstepPinStore.isValidCoordinate(snapshot.lastLat, snapshot.lastLng)
-        if (hasRecentShiftFix) {
-            DoorstepPinStore.upsertPin(
-                context = this,
-                lat = snapshot.lastLat!!,
-                lng = snapshot.lastLng!!,
-                platform = snapshot.platform,
-            )
-            Toast.makeText(this, "Spot pinned for Google Maps", Toast.LENGTH_SHORT).show()
-            renderDebugAndVoiceControls()
-            return
-        }
-
-        val hasLocation = hasPermission(Manifest.permission.ACCESS_FINE_LOCATION) ||
-            hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
-        if (!hasLocation) {
-            pinLocationPermissionLauncher.launch(
-                arrayOf(
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION,
-                ),
-            )
-            return
-        }
-
-        fetchAndPinCurrentSpot()
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun fetchAndPinCurrentSpot() {
-        val snapshot = ShiftStateStore.read(this)
-        NativeLocationHelper.fetchFreshOrCachedFix(this) { fix ->
-            if (fix != null && DoorstepPinStore.isValidCoordinate(fix.lat, fix.lng)) {
-                DoorstepPinStore.upsertPin(
-                    context = this,
-                    lat = fix.lat,
-                    lng = fix.lng,
-                    platform = snapshot.platform,
-                )
-                Toast.makeText(this, "Spot pinned for Google Maps", Toast.LENGTH_SHORT).show()
-                renderShiftState()
-                renderDebugAndVoiceControls()
-            } else {
-                Toast.makeText(
-                    this,
-                    "Unable to read GPS location right now. Make sure Location is turned on.",
-                    Toast.LENGTH_LONG,
-                ).show()
-            }
         }
     }
 
@@ -313,151 +170,8 @@ class MainActivity : AppCompatActivity() {
         ViewCompat.requestApplyInsets(container)
     }
 
-    private fun dispatchTestVoiceAndBanner(notifyDenied: Boolean) {
-        val snapshot = ShiftStateStore.read(this)
-        val anchorLat = snapshot.lastLat ?: AutoCompanionHelper.DEFAULT_ANCHOR_LAT
-        val anchorLng = snapshot.lastLng ?: AutoCompanionHelper.DEFAULT_ANCHOR_LNG
-        val sampleOffer = snapshot.activeOffer ?: ActiveOfferSnapshot(
-            title = "Dining Corridor",
-            platform = snapshot.platform,
-            payoutUsd = 26.50,
-            miles = 4.6,
-            netPerHourUsd = 86.0,
-            gradeLetter = "S",
-            notes = "Test voice & heads-up banner",
-            lat = anchorLat + 0.008,
-            lng = anchorLng + 0.006,
-        )
-        val (spoke, posted) = CarAlertCoordinator.announceOffer(
-            context = this,
-            offer = sampleOffer,
-            forceSpeak = true,
-        )
-        val msg = when {
-            spoke && posted -> "Spoken verdict + Android Auto banner sent"
-            notifyDenied -> "Spoken verdict played (grant Notifications for heads-up banner)"
-            spoke -> "Spoken verdict played"
-            else -> "Alert triggered"
-        }
-        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    companion object {
+        const val EXTRA_STAY_ON_WELCOME = "gc_stay_on_welcome"
+        const val EXTRA_DIRECT_TO_TWA = "gc_direct_to_twa"
     }
-
-    private fun requestPermissionsAndStartShift() {
-        val needed = mutableListOf<String>()
-        if (!hasPermission(Manifest.permission.ACCESS_FINE_LOCATION)) {
-            needed.add(Manifest.permission.ACCESS_FINE_LOCATION)
-        }
-        if (!hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION)) {
-            needed.add(Manifest.permission.ACCESS_COARSE_LOCATION)
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            !hasPermission(Manifest.permission.POST_NOTIFICATIONS)
-        ) {
-            needed.add(Manifest.permission.POST_NOTIFICATIONS)
-        }
-
-        if (needed.isEmpty()) {
-            ShiftLocationService.start(this, platform = "Multi-App")
-            Toast.makeText(this, "Shift started", Toast.LENGTH_SHORT).show()
-            renderShiftState()
-        } else {
-            permissionLauncher.launch(needed.toTypedArray())
-        }
-    }
-
-    private fun renderShiftState() {
-        val snapshot = ShiftStateStore.read(this)
-        val milesText = String.format(Locale.US, "%.2f mi", snapshot.totalMiles)
-        tvTrackedMiles.text = milesText
-
-        if (snapshot.isActive) {
-            tvShiftStatus.text = getString(R.string.status_active_shift)
-            tvShiftStatus.setTextColor(ContextCompat.getColor(this, R.color.gc_emerald))
-            tvShiftMeta.text = if (snapshot.advancedDebugMode) {
-                val geo = snapshot.lastGeohash?.let { " · $it" } ?: ""
-                "Tracking shift miles · ${snapshot.fixCount} GPS updates$geo"
-            } else {
-                "Tracking your tax miles automatically while you deliver."
-            }
-            btnToggleShift.text = getString(R.string.cta_stop_shift)
-            btnToggleShift.backgroundTintList =
-                ColorStateList.valueOf(ContextCompat.getColor(this, R.color.gc_crimson))
-        } else {
-            tvShiftStatus.text = getString(R.string.status_standby)
-            tvShiftStatus.setTextColor(ContextCompat.getColor(this, R.color.gc_amber))
-            tvShiftMeta.text = getString(R.string.shift_standby_hint)
-            btnToggleShift.text = getString(R.string.cta_start_shift)
-            btnToggleShift.backgroundTintList =
-                ColorStateList.valueOf(ContextCompat.getColor(this, R.color.gc_surface_border))
-        }
-    }
-
-    private fun renderVehiclePresets() {
-        val active = ShiftStateStore.getVehiclePreset(this)
-        val emerald = ContextCompat.getColor(this, R.color.gc_emerald)
-        val border = ContextCompat.getColor(this, R.color.gc_surface_border)
-        val primaryText = ContextCompat.getColor(this, R.color.gc_text_primary)
-        val mutedText = ContextCompat.getColor(this, R.color.gc_text_muted)
-
-        val mapping = listOf(
-            btnPresetGas to SimpleVehiclePreset.GAS_CAR,
-            btnPresetHybrid to SimpleVehiclePreset.HYBRID,
-            btnPresetEv to SimpleVehiclePreset.EV,
-            btnPresetScooter to SimpleVehiclePreset.SCOOTER,
-        )
-        for ((btn, preset) in mapping) {
-            val selected = preset == active
-            btn.strokeColor = ColorStateList.valueOf(if (selected) emerald else border)
-            btn.setTextColor(if (selected) emerald else mutedText.takeIf { !selected } ?: primaryText)
-        }
-
-        tvVehiclePresetSummary.text = String.format(
-            Locale.US,
-            "%s · %.0f MPG est. · $%.2f/mi IRS · $%.0f/hr target",
-            active.displayName,
-            active.mpg,
-            active.irsMileageRate2026H2,
-            active.targetHourlyUsd,
-        )
-    }
-
-    private fun renderDebugAndVoiceControls() {
-        val advancedDebug = ShiftStateStore.isAdvancedDebugMode(this)
-        if (switchAdvancedDebug.isChecked != advancedDebug) {
-            switchAdvancedDebug.isChecked = advancedDebug
-        }
-
-        val ttsEnabled = ShiftStateStore.isTtsEnabled(this)
-        btnToggleTts.text = getString(if (ttsEnabled) R.string.cta_tts_on else R.string.cta_tts_off)
-
-        val debugVis = if (advancedDebug) View.VISIBLE else View.GONE
-        btnBridgeSync.visibility = debugVis
-        btnTestVoiceBanner.visibility = debugVis
-        tvPermissionSummary.visibility = debugVis
-
-        if (advancedDebug) {
-            val fine = if (hasPermission(Manifest.permission.ACCESS_FINE_LOCATION)) "Granted" else "Needed"
-            val notif = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-                hasPermission(Manifest.permission.POST_NOTIFICATIONS)
-            ) {
-                "Granted"
-            } else {
-                "Needed"
-            }
-            val savedPins = DoorstepPinStore.readSavedPins(this).size
-            val pinLabel = if (savedPins > 0) "$savedPins saved" else "Sample preview"
-            val voiceLabel = if (ttsEnabled) "On" else "Muted"
-            val snapshot = ShiftStateStore.read(this)
-            val coordLabel = if (snapshot.lastLat != null && snapshot.lastLng != null) {
-                String.format(Locale.US, " · %.4f, %.4f", snapshot.lastLat, snapshot.lastLng)
-            } else {
-                ""
-            }
-            tvPermissionSummary.text =
-                "Location: $fine · Notifications: $notif · Voice: $voiceLabel · Pins: $pinLabel$coordLabel"
-        }
-    }
-
-    private fun hasPermission(permission: String): Boolean =
-        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 }

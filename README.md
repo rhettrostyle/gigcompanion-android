@@ -7,6 +7,8 @@ Native Android Kotlin companion for **GigCompanion** ([thegigcompanion.app](http
 - **Background Shift GPS (`ForegroundService`):** Continuous IRS mileage tracking via `ShiftLocationService` (`FOREGROUND_SERVICE_LOCATION` + `FusedLocationProviderClient`), haversine distance deltas (`GeoMath`), and local persistence (`ShiftStateStore`) that stays active when switching to DoorDash, Uber Eats, or Google Maps.
 - **Doorstep Coordinate Memory (`DoorstepPinStore`):** Local persistent store aligned with the Cloudflare D1 `doorstep_pins` schema (`0003_doorstep_coordinates.sql` / `GET /api/doorstep-pins`) with live change listeners and optional cloud sync.
 - **Android Auto `POI` Companion (`PlaceListMapTemplate`):** Glanceable color-coded side panel alongside Google Maps (`DriverCompanionScreen` + `PaneTemplate`/`ListTemplate` detail views), one-tap turn-by-turn handoff via `google.navigation:q=<lat>,<lng>&mode=d`, hands-free car-speaker **TTS** with transient audio ducking (`CarTtsManager`), and color-accented `CarAppExtender` heads-up banners over Google Maps (`CarNotificationHelper`).
+- **Read-Only v1.3 Offer Capture & Floating Offer Overlay (`feat/v1.3-auto-capture`):** Isolated read-only parsers for DoorDash, Uber Eats, Instacart, Grubhub, and Walmart Spark (`GigScreenReaderService` with `canPerformGestures="false"` and `isAccessibilityTool` unset + `GigNotificationListenerService`), DoorDash order-completion summary reconciliation, canonical `OfferEvaluator`, and non-blocking click-through `FloatingOfferOverlayManager` gated on `isShiftActive == true`.
+- **In-App Feedback / Issue Reporting:** Native Photo Picker (`PickVisualMedia`, zero broad storage permissions) feedback dialog in `MainActivity` wired to `POST https://thegigcompanion.app/api/feedback` (`FeedbackClient`).
 
 ## Repository Structure & Key Files
 - `app/src/main/AndroidManifest.xml` — Permissions (`FOREGROUND_SERVICE_LOCATION`, `androidx.car.app.MAP_TEMPLATES`), TWA App Links, and `CarAppService` (`androidx.car.app.category.POI`) declaration.
@@ -17,11 +19,25 @@ Native Android Kotlin companion for **GigCompanion** ([thegigcompanion.app](http
 - `app/src/main/java/app/thegigcompanion/android/auto/DriverCompanionScreen.kt` — Primary Android Auto `PlaceListMapTemplate` showing active shift summary, plain-English / color-coded offer & pin rows, and 1-tap navigation handoff.
 - `app/src/main/java/app/thegigcompanion/android/auto/CompanionDetailScreens.kt` & `AutoCompanionHelper.kt` — `ShiftDetailScreen` (`PaneTemplate`), `DoorstepPinListScreen` (`ListTemplate`), `DoorstepPinDetailScreen` (`PaneTemplate`), tier/pin color mapping, `ConstraintManager` row caps, and `CarContext.startCarApp` navigation helpers.
 - `app/src/main/java/app/thegigcompanion/android/auto/CarTtsManager.kt`, `CarTtsFormatter.kt` & `CarNotificationHelper.kt` — Navigation-guidance car-speaker TTS with `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`, persistent `tts_enabled` mute toggle, and `IMPORTANCE_HIGH` `CarAppExtender` heads-up banners (`gigcompanion_car_alerts`).
-- `app/src/test/java/app/thegigcompanion/android/` — JUnit unit tests (`GeoMathTest.kt`, `AutoCompanionHelpersTest.kt`, `CarTtsAndAlertsTest.kt`, `SimpleDriverModeTest.kt`).
+- `app/src/main/java/app/thegigcompanion/android/feedback/FeedbackClient.kt` — Permission-free native Photo Picker (`PickVisualMedia`) multipart feedback uploader targeting `POST https://thegigcompanion.app/api/feedback`.
+- `app/src/main/java/app/thegigcompanion/capture/` — Read-only 5-app offer & DoorDash completion parsers (`parsers/`), `OfferStateTracker`, `OfferEvaluator`, `PinCaptureCoordinator`, `GigScreenReaderService`, `GigNotificationListenerService`, and `overlay/` (`OfferOverlayMapper`, `FloatingOfferOverlayManager`).
+- `app/src/main/java/app/thegigcompanion/permissions/FeaturePermissionRegistry.kt` — **Single Source of Truth Permission Registry** (`DEFAULT_SPECS`: Location, Accessibility, Notification Access, Display Over Other Apps) driving both live ON/OFF Settings rows (`gigcompanion://gc-permissions`) and the full **Rerun Initial Setup** walkthrough (`gigcompanion://gc-rerun-setup`).
+- `app/src/test/java/app/thegigcompanion/` — 15 JUnit unit test suites (`75/75` tests passing via `.\gradlew.bat testDebugUnitTest`), covering Auto helpers, TTS/alerts, Simple Driver Mode, feedback client, GPS/TWA delegation, single-source Permission Registry & Rerun Initial Setup, all 5 parsers, DoorDash completion summaries, Pin-on-Shutter, and OfferEvaluator/Overlay/Play-Policy manifest verification.
 
-## Prerequisites & Build / Test Commands
+## Single Source of Truth Permission Registry Rule (Enforce on All Future Features)
+- **Every future Android permission-requiring feature MUST be added to `FeaturePermissionRegistry.DEFAULT_SPECS`** (`app/src/main/java/app/thegigcompanion/permissions/FeaturePermissionRegistry.kt`) rather than hardcoding standalone prompts or Settings rows.
+- Adding a new `FeaturePermissionSpec` to `DEFAULT_SPECS` automatically surfaces it in:
+  1. **In-App & Native Settings** (`SettingsDrawer` → **Auto-Capture & Permissions** → `gigcompanion://gc-permissions` → `MainActivity` live ON/OFF controls), and
+  2. **Rerun Initial Setup** (`gigcompanion://gc-rerun-setup` & native `Rerun Initial Setup` button), which clears prior `dismissed` flags and walks through every registered permission in order (`Intro → Opt-In ("Not Now" vs. "Turn It On") → Prominent Disclosure → OS Prompt/Settings`) while keeping manual Offer Check and Doorstep Pins 100% functional if skipped.
+
+## Prerequisites & Mandatory Build / Deploy Command
 - **JDK 21** (for Gradle 8.13; Java 17 bytecode target) and **Android SDK Platform 36** (`local.properties` sets `sdk.dir`).
-- Run unit tests and assemble the debug APK or signed release `.aab`:
+- **Mandatory OneDrive & R2 Beta Build/Deploy Command (Windows PowerShell):**
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\scripts\build-and-deploy-onedrive.ps1
+  ```
+  Automatically increments `versionCode` by `+1` in `app/build.gradle.kts`, syncs cross-repo versions (`npm run version:sync`), runs `.\gradlew.bat testDebugUnitTest assembleDebug`, moves previous root `.apk` files into `C:\Users\rhett\OneDrive\GigCompanion-Builds\Archive\`, copies `GigCompanion-v<versionName>-b<versionCode>-debug.apk` to the OneDrive root, rotates/uploads Cloudflare R2 `gigcompanion-builds` (`latest/` -> `archive/`) for `https://thegigcompanion.app/download`, and optionally posts a Discord release embed if `$env:DISCORD_BUILDS_WEBHOOK_URL` is set (keep distinct from the bot's polling channel to avoid duplicate posts).
+- Run standalone unit tests or signed Play release `.aab`:
   ```bash
   ./gradlew clean testDebugUnitTest assembleDebug
   ./gradlew bundleRelease
@@ -40,13 +56,21 @@ Native Android Kotlin companion for **GigCompanion** ([thegigcompanion.app](http
 ## Pairing With the Web / Cloudflare Worker Repo (`~/gigcompanion`)
 1. **Digital Asset Links:** Keep the signing keystore's SHA-256 fingerprint synced with `ANDROID_SHA256_CERT_FINGERPRINTS` in `~/gigcompanion/wrangler.jsonc` and `~/gigcompanion/web/public/.well-known/assetlinks.json`.
 2. **Cloudflare D1 Doorstep Pins:** `DoorstepPinStore` mirrors `migrations/0003_doorstep_coordinates.sql` (`doorstep_pins`) and `GET/POST/DELETE /api/doorstep-pins` (`worker/doorstepPins.ts`) with identical `address_key` normalization.
-3. **Beta APK Hosting:** After each `assembleDebug` build, copy `app/build/outputs/apk/debug/app-debug.apk` to `~/gigcompanion/web/public/downloads/gigcompanion-v1.1a.apk` and deploy via `npm --prefix web run build && npx wrangler deploy` so `https://thegigcompanion.app/downloads/gigcompanion-v1.1a.apk` stays current.
+3. **Beta APK Hosting (`/download`):** Run `.\scripts\build-and-deploy-onedrive.ps1` to archive old builds and publish the new versioned APK to OneDrive and Cloudflare R2 `gigcompanion-builds` (`latest/` & `archive/`), served at `https://thegigcompanion.app/download`.
 
 ## Simple Driver Mode Convention (Enforce on All Future Builds)
 - **`advanced_debug_mode = false` is the default UX** in `ShiftStateStore` (`SharedPreferences`) across `MainActivity` and all Android Auto screens (`DriverCompanionScreen`, `CompanionDetailScreens`).
 - **Plain-English, Zero-Setup Driver UI:** Every new native or Android Auto feature must ship with concise, glanceable driver copy (`"Take It — $24/hr"` / `"Pass — $9/hr"`, one-tap `"Pin This Spot"`, smart vehicle presets) and zero required manual setup.
 - **Gate All Diagnostics Behind `Settings → Advanced / Debug`:** Keep parser logs, raw `lat/lng` coordinates, geohashes, GPS fix counters, confidence scores, sync bridge actions, and voice/banner test triggers hidden unless `advanced_debug_mode` is toggled ON.
 
-## Versioning Convention
-- `versionCode` in `app/build.gradle.kts` starts at `13` (aligned with the main project build cadence) and **must increment by `+1` on every APK/AAB build** so Android upgrades install cleanly over previous builds.
-- `versionName` follows SemVer (`1.1.0`, `1.1.1`, ...) or milestone tags (`v1.1a.<build>`), updated alongside `CHANGELOG.md` on every release.
+## Versioning & Release Sync (Single Release Rule)
+- **Shared Semantic Version:** Web/PWA (`~/gigcompanion/package.json`, `~/gigcompanion/web/package.json`, and the in-app Settings badge) and Android (`app/build.gradle.kts` `versionName`) share the **exact same semantic version** (currently `1.3.0`).
+- **Monotonic `versionCode`:** Android `versionCode` increments by **`+1`** for every Play or internal/OneDrive build (currently `18`) so upgrades install cleanly without `INSTALL_FAILED_VERSION_DOWNGRADE`.
+- **Update Both Repos Together:** Before every build or deployment, run the single bump script in `~/gigcompanion` (`npm run version:sync -- <semver> <versionCode>`, e.g. `npm run version:sync -- 1.3.1 18`) and verify with `npm run version:check`, updating `CHANGELOG.md` alongside each release.
+
+## v1.4+ / Upcoming Features *(Roadmap Summary — Tracked in `~/gigcompanion/TODO.md`)*
+- **Map & Navigation Improvements:** One-tap Google Maps / Waze deep-link launch from captured offers or Doorstep Pins, visual pin clustering & filter chips (Gate Codes, Entry, Parking, Stairs/Cargo), post-delivery / Android Auto `"Pin Here"` quick-drop with reverse-geocoded fallback, and saved pickup hotspots / dead-zone overlays.
+- **Quick-Launch Multi-App Toolbar / Overlay Pill:** Floating edge pill / notification action (`SYSTEM_ALERT_WINDOW`) for one-tap switching across DoorDash, Uber Eats, Instacart, Grubhub, and Walmart Spark.
+- **Local Earnings Benchmarks & Peak-Hour Heat Insights:** Pure SQL/D1 personal `$/hr` & `$/mi` analytics by day-of-week and hour-of-day plus coarse area averages.
+- **Tax Tool Phase 2 (Post-v1.3):** Receipt photo/OCR storage for deductible expenses, shift start/end odometer prompts paired with GPS tracking, and remote IRS mileage rate sync config.
+- **Commercial / Pricing Lock Reference:** Play Console Pro SKUs ready for `BILLING_ENABLED="true"` at **$9.99/mo** and **$79.99/yr** (~$6.67/mo) — keeping Manual Offer Check, Doorstep Pins, and Basic CSV export free while gating Auto-Capture, Android Auto cockpit, and advanced analytics/tax insights under Pro.

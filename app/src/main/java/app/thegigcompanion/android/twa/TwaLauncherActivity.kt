@@ -3,32 +3,43 @@ package app.thegigcompanion.android.twa
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import app.thegigcompanion.android.auto.CarAlertCoordinator
 import app.thegigcompanion.android.data.DoorstepPinStore
 import app.thegigcompanion.android.location.ActiveOfferSnapshot
 import app.thegigcompanion.android.location.NativeGpsFix
 import app.thegigcompanion.android.location.NativeLocationHelper
 import app.thegigcompanion.android.location.ShiftStateStore
+import app.thegigcompanion.capture.overlay.FloatingQuickMenuManager
 import com.google.androidbrowserhelper.trusted.LauncherActivity
 
 /**
- * Full-screen Trusted Web Activity (TWA) host wrapping `https://thegigcompanion.app/app`.
+ * Full-screen Trusted Web Activity (TWA) host wrapping `https://thegigcompanion.app/` (Shift tab).
  *
  * Supports:
  * 1. Verified full-screen TWA launch with [GigCompanionDelegationService] location delegation.
- * 2. Instant native-to-TWA GPS handoff via local-only `#gc_lat=...&gc_lng=...&gc_acc=...`
- *    URL hash fragment so the web cockpit immediately receives the exact same
- *    `FusedLocationProviderClient` fix used by `MainActivity`'s `Pin This Spot` button.
- * 3. On-demand `gigcompanion://gc-request-gps` custom scheme refresh that fetches a fresh
- *    native GPS fix and resumes the TWA with updated `#gc_lat=...` coordinates.
+ * 2. Instant native-to-TWA GPS & Shift state handoff via local-only `#gc_lat=...&gc_shift_*=...`
+ *    URL hash fragment so the web cockpit stays synced with [ShiftStateStore] &
+ *    [app.thegigcompanion.android.location.ShiftLocationService].
+ * 3. In-shift `gigcompanion://gc-shift-sync` and `gigcompanion://gc-request-gps` actions are
+ *    handled directly by [BridgeDispatchActivity] so drivers stay inside the TWA without
+ *    bouncing back to `MainActivity`.
  */
 class TwaLauncherActivity : LauncherActivity() {
 
     private var pendingNativeFix: NativeGpsFix? = null
     private var pendingReturnUrl: String? = null
+    private var pendingQuickAction: String? = null
     private var awaitingNativeGpsFetch: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        FloatingQuickMenuManager.markGigCompanionForegrounded()
+        ShiftStateStore.setWelcomeCompleted(this, true)
+        if (isShiftSyncIntent(intent)) {
+            val dispatched = ShiftBridgeActionProcessor.handleShiftSyncUri(this, intent?.data)
+            pendingReturnUrl = dispatched.returnUrl
+            pendingQuickAction = dispatched.quickAction
+        }
         awaitingNativeGpsFetch = isGpsRefreshIntent(intent)
         super.onCreate(savedInstanceState)
 
@@ -46,18 +57,19 @@ class TwaLauncherActivity : LauncherActivity() {
         }
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        if (isGpsRefreshIntent(intent)) {
-            pendingReturnUrl = GigCompanionBridge.resolveSafeReturnUrl(
-                intent.data?.getQueryParameter("return_url"),
-            )
-            NativeLocationHelper.fetchFreshOrCachedFix(this) { fix ->
-                pendingNativeFix = fix
-                if (!isFinishing && !isDestroyed) {
-                    launchTwa()
-                }
+    override fun onResume() {
+        super.onResume()
+        FloatingQuickMenuManager.markGigCompanionForegrounded()
+        val snap = ShiftStateStore.read(this)
+        if (snap.isActive) {
+            try {
+                FloatingQuickMenuManager.show(
+                    this,
+                    isShiftActive = true,
+                    syncToTwaIfForeground = true,
+                )
+            } catch (_: Exception) {
+                // Optional overlay; web bubble remains visible when gc_overlay_active=0
             }
         }
     }
@@ -66,15 +78,58 @@ class TwaLauncherActivity : LauncherActivity() {
         return !awaitingNativeGpsFetch
     }
 
+    override fun launchTwa() {
+        try {
+            super.launchTwa()
+        } catch (_: Exception) {
+            // Graceful fallback if no Custom Tabs / TWA provider is available on device
+            val fallbackUri = try {
+                getLaunchingUrl()
+            } catch (_: Exception) {
+                Uri.parse(GigCompanionBridge.PWA_APP_URL)
+            }
+            val browserIntent = Intent(Intent.ACTION_VIEW, fallbackUri).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val resolved = packageManager
+                .queryIntentActivities(browserIntent, 0)
+                .firstOrNull { it.activityInfo?.packageName != packageName }
+            if (resolved != null) {
+                browserIntent.setPackage(resolved.activityInfo.packageName)
+                try {
+                    startActivity(browserIntent)
+                    finish()
+                    return
+                } catch (_: Exception) {
+                    // Fall through to toast
+                }
+            }
+            Toast.makeText(
+                this,
+                "Please enable Chrome or a web browser to open GigCompanion",
+                Toast.LENGTH_LONG,
+            ).show()
+            finish()
+        }
+    }
+
     override fun getLaunchingUrl(): Uri {
         val baseUri = resolveBaseLaunchingUrl()
-        val existingFragment = baseUri.encodedFragment.orEmpty()
-        if (existingFragment.contains("${GigCompanionBridge.FRAGMENT_LAT_KEY}=")) {
-            return baseUri
+        val extraQuickAction = intent?.getStringExtra(GigCompanionBridge.EXTRA_QUICK_ACTION)
+            ?.trim()
+            ?.ifBlank { null }
+        if (extraQuickAction != null) {
+            intent?.removeExtra(GigCompanionBridge.EXTRA_QUICK_ACTION)
         }
-        val nativeFix = pendingNativeFix
-            ?: NativeLocationHelper.readCachedShiftFix(this)
-        return GigCompanionBridge.appendNativeGpsFragment(baseUri, nativeFix)
+        val quickAction = pendingQuickAction ?: extraQuickAction ?: baseUri.getQueryParameter("gc_action")
+        pendingQuickAction = null
+        return ShiftBridgeActionProcessor.buildNativeBridgeUri(
+            context = this,
+            baseUri = baseUri,
+            nativeFix = pendingNativeFix,
+            quickAction = quickAction,
+        )
     }
 
     private fun resolveBaseLaunchingUrl(): Uri {
@@ -95,7 +150,17 @@ class TwaLauncherActivity : LauncherActivity() {
         return GigCompanionBridge.isGpsRequestUri(data.scheme, data.host)
     }
 
+    private fun isShiftSyncIntent(targetIntent: Intent?): Boolean {
+        val data = targetIntent?.data ?: return false
+        return GigCompanionBridge.isShiftSyncUri(data.scheme, data.host)
+    }
+
     private fun ingestBridgeQueryParams(uri: Uri) {
+        val bridgeState = uri.getQueryParameter("bridge_state")?.trim()?.lowercase().orEmpty()
+        if (bridgeState.isNotEmpty()) {
+            val bridgePlatform = uri.getQueryParameter("bridge_platform")?.trim().orEmpty().ifEmpty { "Multi-App" }
+            ShiftBridgeActionProcessor.applyShiftState(this, bridgeState, bridgePlatform)
+        }
         val pinAddr = uri.getQueryParameter("sync_pin_addr")?.trim().orEmpty()
         val pinLat = uri.getQueryParameter("sync_pin_lat")?.toDoubleOrNull()
         val pinLng = uri.getQueryParameter("sync_pin_lng")?.toDoubleOrNull()

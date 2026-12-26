@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@color/gc_surface">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/feedback_dialog_title"
+            android:textColor="@color/gc_text_primary"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="@string/feedback_dialog_subtitle"
+            android:textColor="@color/gc_text_muted"
+            android:textSize="12sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/feedback_description_label"
+                android:textColor="@color/gc_text_primary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvFeedbackCharCount"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:text="0 / 2000"
+                android:textColor="@color/gc_text_muted"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <EditText
+            android:id="@+id/etFeedbackDescription"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@color/gc_obsidian_bg"
+            android:gravity="top|start"
+            android:hint="@string/feedback_description_hint"
+            android:inputType="textMultiLine|textCapSentences"
+            android:maxLength="2000"
+            android:minLines="4"
+            android:padding="12dp"
+            android:textColor="@color/gc_text_primary"
+            android:textColorHint="@color/gc_text_muted"
+            android:textSize="14sp" />
+
+        <!-- Native Photo Picker Screenshot Attachment (Zero Broad Storage Permissions) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnPickFeedbackScreenshot"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:text="@string/feedback_attach_screenshot"
+                android:textAllCaps="false"
+                android:textColor="@color/gc_text_primary"
+                android:textSize="13sp"
+                app:cornerRadius="10dp"
+                app:strokeColor="@color/gc_surface_border" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnRemoveFeedbackScreenshot"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:layout_marginStart="8dp"
+                android:text="@string/feedback_remove_screenshot"
+                android:textAllCaps="false"
+                android:textColor="@color/gc_crimson"
+                android:textSize="12sp"
+                android:visibility="gone"
+                app:cornerRadius="10dp"
+                app:strokeColor="@color/gc_crimson" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvFeedbackAttachmentInfo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@string/feedback_attachment_hint"
+            android:textColor="@color/gc_text_muted"
+            android:textSize="11sp" />
+
+        <LinearLayout
+            android:id="@+id/feedbackProgressRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <ProgressBar
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:indeterminate="true" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:text="@string/feedback_sending"
+                android:textColor="@color/gc_emerald"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvFeedbackStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnOpenFeedbackIssue"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="8dp"
+            android:text="@string/feedback_open_issue"
+            android:textAllCaps="false"
+            android:textColor="@color/gc_emerald"
+            android:textSize="13sp"
+            android:visibility="gone"
+            app:cornerRadius="10dp"
+            app:strokeColor="@color/gc_emerald" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnCancelFeedback"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="6dp"
+                android:text="@string/feedback_cancel"
+                android:textAllCaps="false"
+                android:textColor="@color/gc_text_muted"
+                android:textSize="13sp"
+                app:cornerRadius="10dp"
+                app:strokeColor="@color/gc_surface_border" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSubmitFeedback"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:text="@string/feedback_submit"
+                android:textAllCaps="false"
+                android:textColor="@color/gc_obsidian_bg"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                app:backgroundTint="@color/gc_emerald"
+                app:cornerRadius="10dp" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

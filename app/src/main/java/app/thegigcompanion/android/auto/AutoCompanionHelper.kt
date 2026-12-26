@@ -1,9 +1,11 @@
 package app.thegigcompanion.android.auto
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.text.SpannableString
 import android.text.Spanned
+import android.widget.Toast
 import androidx.car.app.CarContext
 import androidx.car.app.CarToast
 import androidx.car.app.constraints.ConstraintManager
@@ -42,7 +44,40 @@ object AutoCompanionHelper {
         if (lat == null || lng == null || !DoorstepPinStore.isValidCoordinate(lat, lng)) {
             return null
         }
-        return String.format(Locale.US, "geo:%.6f,%.6f", lat, lng)
+        return String.format(Locale.US, "geo:%.6f,%.6f?q=%.6f,%.6f", lat, lng, lat, lng)
+    }
+
+    /**
+     * One-tap phone Google Maps turn-by-turn handoff using
+     * `google.navigation:q=$latitude,$longitude&mode=d` targeting `com.google.android.apps.maps`,
+     * falling back to `geo:$latitude,$longitude?q=$latitude,$longitude` if Google Maps isn't installed.
+     */
+    fun launchPhoneGoogleMapsNavigation(
+        context: Context,
+        lat: Double?,
+        lng: Double?,
+    ): Boolean {
+        val navUri = buildGoogleNavigationUriString(lat, lng) ?: return false
+        val mapsIntent = Intent(Intent.ACTION_VIEW, Uri.parse(navUri)).apply {
+            setPackage("com.google.android.apps.maps")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return try {
+            context.startActivity(mapsIntent)
+            true
+        } catch (_: Exception) {
+            val geoUri = buildGeoFallbackUriString(lat, lng) ?: return false
+            val fallbackIntent = Intent(Intent.ACTION_VIEW, Uri.parse(geoUri)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            try {
+                context.startActivity(fallbackIntent)
+                true
+            } catch (_: Exception) {
+                Toast.makeText(context, "No maps app available to navigate.", Toast.LENGTH_SHORT).show()
+                false
+            }
+        }
     }
 
     /**

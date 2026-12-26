@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import app.thegigcompanion.android.data.PinContentFilter
 import app.thegigcompanion.android.location.ShiftStateStore
 import java.util.Locale
 import java.util.UUID
@@ -75,6 +76,7 @@ object CarTtsManager {
     ): Boolean {
         val cleanText = CarTtsFormatter.cleanSpokenText(text)
         if (cleanText.isEmpty()) return false
+        if (PinContentFilter.containsProfanityOrAbuse(cleanText)) return false
         if (!CarTtsFormatter.shouldSpeak(ShiftStateStore.isTtsEnabled(context), ignoreUserToggle)) {
             return false
         }

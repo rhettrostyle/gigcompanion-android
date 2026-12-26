@@ -1,6 +1,7 @@
 package app.thegigcompanion.android.auto
 
 import app.thegigcompanion.android.data.DoorstepPinRecord
+import app.thegigcompanion.android.data.PinContentFilter
 import app.thegigcompanion.android.location.ActiveOfferSnapshot
 import java.util.Locale
 import kotlin.math.abs
@@ -53,16 +54,44 @@ object CarTtsFormatter {
     }
 
     fun formatDoorstepArrivalNote(pin: DoorstepPinRecord): String {
-        val destination = pin.label?.trim()?.takeIf { it.isNotEmpty() } ?: pin.addressKey
-        val cleanedDest = expandSpeechAbbreviations(destination)
-        val cleanedNotes = pin.notes
+        val rawShared = (pin.sharedTip ?: pin.notes)
             ?.replace(Regex("\\[Sample\\]", RegexOption.IGNORE_CASE), "")
             ?.trim()
-            ?.takeIf { it.isNotEmpty() }
-            ?.let { expandSpeechAbbreviations(it) }
+            .orEmpty()
+        val rawPrivate = pin.privateNote
+            ?.replace(Regex("\\[Sample\\]", RegexOption.IGNORE_CASE), "")
+            ?.trim()
+            .orEmpty()
 
-        val raw = if (cleanedNotes != null) {
-            "Arriving at $cleanedDest. $cleanedNotes."
+        val sharedProfane = rawShared.isNotEmpty() && PinContentFilter.containsProfanityOrAbuse(rawShared)
+        val privateProfane = rawPrivate.isNotEmpty() && PinContentFilter.containsProfanityOrAbuse(rawPrivate)
+        // Display/TTS fallback: never speak a pin whose note contains filtered language
+        if (sharedProfane || privateProfane) {
+            return ""
+        }
+
+        val safePrivate = PinContentFilter.sanitizeForDisplayOrNull(rawPrivate)
+        val safeShared = if (pin.sharedTipHidden) null else PinContentFilter.sanitizeForDisplayOrNull(rawShared)
+        val combined = listOfNotNull(safePrivate, safeShared).joinToString(" · ").ifBlank { null }
+
+        val safeLabel = PinContentFilter.sanitizeForDisplayOrNull(pin.label)
+        val safeAddress = PinContentFilter.sanitizeForDisplayOrNull(pin.addressKey)
+        val destination = safeLabel ?: safeAddress ?: return ""
+        return formatPinApproachSpokenText(destination, combined)
+    }
+
+    fun formatPinApproachSpokenText(
+        safeTitle: String,
+        safeNote: String?,
+    ): String {
+        val cleanTitle = PinContentFilter.sanitizeForDisplayOrNull(safeTitle) ?: return ""
+        val cleanNote = safeNote?.let { PinContentFilter.sanitizeForDisplayOrNull(it) }
+        if (!safeNote.isNullOrBlank() && cleanNote == null) return ""
+
+        val cleanedDest = expandSpeechAbbreviations(cleanTitle)
+        val expandedNotes = cleanNote?.let { expandSpeechAbbreviations(it) }
+        val raw = if (expandedNotes != null) {
+            "Arriving at $cleanedDest. $expandedNotes."
         } else {
             "Arriving at $cleanedDest. Exact doorstep pin saved."
         }

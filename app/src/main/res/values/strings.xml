@@ -1,6 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">GigCompanion</string>
+    <string name="welcome_greeting_default">Welcome</string>
+    <string name="no_gig_app_login_required">No Gig-App Login Required</string>
+    <string name="welcome_no_gig_app_login_note">Never asks for your DoorDash, Uber Eats, Instacart, or other gig-app passwords.</string>
+    <string name="cta_start_driving">Start Driving</string>
+    <string name="cd_companion_settings">Companion Settings</string>
+    <string name="cd_back">Back</string>
+    <string name="companion_settings_title">Companion Settings</string>
+    <string name="companion_settings_subtitle">Native Android &amp; Android Auto controls</string>
+    <string name="card_greeting_name_title">Local Greeting Name (Optional)</string>
+    <string name="card_greeting_name_note">Saved only on this device for your Welcome screen. No gig-app login required.</string>
+    <string name="hint_local_display_name">First name or driver handle</string>
+    <string name="cta_save_name">Save</string>
     <string name="header_badge">GIGCOMPANION</string>
     <string name="header_title">Ready to Drive</string>
     <string name="header_subtitle">Track your tax miles automatically while using DoorDash, Uber Eats, or Google Maps.</string>
@@ -15,20 +27,77 @@
     <string name="card_vehicle_title">What do you drive?</string>
     <string name="card_vehicle_note">Auto-sets fuel estimates &amp; $0.76/mi 2026 IRS tax rate.</string>
     <string name="card_auto_title">Voice &amp; Android Auto</string>
-    <string name="card_auto_note">Plug into Android Auto for glanceable verdicts and one-tap Google Maps directions.</string>
+    <string name="card_auto_note">Plug into Android Auto for glanceable shift status and one-tap Google Maps directions.</string>
+    <string name="android_auto_gmaps_tip">Android Auto Tip: Set your gig app\'s navigation to Google Maps for best compatibility (e.g., DoorDash: Account → Settings → Mapping Service → Google Maps).</string>
     <string name="switch_advanced_debug">Advanced / Debug Mode</string>
     <string name="twa_host" translatable="false">thegigcompanion.app</string>
-    <string name="twa_launch_url" translatable="false">https://thegigcompanion.app/app</string>
+    <string name="twa_launch_url" translatable="false">https://thegigcompanion.app/</string>
     <string-array name="additional_trusted_origins" translatable="false">
         <item>https://web.thegigcompanion.app</item>
     </string-array>
     <string name="shift_channel_name">Shift GPS Tracking</string>
     <string name="shift_channel_desc">Persistent notification while GigCompanion tracks business shift mileage.</string>
+    <string name="shift_reminder_channel_name">Forgotten-Shift Reminders</string>
+    <string name="shift_reminder_channel_desc">High-priority check-in alerts if your shift stays idle or runs past 8 or 12 hours.</string>
+    <string name="shift_launch_prompt_channel_name">Gig App Shift Launch Prompts</string>
+    <string name="shift_launch_prompt_channel_desc">Optional 1-tap notification to start a GigCompanion shift when a supported delivery app opens.</string>
+    <string name="switch_prompt_on_gig_app_open">Prompt to start shift when a gig app opens</string>
+    <string name="switch_auto_save_private_pin">Auto-save private pin on drop-off</string>
+    <string name="switch_auto_save_private_pin_desc">Only saves a private pin locally/to your account when a drop-off completes with strong GPS lock (≤30 m). Never auto-shared.</string>
+    <string name="auto_pin_channel_name">Auto-Saved Doorstep Pins</string>
+    <string name="auto_pin_channel_desc">Lightweight confirmation when a private doorstep pin is auto-saved after a drop-off.</string>
     <string name="car_alert_channel_name">Driver Voice &amp; Heads-Up Alerts</string>
     <string name="car_alert_channel_desc">High-priority offer verdicts and saved doorstep gate notes displayed over Google Maps on Android Auto.</string>
     <string name="cta_test_voice_banner">Test Voice &amp; Banner</string>
     <string name="cta_tts_on">Voice Alerts: On</string>
     <string name="cta_tts_off">Voice Alerts: Muted</string>
+    <string name="switch_pin_approach_tts">Read pinned-location notes aloud on approach</string>
+    <string name="card_beta_update_title">Beta App Updates</string>
+    <string name="beta_update_badge">BETA</string>
+    <string name="beta_update_idle_status">Check for the latest sideload beta build.</string>
+    <string name="cta_check_beta_update">Check for Beta Update</string>
+    <string name="beta_update_checking">Checking for updates...</string>
+    <string name="beta_update_allow_unknown_sources">Allow installs from GigCompanion, then return to finish installing.</string>
+    <string name="cta_send_feedback">Send Feedback / Report Issue</string>
+    <string name="feedback_dialog_title">Send Feedback / Report Issue</string>
+    <string name="feedback_dialog_subtitle">Spot a bug or rough screen? Tell us and optionally attach a screenshot.</string>
+    <string name="feedback_description_label">What happened? *</string>
+    <string name="feedback_description_hint">Describe the issue or suggestion (max 2000 chars)...</string>
+    <string name="feedback_attach_screenshot">Attach Screenshot</string>
+    <string name="feedback_remove_screenshot">Remove</string>
+    <string name="feedback_attachment_hint">Optional PNG, JPEG, or WebP (max 5 MB). Uses Android Photo Picker.</string>
+    <string name="feedback_sending">Sending feedback...</string>
+    <string name="feedback_open_issue">Open Issue on GitHub</string>
+    <string name="feedback_cancel">Close</string>
+    <string name="feedback_submit">Send Feedback</string>
+    <string name="card_auto_capture_title">Auto-Capture &amp; Permissions</string>
+    <string name="card_auto_capture_note">Optional read-only helpers active only during a started shift. Tap any row to review or change permission.</string>
+    <string name="perm_location_title">Shift GPS Location</string>
+    <string name="perm_location_subtitle">Automatic tax mileage &amp; Doorstep Pin coordinates</string>
+    <string name="perm_screen_reader_title">Screen Reader</string>
+    <string name="perm_screen_reader_subtitle">GigScreenReaderService · Accessibility</string>
+    <string name="perm_notifications_title">Offer Notifications</string>
+    <string name="perm_notifications_subtitle">GigNotificationListenerService · Notification Access</string>
+    <string name="perm_overlay_title">Floating Overlay Fallback</string>
+    <string name="perm_overlay_subtitle">Display Over Other Apps · Optional</string>
+    <string name="cta_rerun_initial_setup">Rerun Initial Setup</string>
+    <string name="perm_status_on">ON</string>
+    <string name="perm_status_off">OFF</string>
+    <string name="disclosure_badge">PROMINENT DISCLOSURE · READ-ONLY</string>
+    <string name="disclosure_title">Before Opening Android Settings</string>
+    <string name="disclosure_supported_apps">Supported apps only: DoorDash, Uber Eats, Instacart, Grubhub, and Walmart Spark.</string>
+    <string name="disclosure_what_is_read_heading">What GigCompanion reads (active shift only)</string>
+    <string name="disclosure_what_is_read_body">Strictly while an active shift is running (Shift Active), GigCompanion reads incoming offer cards, order completion summaries, payouts, miles, estimated time, and drop-off notes or gate codes on DoorDash, Uber Eats, Instacart, Grubhub, and Walmart Spark.</string>
+    <string name="disclosure_what_is_not_done_heading">What GigCompanion never does</string>
+    <string name="disclosure_what_is_not_done_body">• Zero automated taps, swipes, or gestures — strictly read-only.\n• Zero off-duty screen reading when your shift is off.\n• Unrelated notifications (SMS, OTP codes, banking, personal chats) are ignored and dropped immediately.</string>
+    <string name="disclosure_data_handling_heading">Local on-device data handling</string>
+    <string name="disclosure_data_handling_body">Offer details are processed locally on your device to calculate $/mi and $/hr and display the Green / Yellow / Red Offer Overlay. No personal customer data is sold or shared.</string>
+    <string name="disclosure_manual_note">This permission is optional. If you tap Not Now, manual Offer Check and Doorstep Pins remain 100% functional.</string>
+    <string name="disclosure_cta_agree">I Agree &amp; Open Settings</string>
+    <string name="disclosure_cta_not_now">Not Now</string>
+    <string name="diagnostics_toggle_collapsed">Auto-Capture Diagnostics ▸</string>
+    <string name="diagnostics_toggle_expanded">Auto-Capture Diagnostics ▾</string>
+    <string name="accessibility_service_description">Read-only offer helper for DoorDash, Uber Eats, Instacart, Grubhub, and Walmart Spark. Reads visible offer payout, mileage, and drop-off notes to calculate net pay and show saved doorstep notes. Never auto-taps buttons and never reads personal messages.</string>
     <string name="asset_statements" translatable="false">[{
         \"relation\": [\"delegate_permission/common.handle_all_urls\"],
         \"target\": {

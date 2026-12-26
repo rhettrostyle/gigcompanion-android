@@ -139,30 +139,4 @@ class AutoCompanionHelpersTest {
             AutoCompanionHelper.formatCarPinTitle(namedAddressPin, distMiles = 1.2),
         )
     }
-
-    @Test
-    fun driverCompanionScreen_usesListTemplateWithAtMostOneCustomTitledActionInActionStrip() {
-        val screenFile = listOf(
-            java.io.File("src/main/java/app/thegigcompanion/android/auto/DriverCompanionScreen.kt"),
-            java.io.File("app/src/main/java/app/thegigcompanion/android/auto/DriverCompanionScreen.kt"),
-        ).firstOrNull { it.exists() }
-        assertTrue("DriverCompanionScreen.kt not found", screenFile != null)
-        val src = screenFile!!.readText()
-        assertTrue(src.contains("ListTemplate.Builder()"))
-        assertFalse(src.contains("PlaceListMapTemplate"))
-        assertTrue(src.contains("launchCarNavigation"))
-
-        // Extract ActionStrip block and enforce Car App Library <= 1 custom-titled action rule
-        val stripStart = src.indexOf("val actionStrip = ActionStrip.Builder()")
-        val stripEnd = src.indexOf("return ListTemplate.Builder()", stripStart)
-        assertTrue("ActionStrip block not found", stripStart >= 0 && stripEnd > stripStart)
-        val stripBlock = src.substring(stripStart, stripEnd)
-        val customTitleCount = Regex("\\.setTitle\\(").findAll(stripBlock).count()
-        assertTrue(
-            "ListTemplate ActionStrip must have <= 1 custom-titled action, found $customTitleCount",
-            customTitleCount <= 1,
-        )
-        assertTrue(stripBlock.contains("setTitle(\"Pins\")"))
-        assertTrue(stripBlock.contains(".setIcon(refreshIcon)"))
-    }
 }

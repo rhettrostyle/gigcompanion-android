@@ -1,0 +1,845 @@
+package app.thegigcompanion.capture
+
+import app.thegigcompanion.capture.parsers.DoorDashCompletionSummaryParser
+import app.thegigcompanion.capture.parsers.ParserUtils
+import java.util.Locale
+
+/**
+ * Registry mapping each allowlisted [GigPlatform] to its modular [OfferParser].
+ */
+class OfferParserRegistry(parsers: List<OfferParser> = emptyList()) {
+    private val byPlatform = LinkedHashMap<GigPlatform, OfferParser>()
+
+    init {
+        parsers.forEach { register(it) }
+    }
+
+    fun register(parser: OfferParser) {
+        byPlatform[parser.platform] = parser
+    }
+
+    fun parserFor(platform: GigPlatform): OfferParser? = byPlatform[platform]
+
+    fun parserForPackage(packageName: String?): OfferParser? {
+        val platform = GigPlatform.fromPackage(packageName) ?: return null
+        return byPlatform[platform]
+    }
+
+    fun registeredPlatforms(): Set<GigPlatform> = byPlatform.keys.toSet()
+}
+
+/**
+ * Emitted when a previously seen pending offer resolves to a terminal [OfferOutcome],
+ * or when a completed DoorDash order summary reconciles the latest accepted DoorDash offer.
+ */
+data class ResolvedOfferEvent(
+    val offer: OfferSnapshot,
+    val outcome: OfferOutcome,
+    val resolvedAtMs: Long,
+    val elapsedSinceSeenMs: Long,
+    val completionSummary: DoorDashCompletionSummary? = null,
+    val orderCompletion: OrderCompletionSummary? = null,
+    val actualMinutes: Int? = null,
+    val estimatedMinutes: Int? = null,
+)
+
+/**
+ * Tracks per-platform pending offers, active accepted offers, and order-completion
+ * reconciliation across all 5 allowlisted platforms from subsequent screen transitions:
+ * - [ScreenState.ACTIVE_TRIP] -> [OfferOutcome.ACCEPTED]
+ * - [ScreenState.IDLE_WAITING] before timeout -> [OfferOutcome.DECLINED]
+ * - [ScreenState.IDLE_WAITING] at/after timeout -> [OfferOutcome.TIMED_OUT]
+ * - Order-completion summary while `isShiftActive == true` -> [OfferOutcome.COMPLETED]
+ */
+class OfferStateTracker(
+    private val registry: OfferParserRegistry = OfferParserRegistry(),
+    private val defaultTimeoutMs: Long = DEFAULT_OFFER_TIMEOUT_MS,
+    private val doorDashCompletionParser: DoorDashCompletionSummaryParser = DoorDashCompletionSummaryParser(),
+    private val completionRegistry: OrderCompletionParserRegistry = OrderCompletionParserRegistry.defaultRegistry(doorDashCompletionParser),
+) {
+    private data class PendingEntry(
+        val offer: OfferSnapshot,
+        val firstSeenAtMs: Long,
+        val lastSeenAtMs: Long,
+    )
+
+    private data class AcceptedEntry(
+        val offer: OfferSnapshot,
+        val acceptedAtMs: Long,
+        val deliveryCompletedCueAtMs: Long? = null,
+    )
+
+    private data class RecordedCompletionWindow(
+        val dedupeKey: String,
+        val platform: GigPlatform,
+        val payoutUsd: Double?,
+        val dashTotalUsd: Double?,
+        val offersAccepted: Int?,
+        val capturedAtMs: Long,
+    )
+
+    private val pendingByPlatform = LinkedHashMap<GigPlatform, PendingEntry>()
+    private val recentlyClearedPendingByPlatform = LinkedHashMap<GigPlatform, PendingEntry>()
+    private val activeAcceptedByPlatform = LinkedHashMap<GigPlatform, AcceptedEntry>()
+    private val seenCompletionKeys = LinkedHashSet<String>()
+    private val recentCompletionWindows = ArrayList<RecordedCompletionWindow>()
+    private val completedLedger = ArrayList<CompletedOrderLedgerEntry>()
+    private val orderCompletionLedger = ArrayList<OrderCompletionLedgerEntry>()
+    private var activeShiftTotals = ActiveShiftTotals()
+
+    @Volatile
+    var onOrderCompletionEnriched: ((dedupeKey: String, summary: OrderCompletionSummary) -> Unit)? = null
+
+    fun onNotification(payload: NotificationPayload): OfferSnapshot? {
+        val parser = registry.parserForPackage(payload.packageName) ?: return null
+        val snapshot = parser.parseNotification(payload) ?: return null
+        recordOffer(snapshot)
+        return snapshot
+    }
+
+    fun onScreenRead(
+        context: ScreenReadContext,
+        isShiftActive: Boolean = false,
+    ): ResolvedOfferEvent? {
+        val platform = GigPlatform.fromPackage(context.packageName) ?: return null
+
+        // Order-completion summary capture is strictly gated behind isShiftActive == true.
+        if (isShiftActive) {
+            if (platform == GigPlatform.DOORDASH) {
+                val summary = doorDashCompletionParser.parse(context, isShiftActive = true)
+                if (summary != null) {
+                    return reconcileDoorDashCompletion(summary)
+                }
+            } else {
+                val summary = completionRegistry.parse(context, isShiftActive = true)
+                if (summary != null) {
+                    return reconcileOrderCompletion(summary)
+                }
+            }
+        }
+
+        // Track explicit drop-off completion cues (e.g. "Handed order to customer",
+        // drop-off photo confirmation) on active accepted trips so realized order duration
+        // reflects exact drop-off time even if the driver returns directly to idle search.
+        if (isShiftActive) {
+            val activeAccepted = activeAcceptedByPlatform[platform]
+            if (activeAccepted != null && hasDropOffCompletionCue(context)) {
+                activeAcceptedByPlatform[platform] = activeAccepted.copy(
+                    deliveryCompletedCueAtMs = context.capturedAtMs,
+                )
+            }
+        }
+
+        val parser = registry.parserFor(platform) ?: return null
+        return when (val state = parser.detectScreenState(context)) {
+            ScreenState.OFFER_CARD -> {
+                val snapshot = parser.parseScreen(context)
+                if (snapshot != null) {
+                    val replacedOffer = recordOfferAndReturnReplaced(snapshot)
+                    if (replacedOffer != null) {
+                        val elapsedMs = (context.capturedAtMs - replacedOffer.firstSeenAtMs).coerceAtLeast(0L)
+                        return ResolvedOfferEvent(
+                            offer = replacedOffer.offer,
+                            outcome = OfferOutcome.DECLINED,
+                            resolvedAtMs = context.capturedAtMs,
+                            elapsedSinceSeenMs = elapsedMs,
+                        )
+                    }
+                }
+                null
+            }
+            ScreenState.ACTIVE_TRIP -> {
+                val activeSnapshot = parser.parseScreen(context)
+                val resolved = onStateTransition(platform, state, context.capturedAtMs, activeSnapshot)
+                if (resolved == null && activeSnapshot != null) {
+                    val existingAccepted = activeAcceptedByPlatform[platform]
+                    if (existingAccepted != null) {
+                        activeAcceptedByPlatform[platform] = existingAccepted.copy(
+                            offer = mergePreservingPreOrderFields(existingAccepted.offer, activeSnapshot),
+                        )
+                    }
+                }
+                resolved
+            }
+            ScreenState.IDLE_WAITING -> {
+                val pendingResolved = onStateTransition(platform, state, context.capturedAtMs)
+                if (pendingResolved != null) {
+                    pendingResolved
+                } else if (isShiftActive) {
+                    maybeReconcileActiveTripReturnedToIdle(platform, context.capturedAtMs)
+                } else {
+                    null
+                }
+            }
+            ScreenState.OTHER -> onStateTransition(platform, state, context.capturedAtMs)
+        }
+    }
+
+    /**
+     * Processes a DoorDash order-completion summary screen while `isShiftActive == true`.
+     * Returns the newly logged [CompletedOrderLedgerEntry], or `null` if gated off, unmatched,
+     * or deduplicated as a repeated UI redraw.
+     */
+    fun onDoorDashCompletion(
+        context: ScreenReadContext,
+        isShiftActive: Boolean,
+    ): CompletedOrderLedgerEntry? {
+        val summary = doorDashCompletionParser.parse(context, isShiftActive = isShiftActive) ?: return null
+        val resolved = reconcileDoorDashCompletion(summary) ?: return null
+        return completedLedger.lastOrNull { it.completedAtMs == resolved.resolvedAtMs }
+    }
+
+    /**
+     * Processes an order-completion summary screen for ANY supported platform while
+     * `isShiftActive == true`. Returns the newly logged [OrderCompletionLedgerEntry],
+     * or `null` if gated off, unmatched, or deduplicated as a repeated UI redraw.
+     */
+    fun onOrderCompletion(
+        context: ScreenReadContext,
+        isShiftActive: Boolean,
+    ): OrderCompletionLedgerEntry? {
+        val platform = GigPlatform.fromPackage(context.packageName) ?: return null
+        if (!isShiftActive) return null
+        if (platform == GigPlatform.DOORDASH) {
+            val dd = doorDashCompletionParser.parse(context, isShiftActive = true) ?: return null
+            val resolved = reconcileDoorDashCompletion(dd) ?: return null
+            return orderCompletionLedger.lastOrNull { it.completedAtMs == resolved.resolvedAtMs }
+        }
+        val summary = completionRegistry.parse(context, isShiftActive = true) ?: return null
+        val resolved = reconcileOrderCompletion(summary) ?: return null
+        return orderCompletionLedger.lastOrNull { it.completedAtMs == resolved.resolvedAtMs }
+    }
+
+    fun recordOffer(snapshot: OfferSnapshot) {
+        recordOfferAndReturnReplaced(snapshot)
+    }
+
+    /**
+     * Records [snapshot] as the current pending offer for its platform.
+     * If a genuinely different complete offer replaces an existing valid pending offer,
+     * returns the replaced [PendingEntry] so callers can log the previous offer as `declined`.
+     */
+    private fun recordOfferAndReturnReplaced(snapshot: OfferSnapshot): PendingEntry? {
+        val existing = pendingByPlatform[snapshot.platform]
+        if (existing != null) {
+            val sameOrPartial = isSameOrPartialPendingOffer(existing.offer, snapshot)
+            if (sameOrPartial) {
+                val mergedOffer = mergeOfferEnrichingMissingFields(existing.offer, snapshot)
+                pendingByPlatform[snapshot.platform] = PendingEntry(
+                    offer = mergedOffer,
+                    firstSeenAtMs = existing.firstSeenAtMs,
+                    lastSeenAtMs = snapshot.capturedAtMs,
+                )
+                return null
+            }
+            // Guard: never let an incomplete/partial redraw (missing payout) clobber a valid pending offer
+            if (existing.offer.payoutUsd != null && snapshot.payoutUsd == null) {
+                pendingByPlatform[snapshot.platform] = existing.copy(
+                    offer = mergeOfferEnrichingMissingFields(existing.offer, snapshot),
+                    lastSeenAtMs = snapshot.capturedAtMs,
+                )
+                return null
+            }
+        }
+
+        recentlyClearedPendingByPlatform.remove(snapshot.platform)
+        pendingByPlatform[snapshot.platform] = PendingEntry(
+            offer = snapshot,
+            firstSeenAtMs = snapshot.capturedAtMs,
+            lastSeenAtMs = snapshot.capturedAtMs,
+        )
+        // Only emit the replaced offer as declined if it had a real payout
+        return existing?.takeIf { it.offer.payoutUsd != null }
+    }
+
+    /**
+     * Returns true when [incoming] represents the same pending offer or a partial redraw
+     * (e.g., countdown tick or missing merchant/miles on a re-render) of [existing].
+     */
+    private fun isSameOrPartialPendingOffer(
+        existing: OfferSnapshot,
+        incoming: OfferSnapshot,
+    ): Boolean {
+        if (existing.platform != incoming.platform) return false
+        if (existing.fingerprint == incoming.fingerprint) return true
+
+        val existingPay = existing.payoutUsd
+        val incomingPay = incoming.payoutUsd
+        val existingMiles = existing.miles
+        val incomingMiles = incoming.miles
+
+        // Same payout and either matching miles or one side missing miles (partial redraw)
+        if (existingPay != null && incomingPay != null &&
+            kotlin.math.abs(existingPay - incomingPay) < 0.01
+        ) {
+            if (existingMiles == null || incomingMiles == null ||
+                kotlin.math.abs(existingMiles - incomingMiles) < 0.15
+            ) {
+                return true
+            }
+        }
+
+        // Incoming partial redraw missing payout, but same merchant or same miles within active card
+        if (existingPay != null && incomingPay == null) {
+            val sameMerchant = !existing.merchantName.isNullOrBlank() &&
+                existing.merchantName.equals(incoming.merchantName, ignoreCase = true)
+            val sameMiles = existingMiles != null && incomingMiles != null &&
+                kotlin.math.abs(existingMiles - incomingMiles) < 0.15
+            if (sameMerchant || sameMiles) return true
+        }
+
+        return false
+    }
+
+    /**
+     * Merges [incoming] into [existing] while strictly preserving already-populated fields
+     * on [existing] so partial screen reads can never erase valid payout/miles/time/merchant.
+     */
+    private fun mergeOfferEnrichingMissingFields(
+        existing: OfferSnapshot,
+        incoming: OfferSnapshot,
+    ): OfferSnapshot {
+        val mergedPayout = existing.payoutUsd ?: incoming.payoutUsd
+        val mergedMiles = existing.miles ?: incoming.miles
+        val mergedMerchant = existing.merchantName ?: incoming.merchantName
+        return existing.copy(
+            capturedAtMs = maxOf(existing.capturedAtMs, incoming.capturedAtMs),
+            payoutUsd = mergedPayout,
+            miles = mergedMiles,
+            estimatedMinutes = existing.estimatedMinutes ?: incoming.estimatedMinutes,
+            merchantName = mergedMerchant,
+            deliveryNotes = existing.deliveryNotes ?: incoming.deliveryNotes,
+            gateCode = existing.gateCode ?: incoming.gateCode,
+            offerType = existing.offerType ?: incoming.offerType,
+            stopCount = existing.stopCount ?: incoming.stopCount,
+            itemCount = existing.itemCount ?: incoming.itemCount,
+            dropoffHint = existing.dropoffHint ?: incoming.dropoffHint,
+            isAddOn = existing.isAddOn || incoming.isAddOn,
+            offerTimeoutSec = existing.offerTimeoutSec ?: incoming.offerTimeoutSec,
+            fingerprint = OfferSnapshot.buildFingerprint(
+                platform = existing.platform,
+                payoutUsd = mergedPayout,
+                miles = mergedMiles,
+                merchantName = mergedMerchant,
+            ),
+        )
+    }
+
+    /**
+     * Explicitly marks the current pending offer for [platform] (or [fallbackOffer]) as Accepted
+     * — e.g., when the driver taps "Log Accepted" directly on the overlay card.
+     */
+    fun markOfferAcceptedManually(
+        platform: GigPlatform,
+        observedAtMs: Long,
+        fallbackOffer: OfferSnapshot? = null,
+    ): ResolvedOfferEvent? {
+        val pending = pendingByPlatform.remove(platform)
+            ?: recentlyClearedPendingByPlatform.remove(platform)
+        val offer = pending?.offer ?: fallbackOffer ?: return null
+        val elapsedMs = pending?.let { (observedAtMs - it.firstSeenAtMs).coerceAtLeast(0L) } ?: 0L
+        activeAcceptedByPlatform[platform] = AcceptedEntry(
+            offer = offer,
+            acceptedAtMs = observedAtMs,
+        )
+        return ResolvedOfferEvent(
+            offer = offer,
+            outcome = OfferOutcome.ACCEPTED,
+            resolvedAtMs = observedAtMs,
+            elapsedSinceSeenMs = elapsedMs,
+        )
+    }
+
+    fun onStateTransition(
+        platform: GigPlatform,
+        state: ScreenState,
+        observedAtMs: Long,
+        activeTripDetails: OfferSnapshot? = null,
+    ): ResolvedOfferEvent? {
+        val pending = pendingByPlatform[platform]
+            ?: if (state == ScreenState.ACTIVE_TRIP) {
+                recentlyClearedPendingByPlatform[platform]?.takeIf {
+                    (observedAtMs - it.lastSeenAtMs) <= RECENT_PENDING_RECOVERY_MS
+                }
+            } else {
+                null
+            }
+            ?: return null
+        val elapsedMs = (observedAtMs - pending.firstSeenAtMs).coerceAtLeast(0L)
+
+        val outcome = when (state) {
+            ScreenState.ACTIVE_TRIP -> OfferOutcome.ACCEPTED
+            ScreenState.IDLE_WAITING -> {
+                val effectiveTimeoutMs = pending.offer.offerTimeoutSec
+                    ?.takeIf { it > 0 }
+                    ?.let { it * 1_000L }
+                    ?: defaultTimeoutMs
+                if (elapsedMs >= effectiveTimeoutMs) {
+                    OfferOutcome.TIMED_OUT
+                } else {
+                    OfferOutcome.DECLINED
+                }
+            }
+            ScreenState.OFFER_CARD,
+            ScreenState.OTHER,
+            -> return null
+        }
+
+        pendingByPlatform.remove(platform)
+        if (outcome == OfferOutcome.ACCEPTED) {
+            recentlyClearedPendingByPlatform.remove(platform)
+        } else {
+            // Keep briefly so if DoorDash flashed an idle map frame right before active-trip loaded,
+            // we can still recover and log the accepted offer cleanly.
+            recentlyClearedPendingByPlatform[platform] = pending.copy(lastSeenAtMs = observedAtMs)
+        }
+        val resolvedOffer = if (outcome == OfferOutcome.ACCEPTED && activeTripDetails != null) {
+            mergePreservingPreOrderFields(pending.offer, activeTripDetails)
+        } else {
+            pending.offer
+        }
+        if (outcome == OfferOutcome.ACCEPTED) {
+            activeAcceptedByPlatform[platform] = AcceptedEntry(
+                offer = resolvedOffer,
+                acceptedAtMs = observedAtMs,
+            )
+        }
+        return ResolvedOfferEvent(
+            offer = resolvedOffer,
+            outcome = outcome,
+            resolvedAtMs = observedAtMs,
+            elapsedSinceSeenMs = elapsedMs,
+        )
+    }
+
+    private fun reconcileDoorDashCompletion(summary: DoorDashCompletionSummary): ResolvedOfferEvent? {
+        if (summary.dashTotal == null &&
+            summary.offerPayout == null &&
+            summary.onlineTimeMinutes == null &&
+            summary.offersAccepted == null
+        ) {
+            return null
+        }
+
+        val key = summary.dedupeKey
+        val matchingWindow = findDuplicateCompletionWindow(
+            platform = GigPlatform.DOORDASH,
+            payoutUsd = summary.offerPayout,
+            dashTotalUsd = summary.dashTotal,
+            offersAccepted = summary.offersAccepted,
+            capturedAtMs = summary.capturedAtMs,
+        )
+        if (!seenCompletionKeys.add(key) || matchingWindow != null) {
+            // Repeated accessibility/UI redraw (including when DoorDash onlineTimeMinutes ticks):
+            // do not double-log or double-count shift totals; enrich nullable breakdown fields in-place.
+            val targetKey = matchingWindow?.dedupeKey ?: key
+            enrichExistingLedgerBreakdown(targetKey, summary)
+            return null
+        }
+        recentCompletionWindows.add(
+            RecordedCompletionWindow(
+                dedupeKey = key,
+                platform = GigPlatform.DOORDASH,
+                payoutUsd = summary.offerPayout,
+                dashTotalUsd = summary.dashTotal,
+                offersAccepted = summary.offersAccepted,
+                capturedAtMs = summary.capturedAtMs,
+            ),
+        )
+
+        val accepted = activeAcceptedByPlatform.remove(GigPlatform.DOORDASH)
+        val reconciledOffer = if (accepted != null) {
+            accepted.offer.copy(
+                payoutUsd = summary.offerPayout ?: accepted.offer.payoutUsd,
+                merchantName = ParserUtils.sanitizeMerchantName(accepted.offer.merchantName),
+            )
+        } else {
+            OfferSnapshot(
+                platform = GigPlatform.DOORDASH,
+                captureSource = CaptureSource.ACCESSIBILITY_TREE,
+                capturedAtMs = summary.capturedAtMs,
+                payoutUsd = summary.offerPayout,
+            )
+        }
+        val completedTimestampMs = accepted?.deliveryCompletedCueAtMs
+            ?.takeIf { it > accepted.acceptedAtMs && it <= summary.capturedAtMs }
+            ?: summary.capturedAtMs
+        val elapsedMs = accepted?.let { (completedTimestampMs - it.acceptedAtMs).coerceAtLeast(0L) } ?: 0L
+        val actualMinutes = ParserUtils.computeActualMinutes(accepted?.acceptedAtMs, completedTimestampMs)
+        val estimatedMinutes = reconciledOffer.estimatedMinutes?.takeIf { it > 0 }
+
+        val nextEarnings = when {
+            summary.dashTotal != null -> maxOf(activeShiftTotals.earningsUsd, summary.dashTotal)
+            summary.offerPayout != null -> activeShiftTotals.earningsUsd + summary.offerPayout
+            else -> activeShiftTotals.earningsUsd
+        }
+        val nextOnlineMinutes = summary.onlineTimeMinutes
+            ?.let { maxOf(activeShiftTotals.onlineTimeMinutes, it) }
+            ?: activeShiftTotals.onlineTimeMinutes
+        val nextOffersAccepted = summary.offersAccepted
+            ?.let { maxOf(activeShiftTotals.offersAccepted, it) }
+            ?: (activeShiftTotals.offersAccepted + 1)
+        val nextOffersTotal = summary.offersTotal
+            ?.let { maxOf(activeShiftTotals.offersTotal, it) }
+            ?: maxOf(activeShiftTotals.offersTotal, nextOffersAccepted)
+
+        activeShiftTotals = ActiveShiftTotals(
+            earningsUsd = nextEarnings,
+            onlineTimeMinutes = nextOnlineMinutes,
+            offersAccepted = nextOffersAccepted,
+            offersTotal = nextOffersTotal,
+            completedOrders = activeShiftTotals.completedOrders + 1,
+        )
+
+        val normalizedSummary = summary.toOrderCompletionSummary().copy(
+            distanceMiles = reconciledOffer.miles,
+            actualMinutes = actualMinutes,
+            estimatedMinutes = estimatedMinutes,
+            merchantName = reconciledOffer.merchantName,
+        )
+        val ledgerEntry = CompletedOrderLedgerEntry(
+            offer = reconciledOffer,
+            outcome = OfferOutcome.COMPLETED,
+            summary = summary,
+            completedAtMs = summary.capturedAtMs,
+        )
+        completedLedger.add(ledgerEntry)
+        orderCompletionLedger.add(
+            OrderCompletionLedgerEntry(
+                offer = reconciledOffer,
+                outcome = OfferOutcome.COMPLETED,
+                summary = normalizedSummary,
+                completedAtMs = summary.capturedAtMs,
+            ),
+        )
+
+        return ResolvedOfferEvent(
+            offer = reconciledOffer,
+            outcome = OfferOutcome.COMPLETED,
+            resolvedAtMs = summary.capturedAtMs,
+            elapsedSinceSeenMs = elapsedMs,
+            completionSummary = summary,
+            orderCompletion = normalizedSummary,
+            actualMinutes = actualMinutes,
+            estimatedMinutes = estimatedMinutes,
+        )
+    }
+
+    private fun reconcileOrderCompletion(summary: OrderCompletionSummary): ResolvedOfferEvent? {
+        if (summary.payoutUsd == null && summary.basePayUsd == null && summary.tipUsd == null) {
+            return null
+        }
+
+        val key = summary.dedupeKey
+        val matchingWindow = findDuplicateCompletionWindow(
+            platform = summary.gigPlatform,
+            payoutUsd = summary.payoutUsd ?: summary.basePayUsd?.let { it + (summary.tipUsd ?: 0.0) },
+            dashTotalUsd = summary.shiftTotalUsd,
+            offersAccepted = null,
+            capturedAtMs = summary.capturedAtMs,
+        )
+        if (!seenCompletionKeys.add(key) || matchingWindow != null) {
+            val targetKey = matchingWindow?.dedupeKey ?: key
+            enrichExistingOrderCompletionBreakdown(targetKey, summary)
+            return null
+        }
+        recentCompletionWindows.add(
+            RecordedCompletionWindow(
+                dedupeKey = key,
+                platform = summary.gigPlatform,
+                payoutUsd = summary.payoutUsd ?: summary.basePayUsd?.let { it + (summary.tipUsd ?: 0.0) },
+                dashTotalUsd = summary.shiftTotalUsd,
+                offersAccepted = null,
+                capturedAtMs = summary.capturedAtMs,
+            ),
+        )
+
+        val accepted = activeAcceptedByPlatform.remove(summary.gigPlatform)
+        val reconciledOffer = if (accepted != null) {
+            accepted.offer.copy(
+                payoutUsd = summary.payoutUsd ?: accepted.offer.payoutUsd,
+                miles = accepted.offer.miles ?: summary.distanceMiles,
+                estimatedMinutes = accepted.offer.estimatedMinutes ?: summary.durationMinutes,
+                merchantName = ParserUtils.sanitizeMerchantName(accepted.offer.merchantName ?: summary.merchantName),
+                stopCount = maxOf(accepted.offer.stopCount ?: 1, summary.orderCount),
+            )
+        } else {
+            OfferSnapshot(
+                platform = summary.gigPlatform,
+                captureSource = CaptureSource.ACCESSIBILITY_TREE,
+                capturedAtMs = summary.capturedAtMs,
+                payoutUsd = summary.payoutUsd,
+                miles = summary.distanceMiles,
+                estimatedMinutes = summary.durationMinutes,
+                merchantName = ParserUtils.sanitizeMerchantName(summary.merchantName),
+                stopCount = summary.orderCount.takeIf { it > 1 },
+            )
+        }
+        val completedTimestampMs = accepted?.deliveryCompletedCueAtMs
+            ?.takeIf { it > accepted.acceptedAtMs && it <= summary.capturedAtMs }
+            ?: summary.capturedAtMs
+        val elapsedMs = accepted?.let { (completedTimestampMs - it.acceptedAtMs).coerceAtLeast(0L) } ?: 0L
+        val actualMinutes = summary.actualMinutes
+            ?: ParserUtils.computeActualMinutes(accepted?.acceptedAtMs, completedTimestampMs)
+        val estimatedMinutes = summary.estimatedMinutes ?: reconciledOffer.estimatedMinutes?.takeIf { it > 0 }
+        val enrichedSummary = summary.copy(
+            distanceMiles = summary.distanceMiles ?: reconciledOffer.miles,
+            actualMinutes = actualMinutes,
+            estimatedMinutes = estimatedMinutes,
+            merchantName = reconciledOffer.merchantName,
+        )
+        val safeOrders = summary.orderCount.coerceAtLeast(1)
+
+        val nextEarnings = when {
+            summary.payoutUsd != null -> activeShiftTotals.earningsUsd + summary.payoutUsd
+            summary.basePayUsd != null -> activeShiftTotals.earningsUsd + summary.basePayUsd + (summary.tipUsd ?: 0.0)
+            else -> activeShiftTotals.earningsUsd
+        }
+        val nextOnlineMinutes = if (summary.durationMinutes != null) {
+            activeShiftTotals.onlineTimeMinutes + summary.durationMinutes
+        } else if (actualMinutes != null) {
+            activeShiftTotals.onlineTimeMinutes + actualMinutes
+        } else {
+            activeShiftTotals.onlineTimeMinutes
+        }
+        val nextOffersAccepted = activeShiftTotals.offersAccepted + safeOrders
+        val nextOffersTotal = maxOf(activeShiftTotals.offersTotal, nextOffersAccepted)
+
+        activeShiftTotals = ActiveShiftTotals(
+            earningsUsd = kotlin.math.round(nextEarnings * 100.0) / 100.0,
+            onlineTimeMinutes = nextOnlineMinutes,
+            offersAccepted = nextOffersAccepted,
+            offersTotal = nextOffersTotal,
+            completedOrders = activeShiftTotals.completedOrders + safeOrders,
+        )
+
+        orderCompletionLedger.add(
+            OrderCompletionLedgerEntry(
+                offer = reconciledOffer,
+                outcome = OfferOutcome.COMPLETED,
+                summary = enrichedSummary,
+                completedAtMs = summary.capturedAtMs,
+            ),
+        )
+
+        return ResolvedOfferEvent(
+            offer = reconciledOffer,
+            outcome = OfferOutcome.COMPLETED,
+            resolvedAtMs = summary.capturedAtMs,
+            elapsedSinceSeenMs = elapsedMs,
+            orderCompletion = enrichedSummary,
+            actualMinutes = actualMinutes,
+            estimatedMinutes = estimatedMinutes,
+        )
+    }
+
+    private fun enrichExistingOrderCompletionBreakdown(
+        dedupeKey: String,
+        summary: OrderCompletionSummary,
+    ) {
+        val idx = orderCompletionLedger.indexOfLast { it.summary.dedupeKey == dedupeKey }
+        if (idx < 0) return
+        val current = orderCompletionLedger[idx]
+        val mergedSummary = current.summary.copy(
+            basePayUsd = current.summary.basePayUsd ?: summary.basePayUsd,
+            tipUsd = current.summary.tipUsd ?: summary.tipUsd,
+            distanceMiles = current.summary.distanceMiles ?: summary.distanceMiles,
+            durationMinutes = current.summary.durationMinutes ?: summary.durationMinutes,
+        )
+        if (mergedSummary != current.summary) {
+            orderCompletionLedger[idx] = current.copy(summary = mergedSummary)
+            onOrderCompletionEnriched?.invoke(dedupeKey, mergedSummary)
+        }
+    }
+
+    private fun enrichExistingLedgerBreakdown(
+        dedupeKey: String,
+        summary: DoorDashCompletionSummary,
+    ) {
+        val idx = completedLedger.indexOfLast { it.summary.dedupeKey == dedupeKey }
+        if (idx < 0) return
+        val current = completedLedger[idx]
+        val mergedSummary = current.summary.copy(
+            basePay = current.summary.basePay ?: summary.basePay,
+            customerTip = current.summary.customerTip ?: summary.customerTip,
+            offersTotal = current.summary.offersTotal ?: summary.offersTotal,
+            isPriorityTier = current.summary.isPriorityTier || summary.isPriorityTier,
+        )
+        if (mergedSummary != current.summary) {
+            completedLedger[idx] = current.copy(summary = mergedSummary)
+            val normalizedMerged = mergedSummary.toOrderCompletionSummary()
+            val ordIdx = orderCompletionLedger.indexOfLast {
+                it.summary.gigPlatform == GigPlatform.DOORDASH &&
+                    it.completedAtMs == current.completedAtMs
+            }
+            if (ordIdx >= 0) {
+                orderCompletionLedger[ordIdx] = orderCompletionLedger[ordIdx].copy(
+                    summary = normalizedMerged,
+                )
+            }
+            onOrderCompletionEnriched?.invoke(dedupeKey, normalizedMerged)
+        }
+    }
+
+    /**
+     * Merges post-accept active-trip details (such as drop-off notes or gate codes) into an
+     * existing pre-order [OfferSnapshot] without ever overwriting non-null pre-order fields
+     * (miles, payout, merchant, gate code, etc.) with nulls.
+     */
+    private fun mergePreservingPreOrderFields(
+        base: OfferSnapshot,
+        incoming: OfferSnapshot,
+    ): OfferSnapshot {
+        return base.copy(
+            payoutUsd = base.payoutUsd ?: incoming.payoutUsd,
+            miles = base.miles ?: incoming.miles,
+            estimatedMinutes = base.estimatedMinutes ?: incoming.estimatedMinutes,
+            merchantName = base.merchantName ?: incoming.merchantName,
+            dropoffHint = base.dropoffHint ?: incoming.dropoffHint,
+            deliveryNotes = incoming.deliveryNotes ?: base.deliveryNotes,
+            gateCode = incoming.gateCode ?: base.gateCode,
+            offerType = base.offerType ?: incoming.offerType,
+            stopCount = base.stopCount ?: incoming.stopCount,
+            itemCount = base.itemCount ?: incoming.itemCount,
+            isAddOn = base.isAddOn || incoming.isAddOn,
+            offerTimeoutSec = base.offerTimeoutSec ?: incoming.offerTimeoutSec,
+        )
+    }
+
+    fun getPendingOffer(platform: GigPlatform): OfferSnapshot? = pendingByPlatform[platform]?.offer
+
+    fun getActiveAcceptedOffer(platform: GigPlatform): OfferSnapshot? = activeAcceptedByPlatform[platform]?.offer
+
+    fun getCompletedOrderLedger(): List<CompletedOrderLedgerEntry> = completedLedger.toList()
+
+    fun getOrderCompletionLedger(): List<OrderCompletionLedgerEntry> = orderCompletionLedger.toList()
+
+    fun getCompletionRegistry(): OrderCompletionParserRegistry = completionRegistry
+
+    fun getActiveShiftTotals(): ActiveShiftTotals = activeShiftTotals
+
+    private fun findDuplicateCompletionWindow(
+        platform: GigPlatform,
+        payoutUsd: Double?,
+        dashTotalUsd: Double?,
+        offersAccepted: Int?,
+        capturedAtMs: Long,
+    ): RecordedCompletionWindow? {
+        for (i in recentCompletionWindows.indices.reversed()) {
+            val prev = recentCompletionWindows[i]
+            if (prev.platform != platform) continue
+            val deltaMs = kotlin.math.abs(capturedAtMs - prev.capturedAtMs)
+
+            // DoorDash completion screen often ticks onlineTimeMinutes (e.g. 18 min -> 19 min)
+            // while showing the exact same dashTotal, offersAccepted, and offerPayout.
+            if (platform == GigPlatform.DOORDASH &&
+                prev.dashTotalUsd != null && dashTotalUsd != null &&
+                kotlin.math.abs(prev.dashTotalUsd - dashTotalUsd) < 0.01 &&
+                prev.offersAccepted != null && offersAccepted != null &&
+                prev.offersAccepted == offersAccepted
+            ) {
+                val sameOfferPay = prev.payoutUsd == null || payoutUsd == null ||
+                    kotlin.math.abs(prev.payoutUsd - payoutUsd) < 0.01
+                if (sameOfferPay) return prev
+            }
+
+            // Same platform + same payout within the completion dedupe window -> repeated redraw.
+            if (deltaMs <= COMPLETION_DEDUPE_WINDOW_MS &&
+                prev.payoutUsd != null && payoutUsd != null &&
+                kotlin.math.abs(prev.payoutUsd - payoutUsd) < 0.01
+            ) {
+                return prev
+            }
+        }
+        return null
+    }
+
+    fun resetShift() {
+        pendingByPlatform.clear()
+        recentlyClearedPendingByPlatform.clear()
+        activeAcceptedByPlatform.clear()
+        seenCompletionKeys.clear()
+        recentCompletionWindows.clear()
+        completedLedger.clear()
+        orderCompletionLedger.clear()
+        activeShiftTotals = ActiveShiftTotals()
+    }
+
+    fun clear(platform: GigPlatform? = null) {
+        if (platform == null) {
+            resetShift()
+        } else {
+            pendingByPlatform.remove(platform)
+            recentlyClearedPendingByPlatform.remove(platform)
+            activeAcceptedByPlatform.remove(platform)
+        }
+    }
+
+    private fun hasDropOffCompletionCue(context: ScreenReadContext): Boolean {
+        val joined = ParserUtils.collectLines(context).joinToString(" ").lowercase(Locale.US)
+        if (joined.isEmpty()) return false
+        return DROP_OFF_COMPLETION_CUES.any { cue -> joined.contains(cue) }
+    }
+
+    /**
+     * When a driver finishes a drop-off and returns directly to the idle searching screen
+     * (skipping or missing the gig app's completion summary modal), finalize the open accepted
+     * order with its realized [actualMinutes] so drive-thru/wait drag is captured accurately.
+     */
+    private fun maybeReconcileActiveTripReturnedToIdle(
+        platform: GigPlatform,
+        idleObservedAtMs: Long,
+    ): ResolvedOfferEvent? {
+        val accepted = activeAcceptedByPlatform[platform] ?: return null
+        val payout = accepted.offer.payoutUsd?.takeIf { it.isFinite() && it > 0.0 } ?: return null
+        val completedTimestampMs = accepted.deliveryCompletedCueAtMs
+            ?.takeIf { it > accepted.acceptedAtMs && it <= idleObservedAtMs }
+            ?: idleObservedAtMs
+        val elapsedMs = (completedTimestampMs - accepted.acceptedAtMs).coerceAtLeast(0L)
+        if (accepted.deliveryCompletedCueAtMs == null && elapsedMs < MIN_IDLE_COMPLETION_ELAPSED_MS) {
+            return null
+        }
+
+        val actualMinutes = ParserUtils.computeActualMinutes(accepted.acceptedAtMs, completedTimestampMs)
+            ?: return null
+        val estimatedMinutes = accepted.offer.estimatedMinutes?.takeIf { it > 0 }
+        val cleanMerchant = ParserUtils.sanitizeMerchantName(accepted.offer.merchantName)
+        val syntheticSummary = OrderCompletionSummary(
+            platform = platform.displayName,
+            gigPlatform = platform,
+            capturedAtMs = completedTimestampMs,
+            payoutUsd = payout,
+            distanceMiles = accepted.offer.miles,
+            durationMinutes = actualMinutes,
+            orderCount = (accepted.offer.stopCount ?: 1).coerceAtLeast(1),
+            actualMinutes = actualMinutes,
+            estimatedMinutes = estimatedMinutes,
+            merchantName = cleanMerchant,
+        )
+        return reconcileOrderCompletion(syntheticSummary)
+    }
+
+    companion object {
+        const val DEFAULT_OFFER_TIMEOUT_MS = 45_000L
+        const val RECENT_PENDING_RECOVERY_MS = 10_000L
+        const val COMPLETION_DEDUPE_WINDOW_MS = 120_000L
+        const val MIN_IDLE_COMPLETION_ELAPSED_MS = 120_000L
+
+        private val DROP_OFF_COMPLETION_CUES = listOf(
+            "handed order to customer",
+            "handed to customer",
+            "handed it to customer",
+            "drop-off photo",
+            "take a drop-off photo",
+            "take a photo",
+            "submit photo",
+            "photo submitted",
+            "confirm drop-off",
+            "confirm delivery",
+            "complete delivery",
+            "mark as delivered",
+            "drop-off complete",
+            "delivery complete",
+        )
+    }
+}

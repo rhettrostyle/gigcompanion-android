@@ -10,23 +10,51 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.net.Uri
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import app.thegigcompanion.android.MainActivity
 import app.thegigcompanion.android.R
 import app.thegigcompanion.android.auto.CarAlertCoordinator
 import app.thegigcompanion.android.data.DoorstepPinStore
+import app.thegigcompanion.android.twa.GigCompanionBridge
+import app.thegigcompanion.android.twa.TwaLauncherActivity
+import app.thegigcompanion.capture.overlay.FloatingOfferOverlayManager
+import app.thegigcompanion.capture.overlay.FloatingPinApproachOverlayManager
+import app.thegigcompanion.capture.overlay.FloatingQuickMenuManager
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
 import java.util.Locale
+
+/**
+ * Pure, unit-testable preflight guard for Android 14+ (API 34+) `FOREGROUND_SERVICE_LOCATION`
+ * compliance. Prevents calling `startForeground(..., FOREGROUND_SERVICE_TYPE_LOCATION)` when
+ * neither fine nor coarse location permission is granted, avoiding uncaught `SecurityException`.
+ */
+object ShiftServiceStartGuard {
+    fun canStartLocationForegroundService(
+        hasFineLocation: Boolean,
+        hasCoarseLocation: Boolean,
+    ): Boolean = hasFineLocation || hasCoarseLocation
+
+    fun resolveForegroundServiceType(sdkInt: Int): Int {
+        return if (sdkInt >= Build.VERSION_CODES.Q) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        } else {
+            0
+        }
+    }
+}
 
 /**
  * Continuous foreground GPS shift mileage service (`FOREGROUND_SERVICE_LOCATION`).
@@ -45,7 +73,32 @@ class ShiftLocationService : Service() {
 
     private lateinit var fusedLocationClient: FusedLocationProviderClient
     private var locationUpdatesActive = false
-    private val announcedArrivalPinIds = mutableSetOf<String>()
+    private val pinApproachEvaluator = PinApproachEvaluator()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val periodicCheckRunnable = object : Runnable {
+        override fun run() {
+            val snapshot = ShiftStateStore.read(this@ShiftLocationService)
+            if (!snapshot.isActive) {
+                stopTrackingAndShutdown()
+                return
+            }
+            updateNotification(snapshot)
+            evaluateAndNotifyReminders(snapshot)
+            if (!FloatingQuickMenuManager.isShowing()) {
+                try {
+                    FloatingQuickMenuManager.show(
+                        this@ShiftLocationService,
+                        isShiftActive = true,
+                        syncToTwaIfForeground = true,
+                    )
+                } catch (_: Exception) {
+                    // Overlay permission is optional
+                }
+            }
+            mainHandler.postDelayed(this, PERIODIC_CHECK_INTERVAL_MS)
+        }
+    }
 
     private val locationCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
@@ -57,26 +110,68 @@ class ShiftLocationService : Service() {
                     accuracyMeters = loc.accuracy,
                 )
                 updateNotification(updated)
-                checkDoorstepArrivalGeofence(loc.latitude, loc.longitude)
+                evaluateAndNotifyReminders(updated)
+                val speedMph = if (loc.hasSpeed()) loc.speed * 2.236936 else null
+                checkDoorstepArrivalGeofence(loc.latitude, loc.longitude, speedMph)
             }
         }
     }
 
-    private fun checkDoorstepArrivalGeofence(lat: Double, lng: Double) {
+    private fun evaluateAndNotifyReminders(snapshot: ShiftSnapshot) {
+        val decision = ShiftReminderEvaluator.evaluate(
+            ShiftReminderInput(
+                isActive = snapshot.isActive,
+                startedAtMs = snapshot.startedAtMs,
+                nowMs = System.currentTimeMillis(),
+                offersLoggedCount = snapshot.acceptedOrders,
+                idleAnchorLat = snapshot.idleAnchorLat,
+                idleAnchorLng = snapshot.idleAnchorLng,
+                idleAnchorAtMs = snapshot.idleAnchorAtMs,
+                lastLat = snapshot.lastLat,
+                lastLng = snapshot.lastLng,
+                idleReminderSent = snapshot.idleReminderSent,
+                checkin8hSent = snapshot.checkin8hSent,
+                checkin12hSent = snapshot.checkin12hSent,
+            ),
+        )
+        val kind = decision.kind ?: return
+        ShiftStateStore.markReminderSent(this, kind)
+        ShiftReminderNotifier.postReminder(this, decision)
+    }
+
+    private fun checkDoorstepArrivalGeofence(
+        lat: Double,
+        lng: Double,
+        speedMph: Double? = null,
+    ) {
         val savedPins = DoorstepPinStore.readSavedPins(this)
-        for (pin in savedPins) {
-            if (pin.id in announcedArrivalPinIds) continue
-            val distMiles = GeoMath.haversineMiles(lat, lng, pin.lat, pin.lng)
-            if (distMiles <= ARRIVAL_GEOFENCE_MILES) {
-                announcedArrivalPinIds.add(pin.id)
-                CarAlertCoordinator.announceDoorstepArrival(this, pin)
-                break
-            }
-        }
+        val alert = pinApproachEvaluator.evaluate(
+            lat = lat,
+            lng = lng,
+            savedPins = savedPins,
+            nowMs = System.currentTimeMillis(),
+            speedMph = speedMph,
+        ) ?: return
+
+        val shouldSpeak = ShiftStateStore.isTtsEnabled(this) &&
+            ShiftStateStore.isPinApproachTtsEnabled(this) &&
+            !alert.spokenText.isNullOrBlank()
+        FloatingPinApproachOverlayManager.show(
+            context = this,
+            alert = alert,
+            isShiftActive = true,
+            ttsWillSpeak = shouldSpeak,
+        )
+        CarAlertCoordinator.announceDoorstepArrival(
+            context = this,
+            pin = alert.pin,
+            allowTts = ShiftStateStore.isPinApproachTtsEnabled(this),
+        )
     }
 
     override fun onCreate() {
         super.onCreate()
+        activeServiceRef = java.lang.ref.WeakReference(this)
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
         ensureNotificationChannel()
     }
@@ -87,12 +182,53 @@ class ShiftLocationService : Service() {
                 stopTrackingAndShutdown()
                 return START_NOT_STICKY
             }
+            ACTION_PAUSE_GPS -> {
+                isTrackingActive = false
+                stopLocationUpdates()
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_DISMISS_REMINDER -> {
+                ShiftReminderNotifier.cancel(this)
+                ShiftStateStore.resetIdleTimer(this)
+                return START_STICKY
+            }
             ACTION_START_SHIFT, null -> {
-                announcedArrivalPinIds.clear()
+                pinApproachEvaluator.reset()
                 val platform = intent?.getStringExtra(EXTRA_PLATFORM) ?: "Multi-App"
+                val hasFine = ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                ) == PackageManager.PERMISSION_GRANTED
+                val hasCoarse = ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!ShiftServiceStartGuard.canStartLocationForegroundService(hasFine, hasCoarse)) {
+                    // Android 14+ throws SecurityException if FOREGROUND_SERVICE_TYPE_LOCATION starts without location permission.
+                    isTrackingActive = false
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 val snapshot = ShiftStateStore.startShift(this, platform)
-                startForegroundWithNotification(snapshot)
+                isTrackingActive = true
+                ShiftReminderNotifier.ensureChannel(this)
+                if (!startForegroundWithNotification(snapshot)) {
+                    stopTrackingAndShutdown()
+                    return START_NOT_STICKY
+                }
                 startLocationUpdates()
+                startPeriodicCheckLoop()
+                try {
+                    FloatingQuickMenuManager.show(
+                        this,
+                        isShiftActive = true,
+                        syncToTwaIfForeground = true,
+                    )
+                } catch (_: Exception) {
+                    // Overlay permission is optional; never crash the GPS shift service
+                }
                 return START_STICKY
             }
             else -> return START_STICKY
@@ -100,20 +236,42 @@ class ShiftLocationService : Service() {
     }
 
     override fun onDestroy() {
+        if (activeServiceRef?.get() === this) {
+            activeServiceRef = null
+        }
+        isTrackingActive = false
+        stopPeriodicCheckLoop()
         stopLocationUpdates()
+        if (!ShiftStateStore.read(this).isActive) {
+            FloatingQuickMenuManager.dismiss()
+        }
         super.onDestroy()
+    }
+
+    private fun startPeriodicCheckLoop() {
+        mainHandler.removeCallbacks(periodicCheckRunnable)
+        mainHandler.postDelayed(periodicCheckRunnable, PERIODIC_CHECK_INTERVAL_MS)
+    }
+
+    private fun stopPeriodicCheckLoop() {
+        mainHandler.removeCallbacks(periodicCheckRunnable)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun startForegroundWithNotification(snapshot: ShiftSnapshot) {
-        val notification = buildNotification(snapshot)
-        val serviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-        } else {
-            0
+    private fun startForegroundWithNotification(snapshot: ShiftSnapshot): Boolean {
+        return try {
+            val notification = buildNotification(snapshot)
+            val serviceType = ShiftServiceStartGuard.resolveForegroundServiceType(Build.VERSION.SDK_INT)
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, serviceType)
+            true
+        } catch (_: SecurityException) {
+            false
+        } catch (_: IllegalStateException) {
+            false
+        } catch (_: Exception) {
+            false
         }
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, serviceType)
     }
 
     private fun startLocationUpdates() {
@@ -134,10 +292,26 @@ class ShiftLocationService : Service() {
 
         val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 5_000L)
             .setMinUpdateIntervalMillis(3_000L)
-            .setMinUpdateDistanceMeters(10f)
+            .setMinUpdateDistanceMeters(5f)
             .build()
 
         try {
+            // Seed an immediate initial GPS fix so stationary/just-started shifts lock right away
+            val initToken = CancellationTokenSource()
+            fusedLocationClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, initToken.token)
+                .addOnSuccessListener { loc ->
+                    if (loc != null) {
+                        val updated = ShiftStateStore.recordFix(
+                            context = this@ShiftLocationService,
+                            lat = loc.latitude,
+                            lng = loc.longitude,
+                            accuracyMeters = loc.accuracy,
+                        )
+                        updateNotification(updated)
+                        val initSpeedMph = if (loc.hasSpeed()) loc.speed * 2.236936 else null
+                        checkDoorstepArrivalGeofence(loc.latitude, loc.longitude, initSpeedMph)
+                    }
+                }
             fusedLocationClient.requestLocationUpdates(
                 request,
                 locationCallback,
@@ -156,7 +330,13 @@ class ShiftLocationService : Service() {
     }
 
     private fun stopTrackingAndShutdown() {
+        isTrackingActive = false
+        stopPeriodicCheckLoop()
         stopLocationUpdates()
+        ShiftReminderNotifier.cancel(this)
+        FloatingOfferOverlayManager.dismiss()
+        FloatingPinApproachOverlayManager.dismiss()
+        FloatingQuickMenuManager.dismiss()
         ShiftStateStore.stopShift(this)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -168,8 +348,10 @@ class ShiftLocationService : Service() {
     }
 
     private fun buildNotification(snapshot: ShiftSnapshot): Notification {
-        val openIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        val openIntent = Intent(this, TwaLauncherActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            data = Uri.parse(GigCompanionBridge.PWA_APP_URL)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
         val openPending = PendingIntent.getActivity(
             this,
@@ -189,18 +371,33 @@ class ShiftLocationService : Service() {
         )
 
         val milesFormatted = String.format(Locale.US, "%.2f mi", snapshot.totalMiles)
+        val elapsedMs = if (snapshot.startedAtMs > 0L) {
+            (System.currentTimeMillis() - snapshot.startedAtMs).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        val elapsedFormatted = ShiftReminderEvaluator.formatElapsedDuration(elapsedMs)
+        val earningsSuffix = if (snapshot.earningsUsd > 0.0) {
+            String.format(Locale.US, " · $%.2f", snapshot.earningsUsd)
+        } else {
+            ""
+        }
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_shift_location)
-            .setContentTitle("GigCompanion shift tracking active · Stop Shift")
-            .setContentText("$milesFormatted tracked (${snapshot.platform})")
+            .setContentTitle("Shift Active · $elapsedFormatted")
+            .setContentText("$milesFormatted tracked (${snapshot.platform})$earningsSuffix")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(openPending)
-            .addAction(0, "Stop Shift", stopPending)
-            .build()
+            .addAction(0, "End Shift", stopPending)
+
+        if (snapshot.startedAtMs > 0L) {
+            builder.setWhen(snapshot.startedAtMs).setUsesChronometer(true)
+        }
+        return builder.build()
     }
 
     private fun ensureNotificationChannel() {
@@ -220,27 +417,82 @@ class ShiftLocationService : Service() {
     }
 
     companion object {
+        @Volatile
+        private var activeServiceRef: java.lang.ref.WeakReference<ShiftLocationService>? = null
+
+        @Volatile
+        var isTrackingActive: Boolean = false
+            private set
+
+        fun suppressApproachForRecentlySavedPin(pinId: String) {
+            activeServiceRef?.get()?.pinApproachEvaluator?.markPinRecentlySaved(pinId)
+        }
+
         const val CHANNEL_ID = "gc_shift_tracking"
         const val NOTIFICATION_ID = 1101
         const val ACTION_START_SHIFT = "app.thegigcompanion.android.action.START_SHIFT"
         const val ACTION_STOP_SHIFT = "app.thegigcompanion.android.action.STOP_SHIFT"
+        const val ACTION_PAUSE_GPS = "app.thegigcompanion.android.action.PAUSE_GPS"
+        const val ACTION_DISMISS_REMINDER = "app.thegigcompanion.android.action.DISMISS_REMINDER"
         const val EXTRA_PLATFORM = "extra_platform"
-        // ~100 meters (0.062 mi) arrival geofence for spoken doorstep gate-note readouts
-        private const val ARRIVAL_GEOFENCE_MILES = 0.062
+        private const val PERIODIC_CHECK_INTERVAL_MS = 60_000L
 
-        fun start(context: Context, platform: String = "Multi-App") {
+        fun start(context: Context, platform: String = "Multi-App"): Boolean {
+            if (!NativeLocationHelper.hasLocationPermission(context)) {
+                try {
+                    Toast.makeText(
+                        context.applicationContext,
+                        "Grant Location permission in Companion Settings for background shift GPS",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                } catch (_: Exception) {
+                    // Ignore non-UI context toast failures
+                }
+                return false
+            }
             val intent = Intent(context, ShiftLocationService::class.java).apply {
                 action = ACTION_START_SHIFT
                 putExtra(EXTRA_PLATFORM, platform)
             }
-            ContextCompat.startForegroundService(context, intent)
+            return try {
+                ContextCompat.startForegroundService(context, intent)
+                true
+            } catch (_: SecurityException) {
+                false
+            } catch (_: IllegalStateException) {
+                false
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        fun pauseGps(context: Context) {
+            isTrackingActive = false
+            val intent = Intent(context, ShiftLocationService::class.java).apply {
+                action = ACTION_PAUSE_GPS
+            }
+            try {
+                context.startService(intent)
+            } catch (_: Exception) {
+                // Already paused
+            }
         }
 
         fun stop(context: Context) {
+            isTrackingActive = false
+            ShiftReminderNotifier.cancel(context)
+            FloatingOfferOverlayManager.dismiss()
+            FloatingPinApproachOverlayManager.dismiss()
+            FloatingQuickMenuManager.dismiss()
+            ShiftStateStore.stopShift(context)
             val intent = Intent(context, ShiftLocationService::class.java).apply {
                 action = ACTION_STOP_SHIFT
             }
-            context.startService(intent)
+            try {
+                context.startService(intent)
+            } catch (_: Exception) {
+                // Service already stopped
+            }
         }
     }
 }
