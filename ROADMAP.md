@@ -1,0 +1,20 @@
+# GigCompanion Android Technical Build Roadmap & Live State
+
+> **Sync Policy:** Kept in sync with `gigcompanion/ROADMAP.md` and `GEMINI.md` on every engineering milestone.
+
+## Live System Snapshot
+- **Package & Target:** `app.thegigcompanion.android` · API 36 (Android 16) / Min SDK 26 · `v1.3.0` (Build 23).
+- **Onboarding & Navigation Parity:** 5-step `AndroidOnboardingFlow` (`RESTRICTED_SETTINGS` [sideloaded Android 13+ only] → `OVERLAY_AND_ACCESSIBILITY` → `LOCATION_AND_BATTERY` → `NAVIGATION_AND_ANDROID_AUTO` → `IN_APP_SETTINGS_HANDOFF`) wired to `CompanionSettingsActivity`, `ShiftStateStore`, `GigCompanionBridge`, and the floating bubble Google Maps double-tap toggle (`com.google.android.apps.maps` in `<queries>`).
+- **Single Source of Truth Permissions:** All permission-requiring features register in `FeaturePermissionRegistry.DEFAULT_SPECS` so in-app Settings (`gigcompanion://gc-permissions`) and **Rerun Initial Setup** (`gigcompanion://gc-rerun-setup`) stay in sync.
+- **Future-Proofing, Internationalization & B2B Data Rules (Permanent):** All new native features, parsers, storage models, and UI screens must stay i18n-ready (no hardcoded `$`/`mi`/`mpg`/`USD`, canonical metric or unit-paired storage, centralized Android string resources), keep read-only offer parsers modular and keyed by `platform_id` and tax/mileage rules keyed by `country_code`, strictly separate PII from k-anonymous operational telemetry (supporting one-click Export/Delete for GDPR/CCPA), preserve nullable `org_id`/`fleet_id` hooks and server-driven tier/regional flags (`free`/`pro`/`fleet`), keep active-driving & double-tap navigation toggles free of intrusive ads, and maintain Web + Android onboarding parity (see `GEMINI.md`).
+
+## Completed Milestones
+- [x] **v1.1a Foundation:** TWA wrapper (`TwaLauncherActivity`), Digital Asset Links, foreground `ShiftLocationService` GPS tracking, local `DoorstepPinStore`, Android Auto `POI` companion (`DriverCompanionScreen`, `CarTtsManager`, `CarNotificationHelper`), and release Play App Signing `.aab`.
+- [x] **v1.1b Simple Driver Mode:** Default `advanced_debug_mode = false`, one-tap `"Pin This Spot"`, smart vehicle presets, and plain-English verdicts across phone & Android Auto.
+- [x] **v1.3 Read-Only Auto-Capture & Floating Bubble:** 5-app read-only offer & order-completion parsers (`DoorDash`, `Uber Eats`, `Instacart`, `Grubhub`, `Walmart Spark`), Play-compliant Prominent Disclosure, non-blocking floating offer overlay, single-source TWA shift sync, and `singleTask` external Chrome / `DownloadManager` APK handoff.
+- [x] **v1.3.x 5-Step Onboarding & Floating Bubble Google Maps Toggle:** Added `com.google.android.apps.maps` to `AndroidManifest.xml` `<queries>`, built 5-step `AndroidOnboardingFlow.kt`, and wired Navigation Mode (`Phone-Only` vs `Android Auto / External Maps`) + `"Toggle to Google Maps while navigating"` across native Settings, the floating bubble, and the TWA bridge.
+
+## Upcoming Milestones (v1.4+)
+- [ ] **On-Device Pre-Submission QA & Play Store Internal Track Launch:** Complete `cap-1`–`cap-7`, `pol-1`–`pol-4`, `core-3` 2+ hr recovery QA, Accessibility declaration video, and Play Console Data Safety submission.
+- [ ] **Internationalization & Multi-Region Parser Expansion:** Add `country_code`, `currency`, and `units` (`imperial`/`metric`) preferences to `AndroidOnboardingFlow` + `ShiftStateStore` and modular regional parsers (`skipthedishes`, `deliveroo`, `justeat`, `menulog`).
+- [ ] **Map & Navigation Enhancements:** Visual Doorstep Pin clustering/filter chips, post-delivery / Android Auto `"Pin Here"` quick-drop, and saved pickup hotspots.
