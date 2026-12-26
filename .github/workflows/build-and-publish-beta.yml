@@ -77,7 +77,8 @@ jobs:
             echo "::error::Invalid DEBUG_KEYSTORE_BASE64 keystore (keytool verification failed for alias androiddebugkey)."
             exit 1
           fi
-          KEYSTORE_SHA256=$(keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | grep -m1 -E 'SHA256:' | sed -E 's/.*SHA256:\s*//' | tr '[:lower:]' '[:upper:]')
+          KEYSTORE_SHA256=$(keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | grep -m1 -E 'SHA256:' | sed -E 's/.*SHA256:\s*//' | tr '[:lower:]' '[:upper:]' | tr -d '\r')
+          echo "KEYSTORE_SHA256=${KEYSTORE_SHA256}" >> "$GITHUB_ENV"
           echo "Loaded persistent debug keystore (SHA-256: ${KEYSTORE_SHA256})"
 
       - name: Run Unit Tests & Assemble Debug APK
@@ -103,11 +104,28 @@ jobs:
 
       - name: Verify APK Signing SHA-256 Fingerprint
         run: |
-          CERT_OUTPUT=$(keytool -printcert -jarfile "$APK_PATH")
-          echo "$CERT_OUTPUT"
-          APK_SHA256=$(printf '%s\n' "$CERT_OUTPUT" | grep -m1 -E 'SHA256:' | sed -E 's/.*SHA256:\s*//' | tr '[:lower:]' '[:upper:]' | tr -d '\r')
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          APKSIGNER=$(find "$SDK_DIR/build-tools" -maxdepth 2 -name apksigner -type f 2>/dev/null | sort -V | tail -n1 || true)
+          APK_SHA256=""
+          if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
+            CERT_OUTPUT=$("$APKSIGNER" verify --print-certs "$APK_PATH")
+            echo "$CERT_OUTPUT"
+            RAW_SHA256=$(printf '%s\n' "$CERT_OUTPUT" | grep -m1 -iE 'SHA-256 digest:' | sed -E 's/.*SHA-256 digest:\s*//' | tr -d '[:space:]:' | tr '[:lower:]' '[:upper:]')
+            if [ -n "$RAW_SHA256" ]; then
+              APK_SHA256=$(printf '%s' "$RAW_SHA256" | sed -E 's/../&:/g; s/:$//')
+            fi
+          fi
+          if [ -z "$APK_SHA256" ]; then
+            CERT_OUTPUT=$(keytool -printcert -jarfile "$APK_PATH" || true)
+            echo "$CERT_OUTPUT"
+            APK_SHA256=$(printf '%s\n' "$CERT_OUTPUT" | grep -m1 -E 'SHA256:' | sed -E 's/.*SHA256:\s*//' | tr '[:lower:]' '[:upper:]' | tr -d '\r')
+          fi
           if [ -z "$APK_SHA256" ]; then
             echo "::error::Failed to extract SHA-256 signing certificate fingerprint from $APK_PATH"
+            exit 1
+          fi
+          if [ -n "${KEYSTORE_SHA256:-}" ] && [ "$APK_SHA256" != "$KEYSTORE_SHA256" ]; then
+            echo "::error::APK SHA-256 ($APK_SHA256) does not match decoded persistent debug keystore ($KEYSTORE_SHA256)"
             exit 1
           fi
           echo "APK_SHA256=${APK_SHA256}" >> "$GITHUB_ENV"
