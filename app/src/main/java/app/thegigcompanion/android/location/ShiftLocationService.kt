@@ -171,6 +171,7 @@ class ShiftLocationService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        activeServiceRef = java.lang.ref.WeakReference(this)
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
         ensureNotificationChannel()
     }
@@ -235,6 +236,9 @@ class ShiftLocationService : Service() {
     }
 
     override fun onDestroy() {
+        if (activeServiceRef?.get() === this) {
+            activeServiceRef = null
+        }
         isTrackingActive = false
         stopPeriodicCheckLoop()
         stopLocationUpdates()
@@ -414,8 +418,15 @@ class ShiftLocationService : Service() {
 
     companion object {
         @Volatile
+        private var activeServiceRef: java.lang.ref.WeakReference<ShiftLocationService>? = null
+
+        @Volatile
         var isTrackingActive: Boolean = false
             private set
+
+        fun suppressApproachForRecentlySavedPin(pinId: String) {
+            activeServiceRef?.get()?.pinApproachEvaluator?.markPinRecentlySaved(pinId)
+        }
 
         const val CHANNEL_ID = "gc_shift_tracking"
         const val NOTIFICATION_ID = 1101

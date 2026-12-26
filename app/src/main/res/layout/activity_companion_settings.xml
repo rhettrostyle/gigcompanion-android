@@ -324,6 +324,26 @@
                     android:textColor="@color/gc_text_primary"
                     android:textSize="13sp" />
 
+                <!-- Opt-in Passive Auto-Save Private Pin on Drop-Off Toggle (Default OFF) -->
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchAutoSavePrivatePin"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:checked="false"
+                    android:text="@string/switch_auto_save_private_pin"
+                    android:textColor="@color/gc_text_primary"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/tvAutoSavePrivatePinDesc"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="@string/switch_auto_save_private_pin_desc"
+                    android:textColor="@color/gc_text_muted"
+                    android:textSize="11sp" />
+
                 <!-- Walk through every permission in FeaturePermissionRegistry (resets dismissed flags) -->
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnRerunInitialSetup"

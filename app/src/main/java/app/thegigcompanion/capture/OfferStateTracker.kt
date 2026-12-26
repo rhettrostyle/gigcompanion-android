@@ -775,6 +775,9 @@ class OfferStateTracker(
         }
     }
 
+    fun getActiveAcceptedOffer(platform: GigPlatform): OfferSnapshot? =
+        activeAcceptedByPlatform[platform]?.offer
+
     private fun hasDropOffCompletionCue(context: ScreenReadContext): Boolean {
         val joined = ParserUtils.collectLines(context).joinToString(" ").lowercase(Locale.US)
         if (joined.isEmpty()) return false

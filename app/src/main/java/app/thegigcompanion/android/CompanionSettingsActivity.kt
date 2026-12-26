@@ -89,6 +89,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
     private lateinit var btnRerunInitialSetup: MaterialButton
     private lateinit var switchAdvancedDebug: MaterialSwitch
     private lateinit var switchPromptOnGigAppOpen: MaterialSwitch
+    private lateinit var switchAutoSavePrivatePin: MaterialSwitch
     private lateinit var switchPinApproachTts: MaterialSwitch
     private lateinit var etLocalDisplayName: EditText
     private lateinit var btnSaveDisplayName: MaterialButton
@@ -185,6 +186,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
         btnRerunInitialSetup = findViewById(R.id.btnRerunInitialSetup)
         switchAdvancedDebug = findViewById(R.id.switchAdvancedDebug)
         switchPromptOnGigAppOpen = findViewById(R.id.switchPromptOnGigAppOpen)
+        switchAutoSavePrivatePin = findViewById(R.id.switchAutoSavePrivatePin)
         switchPinApproachTts = findViewById(R.id.switchPinApproachTts)
         etLocalDisplayName = findViewById(R.id.etLocalDisplayName)
         btnSaveDisplayName = findViewById(R.id.btnSaveDisplayName)
@@ -330,6 +332,21 @@ class CompanionSettingsActivity : AppCompatActivity() {
                 Toast.makeText(
                     this,
                     if (isChecked) "Shift launch prompt enabled" else "Shift launch prompt off",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+
+        switchAutoSavePrivatePin.setOnCheckedChangeListener { _, isChecked ->
+            if (ShiftStateStore.isAutoSavePrivatePinOnDropOffEnabled(this) != isChecked) {
+                ShiftStateStore.setAutoSavePrivatePinOnDropOffEnabled(this, isChecked)
+                Toast.makeText(
+                    this,
+                    if (isChecked) {
+                        "Auto-save private pin on drop-off enabled"
+                    } else {
+                        "Auto-save private pin on drop-off off"
+                    },
                     Toast.LENGTH_SHORT,
                 ).show()
             }
@@ -603,6 +620,10 @@ class CompanionSettingsActivity : AppCompatActivity() {
         val promptOnLaunch = ShiftStateStore.isPromptShiftOnGigAppOpenEnabled(this)
         if (switchPromptOnGigAppOpen.isChecked != promptOnLaunch) {
             switchPromptOnGigAppOpen.isChecked = promptOnLaunch
+        }
+        val autoSavePrivatePin = ShiftStateStore.isAutoSavePrivatePinOnDropOffEnabled(this)
+        if (switchAutoSavePrivatePin.isChecked != autoSavePrivatePin) {
+            switchAutoSavePrivatePin.isChecked = autoSavePrivatePin
         }
         val pinApproachTts = ShiftStateStore.isPinApproachTtsEnabled(this)
         if (switchPinApproachTts.isChecked != pinApproachTts) {

@@ -158,6 +158,13 @@ class PinApproachEvaluator(
     }
 
     @Synchronized
+    fun markPinRecentlySaved(pinId: String, nowMs: Long = System.currentTimeMillis()) {
+        if (pinId.isBlank()) return
+        currentlyInsidePinIds.add(pinId)
+        lastTriggeredAtMsByPinId[pinId] = nowMs
+    }
+
+    @Synchronized
     fun reset() {
         currentlyInsidePinIds.clear()
         lastTriggeredAtMsByPinId.clear()

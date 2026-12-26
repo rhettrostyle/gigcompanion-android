@@ -56,7 +56,7 @@ object NativeLocationHelper {
         return NativeGpsFix(
             lat = lat,
             lng = lng,
-            accuracyMeters = null,
+            accuracyMeters = snapshot.lastFixAccuracyMeters,
             timestampMs = fixAt,
         )
     }

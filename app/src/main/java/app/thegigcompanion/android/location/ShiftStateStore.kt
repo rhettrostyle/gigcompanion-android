@@ -98,6 +98,8 @@ data class ShiftSnapshot(
     val quickNotesCount: Int = 0,
     val declinedOrders: Int = 0,
     val pinApproachTtsEnabled: Boolean = ShiftStateStore.DEFAULT_PIN_APPROACH_TTS_ENABLED,
+    val autoSavePrivatePinOnDropOff: Boolean = ShiftStateStore.DEFAULT_AUTO_SAVE_PRIVATE_PIN_ON_DROP_OFF,
+    val lastFixAccuracyMeters: Float? = null,
 )
 
 /**
@@ -120,13 +122,16 @@ object ShiftStateStore {
     private const val KEY_LAST_LNG_BITS = "last_lng_bits"
     private const val KEY_LAST_GEOHASH = "last_geohash"
     private const val KEY_LAST_FIX_AT = "last_fix_at_ms"
+    private const val KEY_LAST_FIX_ACCURACY = "last_fix_accuracy_meters"
     const val DEFAULT_ADVANCED_DEBUG_MODE = false
     const val DEFAULT_PROMPT_SHIFT_ON_GIG_APP_OPEN = false
     const val DEFAULT_PIN_APPROACH_TTS_ENABLED = true
+    const val DEFAULT_AUTO_SAVE_PRIVATE_PIN_ON_DROP_OFF = false
 
     private const val KEY_FIX_COUNT = "fix_count"
     private const val KEY_TTS_ENABLED = "tts_enabled"
     private const val KEY_PIN_APPROACH_TTS_ENABLED = "pin_approach_tts_enabled"
+    private const val KEY_AUTO_SAVE_PRIVATE_PIN_ON_DROP_OFF = "auto_save_private_pin_on_drop_off"
     private const val KEY_ADVANCED_DEBUG_MODE = "advanced_debug_mode"
     private const val KEY_PROMPT_SHIFT_ON_GIG_APP_OPEN = "prompt_shift_on_gig_app_open"
     private const val KEY_LAUNCH_PROMPT_COOLDOWN_PREFIX = "gig_launch_prompt_cooldown_"
@@ -231,6 +236,15 @@ object ShiftStateStore {
                 KEY_PIN_APPROACH_TTS_ENABLED,
                 DEFAULT_PIN_APPROACH_TTS_ENABLED,
             ),
+            autoSavePrivatePinOnDropOff = p.getBoolean(
+                KEY_AUTO_SAVE_PRIVATE_PIN_ON_DROP_OFF,
+                DEFAULT_AUTO_SAVE_PRIVATE_PIN_ON_DROP_OFF,
+            ),
+            lastFixAccuracyMeters = if (hasFix && p.contains(KEY_LAST_FIX_ACCURACY)) {
+                p.getFloat(KEY_LAST_FIX_ACCURACY, -1f).takeIf { it.isFinite() && it >= 0f }
+            } else {
+                null
+            },
         )
     }
 
@@ -256,6 +270,20 @@ object ShiftStateStore {
     fun setPromptShiftOnGigAppOpenEnabled(context: Context, enabled: Boolean): Boolean {
         prefs(context).edit()
             .putBoolean(KEY_PROMPT_SHIFT_ON_GIG_APP_OPEN, enabled)
+            .apply()
+        return enabled
+    }
+
+    fun isAutoSavePrivatePinOnDropOffEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(
+            KEY_AUTO_SAVE_PRIVATE_PIN_ON_DROP_OFF,
+            DEFAULT_AUTO_SAVE_PRIVATE_PIN_ON_DROP_OFF,
+        )
+
+    @Synchronized
+    fun setAutoSavePrivatePinOnDropOffEnabled(context: Context, enabled: Boolean): Boolean {
+        prefs(context).edit()
+            .putBoolean(KEY_AUTO_SAVE_PRIVATE_PIN_ON_DROP_OFF, enabled)
             .apply()
         return enabled
     }
@@ -675,6 +703,7 @@ object ShiftStateStore {
             .putInt(KEY_QUICK_NOTES_COUNT, 0)
             .putBoolean(KEY_HAS_LAST_FIX, false)
             .remove(KEY_LAST_GEOHASH)
+            .remove(KEY_LAST_FIX_ACCURACY)
             .putLong(KEY_LAST_FIX_AT, 0L)
             .putInt(KEY_FIX_COUNT, 0)
             .putBoolean(KEY_HAS_IDLE_ANCHOR, false)
@@ -1348,6 +1377,9 @@ object ShiftStateStore {
             .putString(KEY_LAST_GEOHASH, geohash)
             .putLong(KEY_LAST_FIX_AT, nowMs)
             .putInt(KEY_FIX_COUNT, current.fixCount + 1)
+        if (accuracyMeters.isFinite() && accuracyMeters >= 0f) {
+            editor.putFloat(KEY_LAST_FIX_ACCURACY, accuracyMeters)
+        }
 
         if (current.idleAnchorLat == null || current.idleAnchorLng == null) {
             editor

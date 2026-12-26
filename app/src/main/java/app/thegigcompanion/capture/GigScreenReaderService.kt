@@ -9,9 +9,13 @@ import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
+import app.thegigcompanion.android.data.DoorstepPinRecord
 import app.thegigcompanion.android.data.DoorstepPinStore
 import app.thegigcompanion.android.feedback.FeedbackAttachment
+import app.thegigcompanion.android.location.AutoSavedPinNotifier
+import app.thegigcompanion.android.location.NativeLocationHelper
 import app.thegigcompanion.android.location.ShiftLaunchPromptNotifier
+import app.thegigcompanion.android.location.ShiftLocationService
 import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.capture.overlay.CapturedNodeEntry
 import app.thegigcompanion.capture.overlay.FloatingOfferOverlayManager
@@ -173,9 +177,14 @@ class GigScreenReaderService : AccessibilityService() {
         debounceWindowMs = AccessibilityEventDebouncer.DEFAULT_DEBOUNCE_MS,
     )
     private var lastActiveShiftId: String? = null
+    private val autoPinLock = Any()
+    private val lastAutoPinAttemptAtMsByPlatform = LinkedHashMap<GigPlatform, Long>()
 
     @Volatile
     var onAnonymizedCompletionPin: ((GigPlatform, AnonymizedPinCandidate) -> Unit)? = null
+
+    @Volatile
+    var onPassivePrivatePinAutoSaved: ((DoorstepPinRecord) -> Unit)? = null
 
     @Volatile
     var onDoorDashCompletionReconciled: ((ResolvedOfferEvent) -> Unit)? = null
@@ -301,6 +310,7 @@ class GigScreenReaderService : AccessibilityService() {
                 ?: "offer"
             AutoCaptureDiagnostics.recordAllowlistedEvent(pkg, "a11y", "Declined logged: $payoutStr")
         }
+        var handledCompletionAutoPin = false
         if (resolvedEvent?.outcome == OfferOutcome.COMPLETED &&
             resolvedEvent.completionSummary != null
         ) {
@@ -320,6 +330,13 @@ class GigScreenReaderService : AccessibilityService() {
             AutoCaptureDiagnostics.recordAllowlistedEvent(pkg, "a11y", "Completion: $totalStr")
             onDoorDashCompletionReconciled?.invoke(resolvedEvent)
             onOrderCompletionReconciled?.invoke(resolvedEvent)
+            triggerPassivePrivatePinAutoSave(
+                platform = platform,
+                pkg = pkg,
+                merchantName = resolvedEvent.offer.merchantName,
+                dropoffHint = resolvedEvent.offer.dropoffHint,
+            )
+            handledCompletionAutoPin = true
         } else if (resolvedEvent?.outcome == OfferOutcome.COMPLETED &&
             resolvedEvent.orderCompletion != null
         ) {
@@ -343,6 +360,13 @@ class GigScreenReaderService : AccessibilityService() {
                 "Completion (${resolvedEvent.orderCompletion.platform}): $totalStr",
             )
             onOrderCompletionReconciled?.invoke(resolvedEvent)
+            triggerPassivePrivatePinAutoSave(
+                platform = platform,
+                pkg = pkg,
+                merchantName = resolvedEvent.offer.merchantName,
+                dropoffHint = resolvedEvent.offer.dropoffHint,
+            )
+            handledCompletionAutoPin = true
         }
 
         // Drive non-blocking floating Offer Overlay strictly while shift is active
@@ -418,7 +442,14 @@ class GigScreenReaderService : AccessibilityService() {
             isShiftActive = shiftSnapshot.isActive,
         )
         if (completedPlatform != null) {
-            requestSingleFreshCompletionFix(completedPlatform)
+            val activeOffer = offerStateTracker.getActiveAcceptedOffer(completedPlatform)
+            requestSingleFreshCompletionFix(
+                platform = completedPlatform,
+                pkg = pkg,
+                allowPassiveAutoSave = !handledCompletionAutoPin,
+                merchantName = activeOffer?.merchantName,
+                dropoffHint = activeOffer?.dropoffHint,
+            )
         }
     }
 
@@ -476,28 +507,195 @@ class GigScreenReaderService : AccessibilityService() {
     }
 
     @SuppressLint("MissingPermission")
-    private fun requestSingleFreshCompletionFix(platform: GigPlatform) {
+    private fun requestSingleFreshCompletionFix(
+        platform: GigPlatform,
+        pkg: String,
+        allowPassiveAutoSave: Boolean = true,
+        merchantName: String? = null,
+        dropoffHint: String? = null,
+    ) {
+        val shouldTryPassivePin = allowPassiveAutoSave &&
+            ShiftStateStore.isAutoSavePrivatePinOnDropOffEnabled(this) &&
+            claimPassiveAutoPinAttempt(platform)
         try {
             val client = LocationServices.getFusedLocationProviderClient(this)
             val cts = CancellationTokenSource()
             client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cts.token)
                 .addOnSuccessListener { loc ->
-                    if (loc == null) return@addOnSuccessListener
-                    val speedMph = if (loc.hasSpeed()) loc.speed * 2.236936 else 0.0
-                    val fix = DeviceGpsFix(
-                        lat = loc.latitude,
-                        lng = loc.longitude,
-                        accuracyMeters = loc.accuracy.toDouble(),
-                        speedMph = speedMph,
-                        capturedAtMs = System.currentTimeMillis(),
-                    )
-                    val candidate = completionGpsTrigger.buildCompletionPinCandidate(fix)
-                    if (candidate != null) {
-                        onAnonymizedCompletionPin?.invoke(platform, candidate)
+                    val fix = if (loc != null) {
+                        val speedMph = if (loc.hasSpeed()) loc.speed * 2.236936 else 0.0
+                        DeviceGpsFix(
+                            lat = loc.latitude,
+                            lng = loc.longitude,
+                            accuracyMeters = loc.accuracy.toDouble(),
+                            speedMph = speedMph,
+                            capturedAtMs = System.currentTimeMillis(),
+                        )
+                    } else {
+                        null
+                    }
+                    if (fix != null) {
+                        val candidate = completionGpsTrigger.buildCompletionPinCandidate(fix)
+                        if (candidate != null) {
+                            onAnonymizedCompletionPin?.invoke(platform, candidate)
+                        }
+                    }
+                    if (shouldTryPassivePin) {
+                        evaluateAndSavePassivePrivatePin(
+                            platform = platform,
+                            pkg = pkg,
+                            fix = fix ?: readCachedAccurateShiftFix(),
+                            merchantName = merchantName,
+                            dropoffHint = dropoffHint,
+                        )
+                    }
+                }
+                .addOnFailureListener {
+                    if (shouldTryPassivePin) {
+                        evaluateAndSavePassivePrivatePin(
+                            platform = platform,
+                            pkg = pkg,
+                            fix = readCachedAccurateShiftFix(),
+                            merchantName = merchantName,
+                            dropoffHint = dropoffHint,
+                        )
                     }
                 }
         } catch (_: SecurityException) {
             // Permission not granted — silently ignore.
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun triggerPassivePrivatePinAutoSave(
+        platform: GigPlatform,
+        pkg: String,
+        merchantName: String?,
+        dropoffHint: String?,
+    ) {
+        if (!ShiftStateStore.isAutoSavePrivatePinOnDropOffEnabled(this)) return
+        if (!claimPassiveAutoPinAttempt(platform)) return
+
+        try {
+            val client = LocationServices.getFusedLocationProviderClient(this)
+            val cts = CancellationTokenSource()
+            client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cts.token)
+                .addOnSuccessListener { loc ->
+                    val fix = if (loc != null) {
+                        val speedMph = if (loc.hasSpeed()) loc.speed * 2.236936 else 0.0
+                        DeviceGpsFix(
+                            lat = loc.latitude,
+                            lng = loc.longitude,
+                            accuracyMeters = loc.accuracy.toDouble(),
+                            speedMph = speedMph,
+                            capturedAtMs = System.currentTimeMillis(),
+                        )
+                    } else {
+                        readCachedAccurateShiftFix()
+                    }
+                    evaluateAndSavePassivePrivatePin(
+                        platform = platform,
+                        pkg = pkg,
+                        fix = fix,
+                        merchantName = merchantName,
+                        dropoffHint = dropoffHint,
+                    )
+                }
+                .addOnFailureListener {
+                    evaluateAndSavePassivePrivatePin(
+                        platform = platform,
+                        pkg = pkg,
+                        fix = readCachedAccurateShiftFix(),
+                        merchantName = merchantName,
+                        dropoffHint = dropoffHint,
+                    )
+                }
+        } catch (_: SecurityException) {
+            // Permission not granted — silently ignore.
+        }
+    }
+
+    private fun claimPassiveAutoPinAttempt(platform: GigPlatform): Boolean {
+        val nowMs = System.currentTimeMillis()
+        synchronized(autoPinLock) {
+            val lastMs = lastAutoPinAttemptAtMsByPlatform[platform]
+            if (lastMs != null && (nowMs - lastMs) < PASSIVE_AUTO_PIN_THROTTLE_MS) {
+                return false
+            }
+            lastAutoPinAttemptAtMsByPlatform[platform] = nowMs
+            return true
+        }
+    }
+
+    private fun readCachedAccurateShiftFix(): DeviceGpsFix? {
+        val cached = NativeLocationHelper.readCachedShiftFix(
+            context = this,
+            maxAgeMs = PassiveDropOffPinEvaluator.MAX_CACHED_FIX_AGE_MS,
+        ) ?: return null
+        val acc = cached.accuracyMeters?.toDouble() ?: return null
+        return DeviceGpsFix(
+            lat = cached.lat,
+            lng = cached.lng,
+            accuracyMeters = acc,
+            capturedAtMs = cached.timestampMs,
+        )
+    }
+
+    private fun evaluateAndSavePassivePrivatePin(
+        platform: GigPlatform,
+        pkg: String,
+        fix: DeviceGpsFix?,
+        merchantName: String?,
+        dropoffHint: String?,
+    ) {
+        synchronized(autoPinLock) {
+            val snap = ShiftStateStore.read(this)
+            val decision = PassiveDropOffPinEvaluator.evaluate(
+                PassiveDropOffPinInput(
+                    isAutoSaveEnabled = snap.autoSavePrivatePinOnDropOff,
+                    isShiftActive = snap.isActive,
+                    fix = fix,
+                    existingPins = DoorstepPinStore.readSavedPins(this),
+                    platform = platform.displayName,
+                    merchantName = merchantName,
+                    dropoffHint = dropoffHint,
+                ),
+            )
+            when (decision) {
+                is PassiveDropOffPinDecision.SavePrivatePin -> {
+                    val savedPin = DoorstepPinStore.upsertPin(
+                        context = this,
+                        addressKey = decision.addressKey,
+                        lat = decision.lat,
+                        lng = decision.lng,
+                        label = decision.label,
+                        notes = null,
+                        platform = decision.platform,
+                        sharedTip = null,
+                        privateNote = null,
+                        privateOnly = true,
+                    )
+                    ShiftLocationService.suppressApproachForRecentlySavedPin(savedPin.id)
+                    AutoCaptureDiagnostics.recordAllowlistedEvent(
+                        pkg,
+                        "pin",
+                        "Auto-saved private pin (${decision.accuracyMeters.toInt()}m)",
+                    )
+                    AutoSavedPinNotifier.notifyAutoSavedPin(this, savedPin)
+                    onPassivePrivatePinAutoSaved?.invoke(savedPin)
+                }
+                is PassiveDropOffPinDecision.Skip -> {
+                    if (snap.autoSavePrivatePinOnDropOff &&
+                        decision.reason != PassiveDropOffPinEvaluator.REASON_TOGGLE_OFF
+                    ) {
+                        AutoCaptureDiagnostics.recordAllowlistedEvent(
+                            pkg,
+                            "pin",
+                            "Auto-pin skipped: ${decision.reason}",
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -689,6 +887,8 @@ class GigScreenReaderService : AccessibilityService() {
     }
 
     companion object {
+        private const val PASSIVE_AUTO_PIN_THROTTLE_MS = 5_000L
+
         @Volatile
         private var activeServiceRef: WeakReference<GigScreenReaderService>? = null
 

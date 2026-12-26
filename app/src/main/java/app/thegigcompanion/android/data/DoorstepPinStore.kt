@@ -26,6 +26,7 @@ data class DoorstepPinRecord(
     val sharedTip: String? = null,
     val privateNote: String? = null,
     val sharedTipHidden: Boolean = false,
+    val privateOnly: Boolean = false,
 ) {
     fun displayTitle(): String {
         val cleanLabel = label?.trim().orEmpty()
@@ -37,7 +38,7 @@ data class DoorstepPinRecord(
     }
 
     fun effectiveSharedTip(): String? {
-        if (sharedTipHidden) return null
+        if (privateOnly || sharedTipHidden) return null
         val raw = sharedTip ?: notes
         return PinContentFilter.sanitizeSharedTipForDisplayOrNull(raw)
     }
@@ -50,6 +51,16 @@ data class DoorstepPinRecord(
      * Strips `privateNote` before ever sharing or broadcasting a pin to other drivers.
      */
     fun forOtherDriver(): DoorstepPinRecord {
+        if (privateOnly) {
+            return copy(
+                label = null,
+                notes = null,
+                sharedTip = null,
+                privateNote = null,
+                sharedTipHidden = true,
+                privateOnly = true,
+            )
+        }
         val safeShared = effectiveSharedTip()
         return copy(
             label = PinContentFilter.sanitizeSharedTipForDisplayOrNull(label),
@@ -151,7 +162,7 @@ object DoorstepPinStore {
     fun savePins(context: Context, pins: List<DoorstepPinRecord>) {
         val arr = JSONArray()
         for (pin in pins.take(100)) {
-            val sharedVal = pin.sharedTip ?: pin.notes
+            val sharedVal = if (pin.privateOnly) null else (pin.sharedTip ?: pin.notes)
             arr.put(
                 JSONObject().apply {
                     put("id", pin.id)
@@ -161,6 +172,7 @@ object DoorstepPinStore {
                     put("shared_tip", sharedVal ?: JSONObject.NULL)
                     put("private_note", pin.privateNote ?: JSONObject.NULL)
                     put("shared_tip_hidden", pin.sharedTipHidden)
+                    put("private_only", pin.privateOnly)
                     put("lat", pin.lat)
                     put("lng", pin.lng)
                     put("platform", pin.platform ?: JSONObject.NULL)
@@ -185,13 +197,14 @@ object DoorstepPinStore {
         platform: String? = null,
         sharedTip: String? = null,
         privateNote: String? = null,
+        privateOnly: Boolean = false,
     ): DoorstepPinRecord {
         val resolvedRaw = buildOneTapAddressKey(lat, lng, addressKey)
         val normKey = normalizeAddressKey(resolvedRaw)
         val existing = readSavedPins(context)
         val matched = existing.firstOrNull { it.addressKey == normKey }
         val safeLabel = PinContentFilter.sanitizeSharedTipForDisplayOrNull(label)?.take(80)
-        val rawShared = sharedTip ?: notes
+        val rawShared = if (privateOnly) null else (sharedTip ?: notes)
         val safeShared = PinContentFilter.sanitizeSharedTipForDisplayOrNull(rawShared)?.take(500)
         val safePrivate = PinContentFilter.sanitizeForDisplayOrNull(privateNote)?.take(500)
         val record = DoorstepPinRecord(
@@ -207,6 +220,7 @@ object DoorstepPinStore {
             sharedTip = safeShared,
             privateNote = safePrivate,
             sharedTipHidden = false,
+            privateOnly = privateOnly,
         )
         val next = listOf(record) + existing.filterNot { it.addressKey == normKey }
         savePins(context, next)
@@ -239,14 +253,16 @@ object DoorstepPinStore {
         val safeShared = rawShared?.let { PinContentFilter.sanitizeSharedTipForDisplayOrNull(it)?.take(500) }
         val safePrivate = privateNote?.let { PinContentFilter.sanitizeForDisplayOrNull(it)?.take(500) }
         val nextShared = safeShared ?: current.sharedTip ?: current.notes
+        val nextPrivateOnly = if (safeShared != null) false else current.privateOnly
         val updated = current.copy(
             label = safeLabel ?: current.label,
-            notes = nextShared,
-            sharedTip = nextShared,
+            notes = if (nextPrivateOnly) null else nextShared,
+            sharedTip = if (nextPrivateOnly) null else nextShared,
             privateNote = safePrivate ?: current.privateNote,
             lat = nextLat,
             lng = nextLng,
             updatedAt = System.currentTimeMillis().toString(),
+            privateOnly = nextPrivateOnly,
         )
         val next = existing.toMutableList()
         next[idx] = updated
@@ -295,11 +311,17 @@ object DoorstepPinStore {
                     val lng = obj.optDouble("lng", Double.NaN)
                     if (addressKey.isEmpty() || !isValidCoordinate(lat, lng)) continue
                     val id = obj.optString("id", "").trim().ifEmpty { "pin_$i" }
+                    val privateOnly = obj.optBoolean("private_only", false) ||
+                        obj.optInt("private_only", 0) == 1
                     val legacyNotes = obj.optString("notes", "").trim().ifEmpty { null }
                         ?.takeIf { it != "null" }
-                    val sharedTipRaw = obj.optString("shared_tip", "").trim().ifEmpty { null }
-                        ?.takeIf { it != "null" }
-                        ?: legacyNotes
+                    val sharedTipRaw = if (privateOnly) {
+                        null
+                    } else {
+                        obj.optString("shared_tip", "").trim().ifEmpty { null }
+                            ?.takeIf { it != "null" }
+                            ?: legacyNotes
+                    }
                     val privateNoteRaw = obj.optString("private_note", "").trim().ifEmpty { null }
                         ?.takeIf { it != "null" }
                     val sharedTipHidden = obj.optBoolean("shared_tip_hidden", false) ||
@@ -320,6 +342,7 @@ object DoorstepPinStore {
                             sharedTip = sharedTipRaw,
                             privateNote = privateNoteRaw,
                             sharedTipHidden = sharedTipHidden,
+                            privateOnly = privateOnly,
                         ),
                     )
                 }

@@ -47,8 +47,119 @@ class QuickActionDialogActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         when (intent?.getStringExtra(EXTRA_MODE)) {
             MODE_CASH_TIP -> showCashTipDialog()
+            MODE_EDIT_PIN -> showEditExistingPinDialog(intent?.getStringExtra(EXTRA_PIN_ID))
             else -> showQuickNoteDialog()
         }
+    }
+
+    private fun showEditExistingPinDialog(pinId: String?) {
+        val existingPin = pinId?.let { id ->
+            DoorstepPinStore.readSavedPins(this).firstOrNull { it.id == id }
+        }
+        if (existingPin == null) {
+            showQuickNoteDialog()
+            return
+        }
+
+        val density = resources.displayMetrics.density
+        val pad = (16 * density).toInt()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+        }
+
+        val labelInput = EditText(this).apply {
+            hint = "Drop-off / Building label (optional)"
+            setText(existingPin.label.orEmpty())
+            setSingleLine(true)
+        }
+        val privateNoteLabel = android.widget.TextView(this).apply {
+            text = "Private Gate Code / Note (optional · only you)"
+            textSize = 11f
+            setPadding(0, (10 * density).toInt(), 0, (2 * density).toInt())
+        }
+        val privateNoteInput = EditText(this).apply {
+            hint = "Gate code, unit note, personal reminder (never shared)..."
+            setText(existingPin.privateNote.orEmpty())
+            setSingleLine(true)
+        }
+        val sharedTipLabel = android.widget.TextView(this).apply {
+            text = "Shared Delivery Tip (optional · visible to drivers)"
+            textSize = 11f
+            setPadding(0, (10 * density).toInt(), 0, (2 * density).toInt())
+        }
+        val sharedTipInput = EditText(this).apply {
+            hint = "Parking, entrance, or building hint..."
+            setText(if (existingPin.privateOnly) "" else (existingPin.sharedTip ?: existingPin.notes).orEmpty())
+            setSingleLine(true)
+        }
+        val sharedNudge = android.widget.TextView(this).apply {
+            text = PinContentFilter.SHARED_TIP_HELPER_NUDGE
+            textSize = 10f
+            setTextColor(0xFF94A3B8.toInt())
+            setPadding(0, 0, 0, (8 * density).toInt())
+        }
+        activeNoteInput = privateNoteInput
+
+        container.addView(labelInput)
+        container.addView(privateNoteLabel)
+        container.addView(privateNoteInput)
+        container.addView(sharedTipLabel)
+        container.addView(sharedTipInput)
+        container.addView(sharedNudge)
+
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle("Edit Private Pin")
+            .setView(container)
+            .setPositiveButton("Save", null)
+            .setNeutralButton("Voice", null)
+            .setNegativeButton("Cancel") { _, _ -> finish() }
+            .setOnCancelListener { finish() }
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                launchVoiceToText()
+            }
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val labelText = labelInput.text?.toString()?.trim().orEmpty().ifBlank { null }
+                val privateNoteText = privateNoteInput.text?.toString()?.trim().orEmpty()
+                val sharedTipText = sharedTipInput.text?.toString()?.trim().orEmpty()
+
+                val privateValidation = PinContentFilter.validate(labelText, privateNoteText)
+                if (!privateValidation.allowed) {
+                    privateNoteInput.error = privateValidation.errorMessage
+                    Toast.makeText(
+                        this,
+                        privateValidation.errorMessage ?: PinContentFilter.REJECTION_MESSAGE,
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    return@setOnClickListener
+                }
+                val sharedValidation = PinContentFilter.validateSharedTip(sharedTipText)
+                if (!sharedValidation.allowed) {
+                    sharedTipInput.error = sharedValidation.errorMessage
+                    Toast.makeText(
+                        this,
+                        sharedValidation.errorMessage ?: PinContentFilter.SHARED_TIP_SENSITIVE_MESSAGE,
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    return@setOnClickListener
+                }
+
+                DoorstepPinStore.updatePin(
+                    context = this,
+                    id = existingPin.id,
+                    label = labelText,
+                    sharedTip = sharedTipText.ifBlank { null },
+                    privateNote = privateNoteText.ifBlank { null },
+                )
+                Toast.makeText(this, "Private pin updated", Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+                finish()
+            }
+        }
+        dialog.show()
     }
 
     private fun showQuickNoteDialog() {
@@ -223,7 +334,9 @@ class QuickActionDialogActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_MODE = "gc_quick_dialog_mode"
+        const val EXTRA_PIN_ID = "gc_edit_pin_id"
         const val MODE_QUICK_NOTE = "quick_note"
         const val MODE_CASH_TIP = "cash_tip"
+        const val MODE_EDIT_PIN = "edit_pin"
     }
 }
