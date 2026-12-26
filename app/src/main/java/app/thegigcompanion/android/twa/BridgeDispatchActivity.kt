@@ -85,6 +85,11 @@ class BridgeDispatchActivity : Activity() {
                     deliverToChromeTwa(targetUri)
                 }
             }
+            GigCompanionBridge.isDownloadApkUri(data.scheme, data.host) -> {
+                val targetUrl = data.getQueryParameter("url")
+                GigCompanionBridge.openExternalApkDownload(this, targetUrl)
+                finishWithoutAnimation()
+            }
             else -> finishWithoutAnimation()
         }
     }

@@ -31,8 +31,18 @@ class TwaLauncherActivity : LauncherActivity() {
     private var pendingReturnUrl: String? = null
     private var pendingQuickAction: String? = null
     private var awaitingNativeGpsFetch: Boolean = false
+    private var handledExternalDownload: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val incomingUrl = intent?.dataString
+        if (GigCompanionBridge.isExternalDownloadUrl(incomingUrl)) {
+            handledExternalDownload = true
+            super.onCreate(savedInstanceState)
+            GigCompanionBridge.openExternalApkDownload(this, incomingUrl)
+            finish()
+            return
+        }
+
         FloatingQuickMenuManager.markGigCompanionForegrounded()
         ShiftStateStore.setWelcomeCompleted(this, true)
         if (isShiftSyncIntent(intent)) {
@@ -57,6 +67,16 @@ class TwaLauncherActivity : LauncherActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val incomingUrl = intent.dataString
+        if (GigCompanionBridge.isExternalDownloadUrl(incomingUrl)) {
+            GigCompanionBridge.openExternalApkDownload(this, incomingUrl)
+            return
+        }
+        setIntent(intent)
+    }
+
     override fun onResume() {
         super.onResume()
         FloatingQuickMenuManager.markGigCompanionForegrounded()
@@ -75,7 +95,7 @@ class TwaLauncherActivity : LauncherActivity() {
     }
 
     override fun shouldLaunchImmediately(): Boolean {
-        return !awaitingNativeGpsFetch
+        return !awaitingNativeGpsFetch && !handledExternalDownload
     }
 
     override fun launchTwa() {
