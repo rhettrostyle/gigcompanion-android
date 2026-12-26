@@ -21,6 +21,7 @@ param(
     [string]$R2Bucket = "gigcompanion-builds",
     [string]$DownloadBaseUrl = "https://thegigcompanion.app",
     [string]$WebRepoWslPath = "~/gigcompanion",
+    [string]$ReleaseNotes = "",
     [switch]$SkipR2,
     [switch]$SkipBump
 )
@@ -214,6 +215,34 @@ if (-not $SkipR2) {
         $r2Published = $true
         $r2StatusMessage = "Uploaded r2://$R2Bucket/latest/$apkFileName"
         Write-Host "    $r2StatusMessage" -ForegroundColor Green
+
+        # Upload lightweight latest/latest.json manifest alongside the APK in R2
+        $resolvedNotes = if (-not [string]::IsNullOrWhiteSpace($ReleaseNotes)) {
+            $ReleaseNotes.Trim()
+        } else {
+            "GigCompanion Android v$versionName (Build $newVersionCode)"
+        }
+        $latestJsonObj = [ordered]@{
+            build       = $newVersionCode
+            versionName = "$versionName-beta.$newVersionCode"
+            apkUrl      = "$DownloadBaseUrl/download"
+            releasedAt  = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ")
+            notes       = $resolvedNotes
+        }
+        $tempLatestJson = Join-Path ([System.IO.Path]::GetTempPath()) "gigcompanion-latest-beta.json"
+        [System.IO.File]::WriteAllText(
+            $tempLatestJson,
+            ($latestJsonObj | ConvertTo-Json -Depth 3),
+            (New-Object System.Text.UTF8Encoding($false))
+        )
+        $tempLatestWsl = Convert-WindowsPathToWsl $tempLatestJson
+        $putJsonRes = Invoke-Wrangler "r2 object put `"$R2Bucket/latest/latest.json`" --file=`"$tempLatestWsl`" --content-type=`"application/json; charset=utf-8`" --remote"
+        Remove-Item -LiteralPath $tempLatestJson -Force -ErrorAction SilentlyContinue
+        if ($putJsonRes.ExitCode -eq 0) {
+            Write-Host "    Uploaded r2://$R2Bucket/latest/latest.json (build $newVersionCode)" -ForegroundColor Green
+        } else {
+            Write-Warning "Failed to upload latest/latest.json to R2 (non-fatal): $($putJsonRes.Output)"
+        }
     } elseif ($putLatestRes.Output -match '10042|Please enable R2|403: Forbidden') {
         $r2StatusMessage = "BLOCKED — Cloudflare R2 is not enabled or bucket '$R2Bucket' does not exist yet on this account. Enable R2 in Cloudflare Dashboard, run 'npx wrangler r2 bucket create $R2Bucket', uncomment BUILDS_BUCKET in wrangler.jsonc, deploy Worker, and re-run."
         Write-Warning $r2StatusMessage
