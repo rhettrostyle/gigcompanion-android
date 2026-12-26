@@ -18,6 +18,8 @@ data class PinApproachAlert(
     val safeNote: String?,
     val noteWasSuppressed: Boolean,
     val spokenText: String?,
+    val safeSharedTip: String? = null,
+    val safePrivateNote: String? = null,
 )
 
 /**
@@ -89,9 +91,42 @@ class PinApproachEvaluator(
         currentlyInsidePinIds.add(matched.id)
         lastTriggeredAtMsByPinId[matched.id] = nowMs
 
-        val rawNotes = matched.notes?.trim().orEmpty()
-        val safeNote = PinContentFilter.sanitizeForDisplayOrNull(rawNotes)
-        val noteWasSuppressed = rawNotes.isNotEmpty() && safeNote == null
+        val rawShared = (matched.sharedTip ?: matched.notes)?.trim().orEmpty()
+        val rawPrivate = matched.privateNote?.trim().orEmpty()
+
+        val sharedProfanitySuppressed =
+            rawShared.isNotEmpty() && PinContentFilter.containsProfanityOrAbuse(rawShared)
+        val privateProfanitySuppressed =
+            rawPrivate.isNotEmpty() && PinContentFilter.containsProfanityOrAbuse(rawPrivate)
+        val noteWasSuppressed = sharedProfanitySuppressed || privateProfanitySuppressed
+
+        val safeSharedTip = if (matched.sharedTipHidden || sharedProfanitySuppressed) {
+            null
+        } else {
+            PinContentFilter.sanitizeSharedTipForDisplayOrNull(rawShared)
+        }
+        val safePrivateNote = if (privateProfanitySuppressed) {
+            null
+        } else {
+            PinContentFilter.sanitizeForDisplayOrNull(rawPrivate)
+        }
+
+        // Legacy fallback: if an unmigrated pin only had a gate code in `notes` (not profane),
+        // treat it privately on the driver's own approach overlay so they don't lose access.
+        val effectivePrivateNote = safePrivateNote ?: if (
+            !sharedProfanitySuppressed &&
+            rawShared.isNotEmpty() &&
+            safeSharedTip == null &&
+            PinContentFilter.containsSharedTipSensitiveInfo(rawShared)
+        ) {
+            PinContentFilter.sanitizeForDisplayOrNull(rawShared)
+        } else {
+            null
+        }
+
+        val combinedSafeNote = listOfNotNull(effectivePrivateNote, safeSharedTip)
+            .joinToString(" · ")
+            .ifBlank { null }
 
         val safeLabel = PinContentFilter.sanitizeForDisplayOrNull(matched.label)
         val safeAddress = PinContentFilter.sanitizeForDisplayOrNull(matched.addressKey) ?: "Saved Spot"
@@ -104,7 +139,7 @@ class PinApproachEvaluator(
         val spokenText = if (noteWasSuppressed) {
             null
         } else {
-            CarTtsFormatter.formatPinApproachSpokenText(safeTitle, safeNote)
+            CarTtsFormatter.formatPinApproachSpokenText(safeTitle, combinedSafeNote)
                 .takeIf { it.isNotEmpty() }
         }
 
@@ -114,9 +149,11 @@ class PinApproachEvaluator(
             distanceFeet = distFeet,
             distanceLabel = distanceLabel,
             safeTitle = safeTitle,
-            safeNote = safeNote,
+            safeNote = combinedSafeNote,
             noteWasSuppressed = noteWasSuppressed,
             spokenText = spokenText,
+            safeSharedTip = safeSharedTip,
+            safePrivateNote = effectivePrivateNote,
         )
     }
 

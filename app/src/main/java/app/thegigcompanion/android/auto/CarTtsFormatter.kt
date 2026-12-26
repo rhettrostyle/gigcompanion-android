@@ -54,19 +54,30 @@ object CarTtsFormatter {
     }
 
     fun formatDoorstepArrivalNote(pin: DoorstepPinRecord): String {
-        val rawNotes = pin.notes
+        val rawShared = (pin.sharedTip ?: pin.notes)
             ?.replace(Regex("\\[Sample\\]", RegexOption.IGNORE_CASE), "")
             ?.trim()
             .orEmpty()
-        val safeNotes = PinContentFilter.sanitizeForDisplayOrNull(rawNotes)
+        val rawPrivate = pin.privateNote
+            ?.replace(Regex("\\[Sample\\]", RegexOption.IGNORE_CASE), "")
+            ?.trim()
+            .orEmpty()
+
+        val sharedProfane = rawShared.isNotEmpty() && PinContentFilter.containsProfanityOrAbuse(rawShared)
+        val privateProfane = rawPrivate.isNotEmpty() && PinContentFilter.containsProfanityOrAbuse(rawPrivate)
         // Display/TTS fallback: never speak a pin whose note contains filtered language
-        if (rawNotes.isNotEmpty() && safeNotes == null) {
+        if (sharedProfane || privateProfane) {
             return ""
         }
+
+        val safePrivate = PinContentFilter.sanitizeForDisplayOrNull(rawPrivate)
+        val safeShared = if (pin.sharedTipHidden) null else PinContentFilter.sanitizeForDisplayOrNull(rawShared)
+        val combined = listOfNotNull(safePrivate, safeShared).joinToString(" · ").ifBlank { null }
+
         val safeLabel = PinContentFilter.sanitizeForDisplayOrNull(pin.label)
         val safeAddress = PinContentFilter.sanitizeForDisplayOrNull(pin.addressKey)
         val destination = safeLabel ?: safeAddress ?: return ""
-        return formatPinApproachSpokenText(destination, safeNotes)
+        return formatPinApproachSpokenText(destination, combined)
     }
 
     fun formatPinApproachSpokenText(

@@ -213,6 +213,101 @@ class PinApproachAndProfanityTest {
         assertTrue(locationSvcSrc.contains("ShiftStateStore.isPinApproachTtsEnabled("))
         assertTrue(settingsSrc.contains("switchPinApproachTts"))
         assertTrue(quickMenuSrc.contains("PinContentFilter.validate("))
+        assertTrue(quickMenuSrc.contains("PinContentFilter.validateSharedTip("))
         assertTrue(quickDialogSrc.contains("PinContentFilter.validate("))
+        assertTrue(quickDialogSrc.contains("PinContentFilter.validateSharedTip("))
+    }
+
+    @Test
+    fun sharedTipFilter_blocksGateCodesPiiAndKeywordsWhileAllowingStreetsAndBuildings() {
+        val blockedSamples = listOf(
+            "#1234",
+            "code 4567",
+            "gate: 8821",
+            "pin #9012",
+            "keypad-4321",
+            "318-555-0192",
+            "test@example.com",
+            "lockbox by porch",
+            "use fob at side door",
+            "alarm code needed",
+            "wifi password inside",
+            "wi-fi on porch",
+            "passcode required",
+            "ring buzzer at lobby",
+            "dial 104 to enter",
+        )
+        for (sample in blockedSamples) {
+            assertTrue("Expected shared field to block sensitive text", PinContentFilter.containsSharedTipSensitiveInfo(sample))
+            val res = PinContentFilter.validateSharedTip(sample)
+            assertFalse(res.allowed)
+            assertEquals(PinContentFilter.SHARED_TIP_SENSITIVE_MESSAGE, res.errorMessage)
+            assertNull(PinContentFilter.sanitizeSharedTipForDisplayOrNull(sample))
+        }
+
+        val allowedSamples = listOf(
+            "1234 Main St",
+            "1234 Oak St",
+            "Bldg 4",
+            "Bldg 204",
+            "Apt 3B",
+            "Apt 205",
+            "park by visitor spots",
+            "Rear gate entrance behind Bldg C",
+        )
+        for (sample in allowedSamples) {
+            assertFalse("Expected non-sensitive address/tip allowed: $sample", PinContentFilter.containsSharedTipSensitiveInfo(sample))
+            assertTrue(PinContentFilter.validateSharedTip(sample).allowed)
+        }
+    }
+
+    @Test
+    fun pinApproachAndSharing_showsBothToOwnerAndStripsPrivateForOthers() {
+        val splitPin = DoorstepPinRecord(
+            id = "pin_split_1",
+            addressKey = "1234 main st",
+            label = "Bldg 4 Rear",
+            notes = "Park by visitor spots",
+            lat = 31.311294,
+            lng = -92.445137,
+            platform = "DoorDash",
+            updatedAt = "2026-12-26T00:00:00Z",
+            isSample = false,
+            sharedTip = "Park by visitor spots",
+            privateNote = "Gate #4821",
+            sharedTipHidden = false,
+        )
+
+        // Owner's own approach alert includes BOTH private gate code and shared delivery tip
+        val evaluator = PinApproachEvaluator()
+        val alert = evaluator.evaluate(
+            lat = 31.3114,
+            lng = -92.445137,
+            savedPins = listOf(splitPin),
+            nowMs = 10_000L,
+            speedMph = 15.0,
+        )
+        assertNotNull(alert)
+        assertEquals("Gate #4821", alert!!.safePrivateNote)
+        assertEquals("Park by visitor spots", alert.safeSharedTip)
+        assertTrue(alert.spokenText!!.contains("Gate code 4821"))
+        assertTrue(alert.spokenText!!.contains("Park by visitor spots"))
+
+        // Other drivers ONLY receive sharedTip, NEVER privateNote
+        val otherView = splitPin.forOtherDriver()
+        assertEquals("Park by visitor spots", otherView.sharedTip)
+        assertNull(otherView.privateNote)
+
+        // Flagged/hidden shared tip is suppressed for other drivers
+        val hiddenView = splitPin.copy(sharedTipHidden = true).forOtherDriver()
+        assertNull(hiddenView.sharedTip)
+        assertNull(hiddenView.notes)
+        assertNull(hiddenView.privateNote)
+
+        // Legacy migration scrubber moves gate code to private and preserves clean logistics
+        val scrubbed = PinContentFilter.scrubSharedTipForMigration("Gate #4821 · Park by visitor spots")
+        assertTrue(scrubbed.hadSensitiveInfo)
+        assertEquals("Park by visitor spots", scrubbed.cleanedSharedTip)
+        assertEquals("Gate #4821", scrubbed.extractedPrivateNote)
     }
 }

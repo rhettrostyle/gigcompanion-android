@@ -66,19 +66,43 @@ class QuickActionDialogActivity : AppCompatActivity() {
             setText(activeDropTitle.orEmpty())
             setSingleLine(true)
         }
-        val noteInput = EditText(this).apply {
-            hint = "Gate code, rear door, or drop note..."
+        val sharedTipLabel = android.widget.TextView(this).apply {
+            text = "Shared Delivery Tip (optional · visible to drivers)"
+            textSize = 11f
+            setPadding(0, (10 * density).toInt(), 0, (2 * density).toInt())
+        }
+        val sharedTipInput = EditText(this).apply {
+            hint = "Parking, entrance, or building hint..."
             setSingleLine(true)
         }
-        activeNoteInput = noteInput
+        val sharedNudge = android.widget.TextView(this).apply {
+            text = PinContentFilter.SHARED_TIP_HELPER_NUDGE
+            textSize = 10f
+            setTextColor(0xFF94A3B8.toInt())
+            setPadding(0, 0, 0, (8 * density).toInt())
+        }
+        val privateNoteLabel = android.widget.TextView(this).apply {
+            text = "Private Gate Code / Note (optional · only you)"
+            textSize = 11f
+            setPadding(0, (4 * density).toInt(), 0, (2 * density).toInt())
+        }
+        val privateNoteInput = EditText(this).apply {
+            hint = "Gate code, unit note, personal reminder (never shared)..."
+            setSingleLine(true)
+        }
+        activeNoteInput = privateNoteInput
 
         container.addView(addressInput)
-        container.addView(noteInput)
+        container.addView(sharedTipLabel)
+        container.addView(sharedTipInput)
+        container.addView(sharedNudge)
+        container.addView(privateNoteLabel)
+        container.addView(privateNoteInput)
 
         val dialog = MaterialAlertDialogBuilder(this)
-            .setTitle("Quick Drop Note")
+            .setTitle("Pin Drop-Off Notes")
             .setView(container)
-            .setPositiveButton("Save Note", null)
+            .setPositiveButton("Save Pin", null)
             .setNeutralButton("Voice", null)
             .setNegativeButton("Cancel") { _, _ -> finish() }
             .setOnCancelListener { finish() }
@@ -89,22 +113,39 @@ class QuickActionDialogActivity : AppCompatActivity() {
                 launchVoiceToText()
             }
             dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val noteText = noteInput.text?.toString()?.trim().orEmpty()
+                val sharedTipText = sharedTipInput.text?.toString()?.trim().orEmpty()
+                val privateNoteText = privateNoteInput.text?.toString()?.trim().orEmpty()
                 val addressText = addressInput.text?.toString()?.trim().orEmpty().ifBlank { null }
-                val validation = PinContentFilter.validate(addressText, noteText)
-                if (!validation.allowed) {
-                    noteInput.error = validation.errorMessage
+
+                val privateValidation = PinContentFilter.validate(addressText, privateNoteText)
+                if (!privateValidation.allowed) {
+                    privateNoteInput.error = privateValidation.errorMessage
                     Toast.makeText(
                         this,
-                        validation.errorMessage ?: PinContentFilter.REJECTION_MESSAGE,
+                        privateValidation.errorMessage ?: PinContentFilter.REJECTION_MESSAGE,
                         Toast.LENGTH_LONG,
                     ).show()
                     return@setOnClickListener
                 }
-                if (noteText.isNotEmpty()) {
+                val sharedValidation = PinContentFilter.validateSharedTip(sharedTipText)
+                if (!sharedValidation.allowed) {
+                    sharedTipInput.error = sharedValidation.errorMessage
+                    Toast.makeText(
+                        this,
+                        sharedValidation.errorMessage ?: PinContentFilter.SHARED_TIP_SENSITIVE_MESSAGE,
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    return@setOnClickListener
+                }
+
+                if (sharedTipText.isNotEmpty() || privateNoteText.isNotEmpty()) {
+                    val combinedQuickNote = listOfNotNull(
+                        sharedTipText.ifBlank { null },
+                        privateNoteText.ifBlank { null },
+                    ).joinToString(" · ")
                     ShiftStateStore.recordQuickNote(
                         context = this,
-                        noteText = noteText,
+                        noteText = combinedQuickNote,
                         addressOrDrop = addressText,
                     )
                     if (snapshot.lastLat != null && snapshot.lastLng != null &&
@@ -116,11 +157,13 @@ class QuickActionDialogActivity : AppCompatActivity() {
                             lat = snapshot.lastLat,
                             lng = snapshot.lastLng,
                             label = addressText,
-                            notes = noteText,
+                            notes = sharedTipText.ifBlank { null },
                             platform = snapshot.platform,
+                            sharedTip = sharedTipText.ifBlank { null },
+                            privateNote = privateNoteText.ifBlank { null },
                         )
                     }
-                    Toast.makeText(this, "Note saved", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Pin note saved", Toast.LENGTH_SHORT).show()
                 }
                 dialog.dismiss()
                 finish()

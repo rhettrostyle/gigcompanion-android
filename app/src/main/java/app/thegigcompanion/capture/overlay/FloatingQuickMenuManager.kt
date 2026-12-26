@@ -1426,7 +1426,7 @@ object FloatingQuickMenuManager {
         card.addView(titleTv)
 
         val subtitleTv = TextView(context).apply {
-            text = "Optional gate code, building entry, or parking tip attached to this pin."
+            text = "Optional shared delivery tip and private gate code / note."
             textSize = 11f
             setTextColor(0xFF94A3B8.toInt())
             layoutParams = LinearLayout.LayoutParams(
@@ -1436,14 +1436,26 @@ object FloatingQuickMenuManager {
         }
         card.addView(subtitleTv)
 
-        val noteInput = EditText(context).apply {
-            hint = "e.g. Gate #4421 · Side door behind Bldg C"
-            setText(savedPin.notes.orEmpty())
+        val sharedLabelTv = TextView(context).apply {
+            text = "SHARED DELIVERY TIP (OPTIONAL)"
+            textSize = 10f
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(0xFFFDE68A.toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = (10f * density).toInt() }
+        }
+        card.addView(sharedLabelTv)
+
+        val sharedTipInput = EditText(context).apply {
+            hint = "Parking, entrance, or building hint (e.g., Rear stairs)"
+            setText((savedPin.sharedTip ?: savedPin.notes).orEmpty())
             setTextColor(0xFFF8FAFC.toInt())
             setHintTextColor(0xFF94A3B8.toInt())
-            textSize = 14f
-            minLines = 2
-            maxLines = 4
+            textSize = 13f
+            minLines = 1
+            maxLines = 2
             gravity = Gravity.TOP or Gravity.START
             isFocusable = true
             isFocusableInTouchMode = true
@@ -1452,7 +1464,7 @@ object FloatingQuickMenuManager {
                 InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI
             val hPad = (12f * density).toInt()
-            val vPad = (10f * density).toInt()
+            val vPad = (9f * density).toInt()
             setPadding(hPad, vPad, hPad, vPad)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
@@ -1463,7 +1475,61 @@ object FloatingQuickMenuManager {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = (4f * density).toInt() }
+        }
+        card.addView(sharedTipInput)
+
+        val nudgeTv = TextView(context).apply {
+            text = PinContentFilter.SHARED_TIP_HELPER_NUDGE
+            textSize = 10f
+            setTextColor(0xFF94A3B8.toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = (3f * density).toInt() }
+        }
+        card.addView(nudgeTv)
+
+        val privateLabelTv = TextView(context).apply {
+            text = "PRIVATE GATE CODE / NOTE (ONLY YOU)"
+            textSize = 10f
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(0xFF6EE7B7.toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = (10f * density).toInt() }
+        }
+        card.addView(privateLabelTv)
+
+        val noteInput = EditText(context).apply {
+            hint = "Gate code, unit note, personal reminder (never shared)"
+            setText(savedPin.privateNote.orEmpty())
+            setTextColor(0xFFF8FAFC.toInt())
+            setHintTextColor(0xFF94A3B8.toInt())
+            textSize = 13f
+            minLines = 1
+            maxLines = 3
+            gravity = Gravity.TOP or Gravity.START
+            isFocusable = true
+            isFocusableInTouchMode = true
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            val hPad = (12f * density).toInt()
+            val vPad = (9f * density).toInt()
+            setPadding(hPad, vPad, hPad, vPad)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 12f * density
+                setColor(0xFF131A29.toInt())
+                setStroke((1f * density).toInt().coerceAtLeast(1), 0xFF10B981.toInt())
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = (4f * density).toInt() }
         }
         inlineModalInput = noteInput
         card.addView(noteInput)
@@ -1514,7 +1580,7 @@ object FloatingQuickMenuManager {
         buttonRow.addView(skipBtn)
 
         val saveBtn = TextView(context).apply {
-            text = "Save Note"
+            text = "Save Pin"
             textSize = 14f
             gravity = Gravity.CENTER
             setTypeface(Typeface.DEFAULT, Typeface.BOLD)
@@ -1531,34 +1597,54 @@ object FloatingQuickMenuManager {
                 1f,
             )
             setOnClickListener {
-                val noteText = noteInput.text?.toString()?.trim().orEmpty()
-                val validation = PinContentFilter.validate(noteText)
-                if (!validation.allowed) {
-                    errorTv.text = validation.errorMessage ?: PinContentFilter.REJECTION_MESSAGE
+                val sharedTipText = sharedTipInput.text?.toString()?.trim().orEmpty()
+                val privateText = noteInput.text?.toString()?.trim().orEmpty()
+
+                val privateValidation = PinContentFilter.validate(privateText)
+                if (!privateValidation.allowed) {
+                    errorTv.text = privateValidation.errorMessage ?: PinContentFilter.REJECTION_MESSAGE
                     errorTv.visibility = View.VISIBLE
                     Toast.makeText(
                         context,
-                        validation.errorMessage ?: PinContentFilter.REJECTION_MESSAGE,
+                        privateValidation.errorMessage ?: PinContentFilter.REJECTION_MESSAGE,
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    return@setOnClickListener
+                }
+                val sharedValidation = PinContentFilter.validateSharedTip(sharedTipText)
+                if (!sharedValidation.allowed) {
+                    errorTv.text =
+                        sharedValidation.errorMessage ?: PinContentFilter.SHARED_TIP_SENSITIVE_MESSAGE
+                    errorTv.visibility = View.VISIBLE
+                    Toast.makeText(
+                        context,
+                        sharedValidation.errorMessage ?: PinContentFilter.SHARED_TIP_SENSITIVE_MESSAGE,
                         Toast.LENGTH_LONG,
                     ).show()
                     return@setOnClickListener
                 }
                 errorTv.visibility = View.GONE
-                if (noteText.isNotEmpty()) {
+                if (sharedTipText.isNotEmpty() || privateText.isNotEmpty()) {
                     DoorstepPinStore.updatePin(
                         context = context,
                         id = savedPin.id,
-                        notes = noteText,
+                        notes = sharedTipText.ifBlank { null },
+                        sharedTip = sharedTipText.ifBlank { null },
+                        privateNote = privateText.ifBlank { null },
                     )
+                    val combinedQuickNote = listOfNotNull(
+                        sharedTipText.ifBlank { null },
+                        privateText.ifBlank { null },
+                    ).joinToString(" · ")
                     ShiftStateStore.recordQuickNote(
                         context = context,
-                        noteText = noteText,
+                        noteText = combinedQuickNote,
                         addressOrDrop = savedPin.addressKey,
                         platform = savedPin.platform,
                         lat = savedPin.lat,
                         lng = savedPin.lng,
                     )
-                    Toast.makeText(context, "Pin note saved", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Pin saved", Toast.LENGTH_SHORT).show()
                 }
                 dismissInlineModalInternal()
                 collapseMenuInternal()

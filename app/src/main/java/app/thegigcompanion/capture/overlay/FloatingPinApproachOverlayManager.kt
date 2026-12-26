@@ -208,7 +208,37 @@ object FloatingPinApproachOverlayManager {
         }
         root.addView(titleTv)
 
-        if (!alert.safeNote.isNullOrBlank()) {
+        if (!alert.safePrivateNote.isNullOrBlank()) {
+            val privateTv = TextView(context).apply {
+                text = "Private: ${alert.safePrivateNote}"
+                textSize = 13f
+                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                setTextColor(0xFF6EE7B7.toInt())
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = (4f * density).toInt() }
+            }
+            root.addView(privateTv)
+        }
+
+        if (!alert.safeSharedTip.isNullOrBlank()) {
+            val sharedTv = TextView(context).apply {
+                text = "Tip: ${alert.safeSharedTip}"
+                textSize = 12.5f
+                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                setTextColor(0xFFFDE68A.toInt())
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = (3f * density).toInt() }
+            }
+            root.addView(sharedTv)
+        } else if (alert.safePrivateNote.isNullOrBlank() && !alert.safeNote.isNullOrBlank()) {
             val noteTv = TextView(context).apply {
                 text = alert.safeNote
                 textSize = 13f

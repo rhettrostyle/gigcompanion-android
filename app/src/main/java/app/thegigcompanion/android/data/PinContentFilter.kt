@@ -239,4 +239,104 @@ object PinContentFilter {
         if (containsProfanityOrAbuse(trimmed)) return null
         return trimmed
     }
+
+    const val SHARED_TIP_SENSITIVE_MESSAGE =
+        "Access codes and personal info aren't allowed in Shared Delivery Tips. Move any gate codes, phone numbers, or personal info into Private Gate Code / Note below."
+
+    const val SHARED_TIP_HELPER_NUDGE =
+        "No names, phone numbers, gate codes, or unit numbers — put those in Private Note below."
+
+    private val SHARED_GATE_HASH_REGEX = Regex("#\\d{3,6}(?!\\w)")
+    private val SHARED_GATE_KEYWORD_CODE_REGEX =
+        Regex("\\b(?:code|gate|pin|keypad)[:\\s#-]*\\d{3,6}\\b", RegexOption.IGNORE_CASE)
+    private val SHARED_PHONE_REGEX =
+        Regex("(?:\\+?1[-.\\s]?)?(?:\\(\\d{3}\\)[-.\\s]?|\\b\\d{3}[-.\\s]?)\\d{3}[-.\\s]?\\d{4}\\b")
+    private val SHARED_EMAIL_REGEX = Regex("\\S+@\\S+\\.\\S+")
+    private val SHARED_ACCESS_KEYWORD_REGEX =
+        Regex("\\b(?:fob|lockbox|alarm|wi-?fi|passcode|password|buzzer|dial)\\b", RegexOption.IGNORE_CASE)
+
+    /**
+     * Detects gate/access codes, phone numbers, emails, and access keywords that must never
+     * appear in a shared/public delivery tip. Avoids false positives on street/building/apt numbers.
+     */
+    fun containsSharedTipSensitiveInfo(raw: String?): Boolean {
+        if (raw.isNullOrBlank()) return false
+        val cleaned = stripInvisibleAndDiacritics(raw).trim()
+        if (cleaned.isEmpty()) return false
+        return SHARED_GATE_HASH_REGEX.containsMatchIn(cleaned) ||
+            SHARED_GATE_KEYWORD_CODE_REGEX.containsMatchIn(cleaned) ||
+            SHARED_PHONE_REGEX.containsMatchIn(cleaned) ||
+            SHARED_EMAIL_REGEX.containsMatchIn(cleaned) ||
+            SHARED_ACCESS_KEYWORD_REGEX.containsMatchIn(cleaned)
+    }
+
+    fun validateSharedTip(vararg fields: String?): PinContentValidationResult {
+        val profanity = validate(*fields)
+        if (!profanity.allowed) return profanity
+        for (field in fields) {
+            if (containsSharedTipSensitiveInfo(field)) {
+                return PinContentValidationResult(
+                    allowed = false,
+                    errorMessage = SHARED_TIP_SENSITIVE_MESSAGE,
+                )
+            }
+        }
+        return PinContentValidationResult(allowed = true, errorMessage = null)
+    }
+
+    fun sanitizeSharedTipForDisplayOrNull(raw: String?): String? {
+        val safe = sanitizeForDisplayOrNull(raw) ?: return null
+        if (containsSharedTipSensitiveInfo(safe)) return null
+        return safe
+    }
+
+    data class SharedTipScrubResult(
+        val hadSensitiveInfo: Boolean,
+        val cleanedSharedTip: String?,
+        val extractedPrivateNote: String?,
+    )
+
+    fun scrubSharedTipForMigration(raw: String?): SharedTipScrubResult {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty() || !containsSharedTipSensitiveInfo(trimmed)) {
+            return SharedTipScrubResult(
+                hadSensitiveInfo = false,
+                cleanedSharedTip = trimmed.ifEmpty { null },
+                extractedPrivateNote = null,
+            )
+        }
+        val segments = trimmed.split(Regex("\\s*[·;\\n]+\\s*"))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        val privateParts = mutableListOf<String>()
+        val publicParts = mutableListOf<String>()
+        for (seg in segments) {
+            if (containsSharedTipSensitiveInfo(seg)) {
+                privateParts.add(seg)
+                val stripped = seg
+                    .replace(SHARED_GATE_KEYWORD_CODE_REGEX, "")
+                    .replace(SHARED_GATE_HASH_REGEX, "")
+                    .replace(SHARED_PHONE_REGEX, "")
+                    .replace(SHARED_EMAIL_REGEX, "")
+                    .replace(SHARED_ACCESS_KEYWORD_REGEX, "")
+                    .replace(Regex("\\s+"), " ")
+                    .trim(' ', ',', '.', ':', ';', '-', '·')
+                if (stripped.length >= 6 && !containsSharedTipSensitiveInfo(stripped)) {
+                    publicParts.add(stripped)
+                }
+            } else {
+                publicParts.add(seg)
+            }
+        }
+        val cleanedCandidate = publicParts.joinToString(" · ").trim()
+        val cleanedShared = cleanedCandidate.takeIf {
+            it.isNotEmpty() && !containsSharedTipSensitiveInfo(it)
+        }
+        val extractedPrivate = (privateParts.joinToString(" · ").trim().ifEmpty { trimmed }).take(500)
+        return SharedTipScrubResult(
+            hadSensitiveInfo = true,
+            cleanedSharedTip = cleanedShared,
+            extractedPrivateNote = extractedPrivate,
+        )
+    }
 }
