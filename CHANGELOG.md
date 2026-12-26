@@ -4,6 +4,15 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 
 ## [Unreleased]
 
+## [1.3.0-beta.26] (Build 26) — 2026-12-26
+
+### Added
+- **Build 26 (`1.3.0-beta.26`) Companion Release (`versionCode = 26`, `versionName = "1.3.0"`):** Synced Android companion build with the merged Web Build 26 UX bundle (`sw.js` `gigcompanion-shell-v66`):
+  - One-time non-blocking `WhatsNewBanner` feature notice pattern (`gc_seen_feature_notices`) surfaced only after onboarding completes.
+  - Privacy-safe **9:16 Shareable Shift Recap Card** (`Share Recap` on completed shifts with Privacy Mode ON by default, Gross Pay, Est. Net Profit after gas, Dash/Active `$/hr`, and Web Share API / PNG download).
+  - DoorDash **Completion Rate (CR)** penalized vs. worry-free unassign separation and updated `Below Floor` / `At Floor` badge & warning copy.
+- **In-Place Upgrade Signing:** Built and signed with the persistent debug keystore (`DEBUG_KEYSTORE_PATH` + `apksigner` SHA-256 `D0:F1:8A:CF:...`) so Build 25 installs upgrade cleanly in place.
+
 ## [1.3.0-beta.25] (Build 25) — 2026-12-26
 
 ### Fixed
