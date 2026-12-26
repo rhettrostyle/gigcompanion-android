@@ -143,6 +143,7 @@ object ShiftStateStore {
     private const val KEY_DISMISSED_PERMISSION_IDS = "dismissed_permission_ids"
     private const val KEY_WELCOME_COMPLETED = "welcome_completed"
     private const val KEY_ANDROID_ONBOARDING_COMPLETED = "android_onboarding_completed_v1"
+    private const val KEY_HAS_VISITED_ACCESSIBILITY_FOR_UNLOCK = "has_visited_accessibility_for_unlock_v1"
     private const val KEY_NAVIGATION_MODE = "navigation_mode_v1"
     private const val KEY_BUBBLE_MAPS_TOGGLE_ENABLED = "bubble_maps_toggle_enabled_v1"
     private const val KEY_LOCAL_DISPLAY_NAME = "local_display_name"
@@ -426,6 +427,17 @@ object ShiftStateStore {
             .putBoolean(KEY_ANDROID_ONBOARDING_COMPLETED, completed)
             .apply()
         return completed
+    }
+
+    fun hasVisitedAccessibilityForUnlock(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_HAS_VISITED_ACCESSIBILITY_FOR_UNLOCK, false)
+
+    @Synchronized
+    fun setHasVisitedAccessibilityForUnlock(context: Context, visited: Boolean): Boolean {
+        prefs(context).edit()
+            .putBoolean(KEY_HAS_VISITED_ACCESSIBILITY_FOR_UNLOCK, visited)
+            .apply()
+        return visited
     }
 
     fun getNavigationMode(context: Context): app.thegigcompanion.android.NavigationMode {

@@ -1,31 +1,32 @@
 package app.thegigcompanion.android
 
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 
 /**
- * 5-step native Android first-run & rerun onboarding flow.
+ * 4-step native Android first-run & rerun onboarding flow (OS-level permissions & handoff only).
  *
  * - [RESTRICTED_SETTINGS]: shown ONLY for sideloaded APKs on Android 13+ (API 33+);
  *   automatically skipped on Google Play Store builds and Android <= 12.
  * - [OVERLAY_AND_ACCESSIBILITY]: read-only Accessibility, Notification Access, and
  *   optional Display Over Other Apps (always via Play-compliant Prominent Disclosure).
  * - [LOCATION_AND_BATTERY]: Precise Location for Shift GPS + Unrestricted Battery tip.
- * - [NAVIGATION_AND_ANDROID_AUTO]: Navigation Mode (`Phone-Only` vs `Android Auto / External Maps`)
- *   and the floating bubble `"Toggle to Google Maps while navigating"` switch.
- * - [IN_APP_SETTINGS_HANDOFF]: hands off cleanly into the TWA web cockpit so the driver
- *   can finish offer minimums, optional Leaderboard handle, or start driving immediately.
+ * - [IN_APP_SETTINGS_HANDOFF]: hands off cleanly back to the existing dashboard task
+ *   (or explicit [MainActivity] with `CLEAR_TOP | SINGLE_TOP`) so the driver can finish
+ *   app-level preferences (offer minimums, Navigation Mode, Google Maps bubble toggle,
+ *   and optional Leaderboard handle) inside the web cockpit without duplicate prompts.
  */
 enum class AndroidOnboardingStep {
     RESTRICTED_SETTINGS,
     OVERLAY_AND_ACCESSIBILITY,
     LOCATION_AND_BATTERY,
-    NAVIGATION_AND_ANDROID_AUTO,
     IN_APP_SETTINGS_HANDOFF,
 }
 
 /**
  * Driver navigation setup mode shared between native Android and the web cockpit.
+ * Editable in [CompanionSettingsActivity] and during Web onboarding (`OnboardingWizard.tsx`).
  */
 enum class NavigationMode(
     val wireValue: String,
@@ -55,6 +56,25 @@ enum class NavigationMode(
 }
 
 /**
+ * Outcome evaluated in `onResume()` when returning from Android Settings during
+ * [AndroidOnboardingStep.RESTRICTED_SETTINGS].
+ */
+enum class RestrictedSettingsResumeAction {
+    AUTO_ADVANCE,
+    HIGHLIGHT_APP_INFO_BUTTON,
+    SHOW_INITIAL_STATE,
+}
+
+/**
+ * Handoff navigation strategy for [AndroidOnboardingStep.IN_APP_SETTINGS_HANDOFF]
+ * to avoid spawning duplicate Chrome / TWA tasks via raw `ACTION_VIEW` browser intents.
+ */
+enum class DashboardHandoffAction {
+    FINISH_TO_EXISTING_TASK,
+    LAUNCH_MAIN_ACTIVITY_CLEAR_TOP,
+}
+
+/**
  * Plain-English copy for each step of [AndroidOnboardingFlow].
  */
 data class AndroidOnboardingStepCopy(
@@ -67,13 +87,23 @@ data class AndroidOnboardingStepCopy(
 )
 
 /**
+ * Structured copy for the guided two-button [AndroidOnboardingStep.RESTRICTED_SETTINGS] step.
+ */
+data class RestrictedSettingsGuidance(
+    val button1Label: String,
+    val button1NoteHtml: String,
+    val button2Label: String,
+    val button2NoteHtml: String,
+    val skipLinkLabel: String,
+)
+
+/**
  * Pure, unit-testable session state for stepping through [AndroidOnboardingFlow].
  */
 data class AndroidOnboardingSession(
     val steps: List<AndroidOnboardingStep>,
     val currentIndex: Int = 0,
-    val navigationMode: NavigationMode = NavigationMode.PHONE_ONLY,
-    val bubbleMapsToggleEnabled: Boolean = false,
+    val hasVisitedAccessibilityForUnlock: Boolean = false,
 ) {
     val currentStep: AndroidOnboardingStep?
         get() = steps.getOrNull(currentIndex)
@@ -89,17 +119,12 @@ data class AndroidOnboardingSession(
 
     fun advance(): AndroidOnboardingSession = copy(currentIndex = currentIndex + 1)
 
-    fun withNavigationPrefs(
-        mode: NavigationMode,
-        bubbleMapsToggle: Boolean,
-    ): AndroidOnboardingSession = copy(
-        navigationMode = mode,
-        bubbleMapsToggleEnabled = bubbleMapsToggle,
-    )
+    fun markVisitedAccessibilityForUnlock(): AndroidOnboardingSession =
+        copy(hasVisitedAccessibilityForUnlock = true)
 }
 
 /**
- * Pure, unit-testable controller for the 5-step native Android onboarding flow.
+ * Pure, unit-testable controller for the 4-step native Android onboarding flow.
  *
  * Permanent Onboarding Sync Rule:
  * Whenever a new feature requires an OS permission, navigation/Android Auto setting,
@@ -110,15 +135,25 @@ object AndroidOnboardingFlow {
 
     const val ANDROID_13_API_LEVEL = 33
     const val PLAY_STORE_INSTALLER_PACKAGE = "com.android.vending"
+    const val DASHBOARD_HANDOFF_INTENT_FLAGS =
+        Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+
+    val restrictedSettingsGuidance = RestrictedSettingsGuidance(
+        button1Label = "Open Accessibility (to unlock)",
+        button1NoteHtml = "Tap <b>GigCompanion</b> and try toggling it on once. If Android shows 'Restricted setting', tap <b>OK</b>, then press Back to return here.",
+        button2Label = "Open App Info → Allow restricted settings",
+        button2NoteHtml = "Tap <b>⋮</b> (top-right) → <b>Allow restricted settings</b> and confirm with your PIN or fingerprint. On some Android builds, this option appears near the bottom under <b>Advanced</b>. Once allowed, go back to Accessibility to turn GigCompanion on.",
+        skipLinkLabel = "Skip / I don't see the 3 dots",
+    )
 
     /**
-     * Resolves the ordered list of onboarding steps for the given Android SDK level
+     * Resolves the ordered list of OS-level onboarding steps for the given Android SDK level
      * and build distribution channel.
      *
      * - [AndroidOnboardingStep.RESTRICTED_SETTINGS] is included ONLY when
      *   [isSideloadedBuild] is `true` AND [sdkInt] >= 33 (Android 13+).
-     * - Play Store builds (`isSideloadedBuild == false`) skip `RESTRICTED_SETTINGS`
-     *   and start directly at [AndroidOnboardingStep.OVERLAY_AND_ACCESSIBILITY].
+     * - Play Store builds (`isSideloadedBuild == false`) and Android <= 12 skip
+     *   `RESTRICTED_SETTINGS` and start directly at [AndroidOnboardingStep.OVERLAY_AND_ACCESSIBILITY].
      */
     fun resolveSteps(
         sdkInt: Int = Build.VERSION.SDK_INT,
@@ -130,7 +165,6 @@ object AndroidOnboardingFlow {
         }
         steps.add(AndroidOnboardingStep.OVERLAY_AND_ACCESSIBILITY)
         steps.add(AndroidOnboardingStep.LOCATION_AND_BATTERY)
-        steps.add(AndroidOnboardingStep.NAVIGATION_AND_ANDROID_AUTO)
         steps.add(AndroidOnboardingStep.IN_APP_SETTINGS_HANDOFF)
         return steps
     }
@@ -170,21 +204,56 @@ object AndroidOnboardingFlow {
     }
 
     /**
-     * Builds a fresh [AndroidOnboardingSession] preloaded with the driver's saved navigation prefs.
+     * Builds a fresh [AndroidOnboardingSession].
      */
     fun createSession(
         sdkInt: Int = Build.VERSION.SDK_INT,
         isSideloadedBuild: Boolean,
-        navigationMode: NavigationMode = NavigationMode.PHONE_ONLY,
-        bubbleMapsToggleEnabled: Boolean = false,
+        hasVisitedAccessibilityForUnlock: Boolean = false,
     ): AndroidOnboardingSession {
         return AndroidOnboardingSession(
             steps = resolveSteps(sdkInt = sdkInt, isSideloadedBuild = isSideloadedBuild),
             currentIndex = 0,
-            navigationMode = navigationMode,
-            bubbleMapsToggleEnabled = bubbleMapsToggleEnabled,
+            hasVisitedAccessibilityForUnlock = hasVisitedAccessibilityForUnlock,
         )
     }
+
+    /**
+     * Evaluates what [CompanionSettingsActivity.onResume] should do after returning from
+     * Android Settings during [AndroidOnboardingStep.RESTRICTED_SETTINGS].
+     */
+    fun resolveRestrictedSettingsResumeAction(
+        isAccessibilityEnabled: Boolean,
+        hasVisitedAccessibilityForUnlock: Boolean,
+    ): RestrictedSettingsResumeAction = when {
+        isAccessibilityEnabled -> RestrictedSettingsResumeAction.AUTO_ADVANCE
+        hasVisitedAccessibilityForUnlock -> RestrictedSettingsResumeAction.HIGHLIGHT_APP_INFO_BUTTON
+        else -> RestrictedSettingsResumeAction.SHOW_INITIAL_STATE
+    }
+
+    /**
+     * Resolves how [AndroidOnboardingStep.IN_APP_SETTINGS_HANDOFF] returns to the dashboard:
+     * - If launched from an existing TWA task, simply finish [CompanionSettingsActivity] to
+     *   return cleanly to the existing task without spawning a duplicate Chrome/TWA instance.
+     * - Otherwise (first-run Welcome or standalone Settings), route via explicit [MainActivity]
+     *   with `FLAG_ACTIVITY_CLEAR_TOP | FLAG_ACTIVITY_SINGLE_TOP` (never a raw `ACTION_VIEW` URL).
+     */
+    fun resolveDashboardHandoffAction(launchedFromExistingTwa: Boolean): DashboardHandoffAction =
+        if (launchedFromExistingTwa) {
+            DashboardHandoffAction.FINISH_TO_EXISTING_TASK
+        } else {
+            DashboardHandoffAction.LAUNCH_MAIN_ACTIVITY_CLEAR_TOP
+        }
+
+    /**
+     * Builds an explicit [MainActivity] handoff intent (never a raw `ACTION_VIEW` browser URL)
+     * with `FLAG_ACTIVITY_CLEAR_TOP | FLAG_ACTIVITY_SINGLE_TOP`.
+     */
+    fun buildDashboardHandoffIntent(context: Context): Intent =
+        Intent(context, MainActivity::class.java).apply {
+            putExtra(MainActivity.EXTRA_DIRECT_TO_TWA, true)
+            addFlags(DASHBOARD_HANDOFF_INTENT_FLAGS)
+        }
 
     /**
      * Returns whether first-run native onboarding should launch when tapping "Start Driving"
@@ -203,9 +272,9 @@ object AndroidOnboardingFlow {
             step = step,
             title = "Unlock Beta Settings",
             heading = "Allow Restricted Settings (Android 13+ Beta APK)",
-            body = "Because this is a sideloaded Founding Beta APK, Android locks Accessibility until you tap App Info -> ⋮ (top-right) -> \"Allow restricted settings\". Tap below to open App Info now, then come back.",
-            primaryCta = "Open App Info",
-            secondaryCta = "Already Allowed / Skip",
+            body = "Android hides \"Allow restricted settings\" until you attempt to enable GigCompanion in Accessibility once.",
+            primaryCta = restrictedSettingsGuidance.button1Label,
+            secondaryCta = restrictedSettingsGuidance.skipLinkLabel,
         )
         AndroidOnboardingStep.OVERLAY_AND_ACCESSIBILITY -> AndroidOnboardingStepCopy(
             step = step,
@@ -223,21 +292,13 @@ object AndroidOnboardingFlow {
             primaryCta = "Allow Location",
             secondaryCta = "Battery Settings / Next",
         )
-        AndroidOnboardingStep.NAVIGATION_AND_ANDROID_AUTO -> AndroidOnboardingStepCopy(
-            step = step,
-            title = "Navigation & Maps",
-            heading = "Choose how you navigate on shifts",
-            body = "Pick Phone-Only or Android Auto / External Maps, and choose whether double-tapping the floating bubble should toggle straight to Google Maps while you're navigating.",
-            primaryCta = "Save & Continue",
-            secondaryCta = "Use Defaults",
-        )
         AndroidOnboardingStep.IN_APP_SETTINGS_HANDOFF -> AndroidOnboardingStepCopy(
             step = step,
             title = "Ready to Drive",
-            heading = "Finish your quick cockpit setup",
-            body = "Next, open GigCompanion to set your offer minimums, vehicle preset, and optional Leaderboard @handle (or stay anonymous). You can re-run this setup anytime in Settings.",
-            primaryCta = "Open GigCompanion",
-            secondaryCta = "Stay in Settings",
+            heading = "Android permissions ready",
+            body = "Head to your dashboard to set offer minimums, navigation mode, and your optional Leaderboard @handle — or review native Android settings anytime.",
+            primaryCta = "Done — Go to Dashboard",
+            secondaryCta = "Review Native Settings",
         )
     }
 }
