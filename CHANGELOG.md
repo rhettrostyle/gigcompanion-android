@@ -2,10 +2,14 @@
 
 All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) are documented in this file.
 
-## [Unreleased] — v1.3.0 (`feat/v1.3-auto-capture`)
+## [Unreleased]
+
+## [1.3.0-beta.23] (Build 23) — 2026-12-26
 
 ### Fixed
-- **Prevent Duplicate GigCompanion Recents Window on APK Downloads (`AndroidManifest.xml`, `TwaLauncherActivity.kt`, `BridgeDispatchActivity.kt`, `GigCompanionBridge.kt`, `ApkDownloadAndSingleTaskTest.kt`):** Set `android:launchMode="singleTask"` on `MainActivity` and `TwaLauncherActivity`, added `gigcompanion://gc-download-apk` on translucent `BridgeDispatchActivity`, and intercepted `/download*` and `*.apk` URLs in `TwaLauncherActivity.onCreate`/`onNewIntent` to hand off directly to Chrome (explicit non-self browser package) with native Android `DownloadManager` fallback instead of spawning a second TWA window in Recents.
+- **Prevent Duplicate GigCompanion Recents Window on APK Downloads (`AndroidManifest.xml`, `TwaLauncherActivity.kt`, `BridgeDispatchActivity.kt`, `GigCompanionBridge.kt`, `ApkDownloadAndSingleTaskTest.kt`):** Set `android:launchMode="singleTask"` on `MainActivity` and `TwaLauncherActivity`, added `gigcompanion://gc-download-apk` on translucent `BridgeDispatchActivity`, and intercepted `/download*` and `*.apk` URLs in `TwaLauncherActivity.onCreate`/`onNewIntent` to hand off directly to Chrome (explicit non-self browser package) with native Android `DownloadManager` fallback instead of spawning a second TWA window in Recents (`versionCode = 23`, `167/167` JUnit tests passing across 29 suites).
+
+## [1.3.0-beta.22] (Build 22) — 2026-12-26
 
 ### Added
 - **Optional Passive Auto-Save Private Pin on Drop-Off (`PassiveDropOffPinEvaluator`, `AutoSavedPinNotifier`, `DoorstepPinStore`, `GigScreenReaderService`, `CompanionSettingsActivity`, `QuickActionDialogActivity`):** Added opt-in **"Auto-save private pin on drop-off"** toggle (default OFF) with plain-English description in Companion Settings; when enabled during an active shift, passive read-only drop-off/order-completion events save a strictly private-only Doorstep Pin (`privateOnly = true`, empty `sharedTip`/`privateNote` for later editing, never auto-published) only when GPS accuracy is `<= 30 m` and no existing private or shared pin exists within `40 m`, suppress immediate self-approach alerts, and surface non-intrusive Toast + silent tap-to-edit notification (`MODE_EDIT_PIN`).
