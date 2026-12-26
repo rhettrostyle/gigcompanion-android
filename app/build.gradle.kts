@@ -27,6 +27,9 @@ val hasReleaseSigning = !releaseStoreFilePath.isNullOrEmpty() &&
     !releaseKeyAlias.isNullOrEmpty() &&
     !releaseKeyPassword.isNullOrEmpty()
 
+val debugKeystorePath = System.getenv("DEBUG_KEYSTORE_PATH")?.trim()?.ifEmpty { null }
+val hasExplicitDebugSigning = !debugKeystorePath.isNullOrEmpty()
+
 android {
     namespace = "app.thegigcompanion.android"
     compileSdk = 36
@@ -46,6 +49,14 @@ android {
     }
 
     signingConfigs {
+        getByName("debug") {
+            if (hasExplicitDebugSigning) {
+                storeFile = file(debugKeystorePath!!)
+                storePassword = System.getenv("DEBUG_KEYSTORE_PASSWORD")?.trim()?.ifEmpty { "android" } ?: "android"
+                keyAlias = System.getenv("DEBUG_KEY_ALIAS")?.trim()?.ifEmpty { "androiddebugkey" } ?: "androiddebugkey"
+                keyPassword = System.getenv("DEBUG_KEY_PASSWORD")?.trim()?.ifEmpty { "android" } ?: "android"
+            }
+        }
         create("release") {
             if (hasReleaseSigning) {
                 storeFile = file(releaseStoreFilePath!!)
@@ -72,6 +83,7 @@ android {
         debug {
             applicationIdSuffix = ""
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
             buildConfigField("boolean", "ENABLE_BETA_UPDATER", "true")
         }
     }

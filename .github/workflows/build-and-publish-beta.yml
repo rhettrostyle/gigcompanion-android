@@ -67,19 +67,22 @@ jobs:
             echo "::error::Missing DEBUG_KEYSTORE_BASE64 repository secret. Refusing to fall back to an ephemeral runner debug keystore."
             exit 1
           fi
+          KEYSTORE_FILE="$RUNNER_TEMP/persistent-debug.keystore"
           mkdir -p "$HOME/.android"
-          printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$HOME/.android/debug.keystore"
-          if [ ! -s "$HOME/.android/debug.keystore" ]; then
-            echo "::error::Decoded $HOME/.android/debug.keystore is empty. Check DEBUG_KEYSTORE_BASE64 secret."
+          printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_FILE"
+          if [ ! -s "$KEYSTORE_FILE" ]; then
+            echo "::error::Decoded $KEYSTORE_FILE is empty. Check DEBUG_KEYSTORE_BASE64 secret."
             exit 1
           fi
-          if ! keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+          cp "$KEYSTORE_FILE" "$HOME/.android/debug.keystore"
+          if ! keytool -list -v -keystore "$KEYSTORE_FILE" -storepass android -alias androiddebugkey >/dev/null 2>&1; then
             echo "::error::Invalid DEBUG_KEYSTORE_BASE64 keystore (keytool verification failed for alias androiddebugkey)."
             exit 1
           fi
-          KEYSTORE_SHA256=$(keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | grep -m1 -E 'SHA256:' | sed -E 's/.*SHA256:\s*//' | tr '[:lower:]' '[:upper:]' | tr -d '\r')
+          KEYSTORE_SHA256=$(keytool -list -v -keystore "$KEYSTORE_FILE" -storepass android -alias androiddebugkey | grep -m1 -E 'SHA256:' | sed -E 's/.*SHA256:\s*//' | tr '[:lower:]' '[:upper:]' | tr -d '\r')
+          echo "DEBUG_KEYSTORE_PATH=${KEYSTORE_FILE}" >> "$GITHUB_ENV"
           echo "KEYSTORE_SHA256=${KEYSTORE_SHA256}" >> "$GITHUB_ENV"
-          echo "Loaded persistent debug keystore (SHA-256: ${KEYSTORE_SHA256})"
+          echo "Loaded persistent debug keystore at ${KEYSTORE_FILE} (SHA-256: ${KEYSTORE_SHA256})"
 
       - name: Run Unit Tests & Assemble Debug APK
         run: |
@@ -246,4 +249,4 @@ jobs:
 
       - name: Clean up persistent debug keystore
         if: always()
-        run: rm -f "$HOME/.android/debug.keystore"
+        run: rm -f "$RUNNER_TEMP/persistent-debug.keystore" "$HOME/.android/debug.keystore"
