@@ -76,7 +76,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop">
+            android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -108,7 +108,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Invisible Background Bridge Dispatcher (Start/End Shift & Pin GPS without bouncing to MainActivity) -->
+        <!-- Invisible Background Bridge Dispatcher (Start/End Shift, Pin GPS & External APK Download without bouncing to MainActivity) -->
         <activity
             android:name=".twa.BridgeDispatchActivity"
             android:excludeFromRecents="true"
@@ -132,13 +132,22 @@
                     android:scheme="gigcompanion"
                     android:host="gc-shift-sync" />
             </intent-filter>
+            <!-- Direct external Chrome / DownloadManager APK handoff (never spawns a second GigCompanion Recents card) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="gigcompanion"
+                    android:host="gc-download-apk" />
+            </intent-filter>
         </activity>
 
         <!-- Full-Screen Trusted Web Activity (TWA) wrapping https://thegigcompanion.app/ (Shift tab) -->
         <activity
             android:name=".twa.TwaLauncherActivity"
             android:exported="true"
-            android:launchMode="singleTop">
+            android:launchMode="singleTask">
             <meta-data
                 android:name="android.support.customtabs.trusted.DEFAULT_URL"
                 android:value="https://thegigcompanion.app/" />

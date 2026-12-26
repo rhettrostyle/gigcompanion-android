@@ -1,8 +1,11 @@
 package app.thegigcompanion.android.twa
 
+import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Environment
+import android.widget.Toast
 import app.thegigcompanion.android.data.DoorstepPinStore
 import app.thegigcompanion.android.location.BridgedOrderCompletionAction
 import app.thegigcompanion.android.location.NativeGpsFix
@@ -16,6 +19,7 @@ import app.thegigcompanion.capture.CaptureHealthEvaluator
 import app.thegigcompanion.capture.CaptureHealthSnapshot
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URI
 import java.net.URLEncoder
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -31,12 +35,14 @@ import kotlin.math.roundToInt
 object GigCompanionBridge {
     const val PWA_APP_URL = "https://thegigcompanion.app/"
     const val PWA_SHIFT_URL = PWA_APP_URL
+    const val DEFAULT_DIRECT_APK_URL = "https://thegigcompanion.app/download/latest.apk"
     const val BRIDGE_SOURCE = "native_twa"
     const val CUSTOM_SCHEME = "gigcompanion"
     const val GPS_REQUEST_HOST = "gc-request-gps"
     const val SHIFT_SYNC_HOST = "gc-shift-sync"
     const val PERMISSIONS_HOST = "gc-permissions"
     const val RERUN_SETUP_HOST = "gc-rerun-setup"
+    const val DOWNLOAD_APK_HOST = "gc-download-apk"
     const val EXTRA_OPEN_MODE = "gc_open_mode"
     const val EXTRA_RETURN_URL = "gc_return_url"
     const val EXTRA_QUICK_ACTION = "gc_quick_action"
@@ -470,6 +476,130 @@ object GigCompanionBridge {
     fun isRerunSetupUri(scheme: String?, host: String?): Boolean {
         return scheme.equals(CUSTOM_SCHEME, ignoreCase = true) &&
             host.equals(RERUN_SETUP_HOST, ignoreCase = true)
+    }
+
+    fun isDownloadApkUri(scheme: String?, host: String?): Boolean {
+        return scheme.equals(CUSTOM_SCHEME, ignoreCase = true) &&
+            host.equals(DOWNLOAD_APK_HOST, ignoreCase = true)
+    }
+
+    /**
+     * Returns true when [rawUrl] points to the APK download page or an `.apk` binary on our
+     * domain so [TwaLauncherActivity] hands it off to Chrome / Android [DownloadManager] instead
+     * of launching a duplicate GigCompanion TWA window in Recents.
+     */
+    fun isExternalDownloadUrl(rawUrl: String?): Boolean {
+        val trimmed = rawUrl?.trim().orEmpty()
+        if (trimmed.isEmpty()) return false
+        return try {
+            val parsed = URI(trimmed)
+            val scheme = parsed.scheme?.lowercase(Locale.US) ?: return false
+            if (scheme != "https" && scheme != "http") return false
+            val host = parsed.host?.lowercase(Locale.US) ?: return false
+            if (host != "thegigcompanion.app" && host != "web.thegigcompanion.app") return false
+            val path = (parsed.path ?: "").lowercase(Locale.US)
+            path == "/download" ||
+                path == "/download/" ||
+                path.startsWith("/download/") ||
+                path.startsWith("/downloads/") ||
+                path.endsWith(".apk")
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun resolveSafeDownloadUrl(rawUrl: String?): String {
+        val trimmed = rawUrl?.trim().orEmpty()
+        if (trimmed.isEmpty()) return DEFAULT_DIRECT_APK_URL
+        return if (isExternalDownloadUrl(trimmed)) trimmed else DEFAULT_DIRECT_APK_URL
+    }
+
+    fun extractDownloadFilename(url: String): String {
+        val path = try {
+            URI(url).path.orEmpty()
+        } catch (_: Exception) {
+            ""
+        }
+        val lastSeg = path.substringAfterLast('/').trim()
+        return if (lastSeg.endsWith(".apk", ignoreCase = true) && lastSeg.length >= 5) {
+            lastSeg
+        } else {
+            "GigCompanion-latest.apk"
+        }
+    }
+
+    /**
+     * Opens an APK download URL directly in an external browser (preferring Chrome) so Android
+     * App Links never loop back into GigCompanion and spawn a second Recents card. Falls back to
+     * Android's native [DownloadManager] if no external browser is available.
+     */
+    fun openExternalApkDownload(context: Context, rawUrl: String?): Boolean {
+        val safeUrl = resolveSafeDownloadUrl(rawUrl)
+        val uri = Uri.parse(safeUrl)
+
+        val browserProbe = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
+        }
+        val externalBrowsers = context.packageManager
+            .queryIntentActivities(browserProbe, 0)
+            .mapNotNull { it.activityInfo?.packageName?.trim()?.ifEmpty { null } }
+            .filter { it != context.packageName }
+            .distinct()
+
+        val preferredOrder = listOf(
+            "com.android.chrome",
+            "com.chrome.beta",
+            "com.chrome.dev",
+            "com.sec.android.app.sbrowser",
+            "org.mozilla.firefox",
+            "com.microsoft.emmx",
+            "com.brave.browser",
+        )
+        val targetBrowser = preferredOrder.firstOrNull { it in externalBrowsers }
+            ?: externalBrowsers.firstOrNull()
+
+        if (targetBrowser != null) {
+            val browserIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                setPackage(targetBrowser)
+            }
+            try {
+                context.startActivity(browserIntent)
+                return true
+            } catch (_: Exception) {
+                // Fall through to DownloadManager fallback
+            }
+        }
+
+        // Native DownloadManager fallback for direct APK downloads
+        val directUrl = if (safeUrl.endsWith(".apk", ignoreCase = true)) {
+            safeUrl
+        } else {
+            DEFAULT_DIRECT_APK_URL
+        }
+        return try {
+            val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+                ?: return false
+            val filename = extractDownloadFilename(directUrl)
+            val request = DownloadManager.Request(Uri.parse(directUrl))
+                .setTitle("GigCompanion Beta APK")
+                .setDescription("Downloading $filename")
+                .setMimeType("application/vnd.android.package-archive")
+                .setNotificationVisibility(
+                    DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED,
+                )
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename)
+            dm.enqueue(request)
+            Toast.makeText(
+                context.applicationContext,
+                "Downloading $filename...",
+                Toast.LENGTH_SHORT,
+            ).show()
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun resolveSafeReturnUrl(rawReturnUrl: String?): String {
