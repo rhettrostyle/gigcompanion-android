@@ -201,12 +201,13 @@ class SparkParser(
     private fun extractMerchant(viewIdToText: Map<String, String>, lines: List<String>): String? {
         viewIdToText.entries.firstOrNull { (viewId, value) ->
             val key = viewId.lowercase(Locale.US)
-            value.isNotBlank() && (key.contains("store") || key.contains("merchant") || key.contains("pickup"))
-        }?.let { return it.value.trim().take(60) }
+            ParserUtils.sanitizeMerchantName(value) != null &&
+                (key.contains("store") || key.contains("merchant") || key.contains("pickup"))
+        }?.let { return ParserUtils.sanitizeMerchantName(it.value)?.take(60) }
 
         for (line in lines) {
             KNOWN_SPARK_STORE_REGEX.find(line)?.let { m ->
-                return m.value.trim().take(60)
+                return ParserUtils.sanitizeMerchantName(m.value)?.take(60)
             }
         }
         return null

@@ -241,4 +241,97 @@ class OrderCompletionBridgeTest {
         assertEquals(4.50, enrichedCallbacks[0].second.basePayUsd!!, 0.001)
         assertEquals(10.00, enrichedCallbacks[0].second.tipUsd!!, 0.001)
     }
+
+    @Test
+    fun tracksActualElapsedDurationFromAcceptToDropOffAndSanitizesAndroidClassMerchantNames() {
+        val tracker = OfferStateTracker(
+            registry = OfferParserRegistry(listOf(DoorDashParser())),
+            completionRegistry = OrderCompletionParserRegistry.defaultRegistry(),
+        )
+        val acceptStartMs = 1_700_000_000_000L
+
+        // 1. Offer screen arrives with raw Android windowTitle ("android.view.View") and optimistic 15 min est
+        tracker.onScreenRead(
+            ScreenReadContext(
+                packageName = "com.doordash.driverapp",
+                capturedAtMs = acceptStartMs - 5_000L,
+                windowTitle = "android.view.View",
+                visibleTexts = listOf(
+                    "android.widget.FrameLayout",
+                    "$12.00",
+                    "3.4 mi",
+                    "15 min",
+                    "Accept",
+                    "Decline",
+                ),
+            ),
+            isShiftActive = true,
+        )
+        val pending = tracker.getPendingOffer(GigPlatform.DOORDASH)
+        assertNotNull(pending)
+        assertNull("Raw Android class name must NEVER become merchantName", pending!!.merchantName)
+        assertEquals(15, pending.estimatedMinutes)
+
+        // 2. Driver accepts offer -> ACTIVE_TRIP at t = 0
+        val accepted = tracker.onScreenRead(
+            ScreenReadContext(
+                packageName = "com.doordash.driverapp",
+                capturedAtMs = acceptStartMs,
+                windowTitle = "com.doordash.driverapp.MainActivity",
+                visibleTexts = listOf("Head to store", "Directions", "Pick up by 6:20 PM"),
+            ),
+            isShiftActive = true,
+        )
+        assertNotNull(accepted)
+        assertEquals(OfferOutcome.ACCEPTED, accepted!!.outcome)
+
+        // 3. Drive-thru wait: 31 minutes later driver hands order to customer
+        val dropOffMs = acceptStartMs + 31 * 60_000L
+        tracker.onScreenRead(
+            ScreenReadContext(
+                packageName = "com.doordash.driverapp",
+                capturedAtMs = dropOffMs,
+                windowTitle = "android.view.View",
+                visibleTexts = listOf("Handed order to customer", "Complete delivery"),
+            ),
+            isShiftActive = true,
+        )
+
+        // 4. Returns directly to idle searching screen 15s later (even if DoorDash summary modal skipped)
+        val completed = tracker.onScreenRead(
+            ScreenReadContext(
+                packageName = "com.doordash.driverapp",
+                capturedAtMs = dropOffMs + 15_000L,
+                windowTitle = "android.view.View",
+                visibleTexts = listOf("Looking for offers", "Dash Along the Way"),
+            ),
+            isShiftActive = true,
+        )
+        assertNotNull("Expected COMPLETED event on return to idle after drop-off", completed)
+        assertEquals(OfferOutcome.COMPLETED, completed!!.outcome)
+        assertEquals(31, completed.actualMinutes)
+        assertEquals(15, completed.estimatedMinutes)
+        assertEquals(31, completed.orderCompletion!!.actualMinutes)
+        assertEquals(15, completed.orderCompletion!!.estimatedMinutes)
+        assertNull(completed.orderCompletion!!.merchantName)
+
+        // 5. Verify bridged payload serializes actualMinutes & estimatedMinutes cleanly
+        val bridged = BridgedOrderCompletionAction(
+            dedupeKey = completed.orderCompletion!!.dedupeKey,
+            shiftId = "shift_bridge_01",
+            platform = "DoorDash",
+            totalPay = 12.0,
+            distanceMiles = 3.4,
+            orderCount = 1,
+            completedAt = dropOffMs,
+            updatedAt = dropOffMs,
+            actualMinutes = completed.actualMinutes,
+            estimatedMinutes = completed.estimatedMinutes,
+            merchantName = null,
+        )
+        val payloadJson = GigCompanionBridge.serializeCompletedOrdersPayload(listOf(bridged))
+        assertTrue(payloadJson.contains("\"actualMinutes\":31"))
+        assertTrue(payloadJson.contains("\"estimatedMinutes\":15"))
+        assertFalse(payloadJson.contains("android.view.View"))
+    }
 }

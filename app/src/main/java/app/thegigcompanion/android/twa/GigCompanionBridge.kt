@@ -276,6 +276,15 @@ object GigCompanionBridge {
                 if (item.distanceMiles != null) {
                     append(",\"distanceMiles\":").append(String.format(Locale.US, "%.2f", item.distanceMiles))
                 }
+                if (item.actualMinutes != null && item.actualMinutes > 0) {
+                    append(",\"actualMinutes\":").append(item.actualMinutes)
+                }
+                if (item.estimatedMinutes != null && item.estimatedMinutes > 0) {
+                    append(",\"estimatedMinutes\":").append(item.estimatedMinutes)
+                }
+                if (!item.merchantName.isNullOrBlank()) {
+                    append(",\"merchantName\":").append(jsonQuote(item.merchantName.take(64)))
+                }
                 append(",\"orderCount\":").append(item.orderCount.coerceAtLeast(1))
                 append(",\"completedAt\":").append(item.completedAt)
                 append(",\"updatedAt\":").append(maxOf(item.completedAt, item.updatedAt))

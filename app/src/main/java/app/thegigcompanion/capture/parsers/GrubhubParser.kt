@@ -162,11 +162,12 @@ class GrubhubParser(
     private fun extractMerchant(viewIdToText: Map<String, String>, lines: List<String>): String? {
         viewIdToText.entries.firstOrNull { (viewId, value) ->
             val key = viewId.lowercase(Locale.US)
-            value.isNotBlank() && (key.contains("merchant") || key.contains("restaurant") || key.contains("pickup"))
-        }?.let { return it.value.trim().take(60) }
+            ParserUtils.sanitizeMerchantName(value) != null &&
+                (key.contains("merchant") || key.contains("restaurant") || key.contains("pickup"))
+        }?.let { return ParserUtils.sanitizeMerchantName(it.value)?.take(60) }
 
         return lines.firstOrNull { line ->
-            val trimmed = line.trim()
+            val trimmed = ParserUtils.sanitizeMerchantName(line) ?: return@firstOrNull false
             val lower = trimmed.lowercase(Locale.US)
             trimmed.length in 2..60 &&
                 !trimmed.contains("$") &&
@@ -177,7 +178,7 @@ class GrubhubParser(
                 ParserUtils.extractEstimatedMinutes(listOf(trimmed)) == null &&
                 ParserUtils.extractGateCode(listOf(trimmed)) == null &&
                 trimmed.any { it.isLetter() }
-        }
+        }?.let { ParserUtils.sanitizeMerchantName(it) }
     }
 
     companion object {

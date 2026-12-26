@@ -7,6 +7,7 @@ import app.thegigcompanion.capture.OfferSnapshot
 import app.thegigcompanion.capture.OrderCompletionSummary
 import app.thegigcompanion.capture.toOrderCompletionSummary
 import app.thegigcompanion.capture.overlay.OfferOverlayMapper
+import app.thegigcompanion.capture.parsers.ParserUtils
 import java.util.UUID
 
 enum class SimpleVehiclePreset(
@@ -787,7 +788,7 @@ object ShiftStateStore {
                 payoutUsd = payout,
                 miles = offer.miles?.takeIf { it.isFinite() && it >= 0.0 },
                 estimatedMinutes = offer.estimatedMinutes?.takeIf { it > 0 },
-                merchantName = offer.merchantName?.trim()?.take(64)?.ifEmpty { null },
+                merchantName = ParserUtils.sanitizeMerchantName(offer.merchantName)?.take(64),
                 acceptedAtMs = acceptedAtMs,
                 status = "accepted",
                 stableKey = stableKey,
@@ -836,7 +837,7 @@ object ShiftStateStore {
                 payoutUsd = payout,
                 miles = offer.miles?.takeIf { it.isFinite() && it >= 0.0 },
                 estimatedMinutes = offer.estimatedMinutes?.takeIf { it > 0 },
-                merchantName = offer.merchantName?.trim()?.take(64)?.ifEmpty { null },
+                merchantName = ParserUtils.sanitizeMerchantName(offer.merchantName)?.take(64),
                 acceptedAtMs = declinedAtMs,
                 status = "declined",
                 stableKey = stableKey,
@@ -1026,6 +1027,9 @@ object ShiftStateStore {
     fun recordDoorDashCompletion(
         context: Context,
         summary: DoorDashCompletionSummary,
+        actualMinutes: Int? = null,
+        estimatedMinutes: Int? = null,
+        merchantName: String? = null,
     ): ShiftSnapshot {
         val current = read(context)
         if (!current.isActive) return current
@@ -1088,6 +1092,13 @@ object ShiftStateStore {
         }
         editor.apply()
         if (bridgedTotal != null && bridgedTotal > 0.0) {
+            val resolvedActualMinutes = actualMinutes?.takeIf { it > 0 }
+                ?: ParserUtils.computeActualMinutes(consumedAccepted?.acceptedAtMs, summary.capturedAtMs)
+            val resolvedEstimatedMinutes = estimatedMinutes?.takeIf { it > 0 }
+                ?: consumedAccepted?.estimatedMinutes
+            val resolvedMerchant = ParserUtils.sanitizeMerchantName(
+                merchantName ?: consumedAccepted?.merchantName,
+            )
             ShiftPendingActionsStore.upsertCompletedOrder(
                 context = context,
                 item = BridgedOrderCompletionAction(
@@ -1104,6 +1115,9 @@ object ShiftStateStore {
                     orderCount = normalized.orderCount,
                     completedAt = summary.capturedAtMs,
                     updatedAt = summary.capturedAtMs,
+                    actualMinutes = resolvedActualMinutes,
+                    estimatedMinutes = resolvedEstimatedMinutes,
+                    merchantName = resolvedMerchant,
                 ),
             )
         }
@@ -1150,6 +1164,9 @@ object ShiftStateStore {
         context: Context,
         summary: OrderCompletionSummary,
         reconciledMiles: Double? = null,
+        actualMinutes: Int? = null,
+        estimatedMinutes: Int? = null,
+        merchantName: String? = null,
     ): ShiftSnapshot {
         val current = read(context)
         if (!current.isActive) return current
@@ -1206,6 +1223,15 @@ object ShiftStateStore {
         }
         editor.apply()
         if (bridgedTotal != null && bridgedTotal > 0.0) {
+            val resolvedActualMinutes = actualMinutes?.takeIf { it > 0 }
+                ?: summary.actualMinutes?.takeIf { it > 0 }
+                ?: ParserUtils.computeActualMinutes(consumedAccepted?.acceptedAtMs, summary.capturedAtMs)
+            val resolvedEstimatedMinutes = estimatedMinutes?.takeIf { it > 0 }
+                ?: summary.estimatedMinutes?.takeIf { it > 0 }
+                ?: consumedAccepted?.estimatedMinutes
+            val resolvedMerchant = ParserUtils.sanitizeMerchantName(
+                merchantName ?: summary.merchantName ?: consumedAccepted?.merchantName,
+            )
             ShiftPendingActionsStore.upsertCompletedOrder(
                 context = context,
                 item = BridgedOrderCompletionAction(
@@ -1219,6 +1245,9 @@ object ShiftStateStore {
                     orderCount = summary.orderCount,
                     completedAt = summary.capturedAtMs,
                     updatedAt = summary.capturedAtMs,
+                    actualMinutes = resolvedActualMinutes,
+                    estimatedMinutes = resolvedEstimatedMinutes,
+                    merchantName = resolvedMerchant,
                 ),
             )
         }
@@ -1255,6 +1284,9 @@ object ShiftStateStore {
                 orderCount = summary.orderCount,
                 completedAt = summary.capturedAtMs,
                 updatedAt = maxOf(summary.capturedAtMs, updatedAtMs),
+                actualMinutes = summary.actualMinutes,
+                estimatedMinutes = summary.estimatedMinutes,
+                merchantName = ParserUtils.sanitizeMerchantName(summary.merchantName),
             ),
         )
     }

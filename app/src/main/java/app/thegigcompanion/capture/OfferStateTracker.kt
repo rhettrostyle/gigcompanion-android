@@ -1,6 +1,8 @@
 package app.thegigcompanion.capture
 
 import app.thegigcompanion.capture.parsers.DoorDashCompletionSummaryParser
+import app.thegigcompanion.capture.parsers.ParserUtils
+import java.util.Locale
 
 /**
  * Registry mapping each allowlisted [GigPlatform] to its modular [OfferParser].
@@ -37,6 +39,8 @@ data class ResolvedOfferEvent(
     val elapsedSinceSeenMs: Long,
     val completionSummary: DoorDashCompletionSummary? = null,
     val orderCompletion: OrderCompletionSummary? = null,
+    val actualMinutes: Int? = null,
+    val estimatedMinutes: Int? = null,
 )
 
 /**
@@ -62,6 +66,7 @@ class OfferStateTracker(
     private data class AcceptedEntry(
         val offer: OfferSnapshot,
         val acceptedAtMs: Long,
+        val deliveryCompletedCueAtMs: Long? = null,
     )
 
     private data class RecordedCompletionWindow(
@@ -113,6 +118,18 @@ class OfferStateTracker(
             }
         }
 
+        // Track explicit drop-off completion cues (e.g. "Handed order to customer",
+        // drop-off photo confirmation) on active accepted trips so realized order duration
+        // reflects exact drop-off time even if the driver returns directly to idle search.
+        if (isShiftActive) {
+            val activeAccepted = activeAcceptedByPlatform[platform]
+            if (activeAccepted != null && hasDropOffCompletionCue(context)) {
+                activeAcceptedByPlatform[platform] = activeAccepted.copy(
+                    deliveryCompletedCueAtMs = context.capturedAtMs,
+                )
+            }
+        }
+
         val parser = registry.parserFor(platform) ?: return null
         return when (val state = parser.detectScreenState(context)) {
             ScreenState.OFFER_CARD -> {
@@ -144,9 +161,17 @@ class OfferStateTracker(
                 }
                 resolved
             }
-            ScreenState.IDLE_WAITING,
-            ScreenState.OTHER,
-            -> onStateTransition(platform, state, context.capturedAtMs)
+            ScreenState.IDLE_WAITING -> {
+                val pendingResolved = onStateTransition(platform, state, context.capturedAtMs)
+                if (pendingResolved != null) {
+                    pendingResolved
+                } else if (isShiftActive) {
+                    maybeReconcileActiveTripReturnedToIdle(platform, context.capturedAtMs)
+                } else {
+                    null
+                }
+            }
+            ScreenState.OTHER -> onStateTransition(platform, state, context.capturedAtMs)
         }
     }
 
@@ -426,6 +451,7 @@ class OfferStateTracker(
         val reconciledOffer = if (accepted != null) {
             accepted.offer.copy(
                 payoutUsd = summary.offerPayout ?: accepted.offer.payoutUsd,
+                merchantName = ParserUtils.sanitizeMerchantName(accepted.offer.merchantName),
             )
         } else {
             OfferSnapshot(
@@ -435,7 +461,12 @@ class OfferStateTracker(
                 payoutUsd = summary.offerPayout,
             )
         }
-        val elapsedMs = accepted?.let { (summary.capturedAtMs - it.acceptedAtMs).coerceAtLeast(0L) } ?: 0L
+        val completedTimestampMs = accepted?.deliveryCompletedCueAtMs
+            ?.takeIf { it > accepted.acceptedAtMs && it <= summary.capturedAtMs }
+            ?: summary.capturedAtMs
+        val elapsedMs = accepted?.let { (completedTimestampMs - it.acceptedAtMs).coerceAtLeast(0L) } ?: 0L
+        val actualMinutes = ParserUtils.computeActualMinutes(accepted?.acceptedAtMs, completedTimestampMs)
+        val estimatedMinutes = reconciledOffer.estimatedMinutes?.takeIf { it > 0 }
 
         val nextEarnings = when {
             summary.dashTotal != null -> maxOf(activeShiftTotals.earningsUsd, summary.dashTotal)
@@ -460,7 +491,12 @@ class OfferStateTracker(
             completedOrders = activeShiftTotals.completedOrders + 1,
         )
 
-        val normalizedSummary = summary.toOrderCompletionSummary()
+        val normalizedSummary = summary.toOrderCompletionSummary().copy(
+            distanceMiles = reconciledOffer.miles,
+            actualMinutes = actualMinutes,
+            estimatedMinutes = estimatedMinutes,
+            merchantName = reconciledOffer.merchantName,
+        )
         val ledgerEntry = CompletedOrderLedgerEntry(
             offer = reconciledOffer,
             outcome = OfferOutcome.COMPLETED,
@@ -484,6 +520,8 @@ class OfferStateTracker(
             elapsedSinceSeenMs = elapsedMs,
             completionSummary = summary,
             orderCompletion = normalizedSummary,
+            actualMinutes = actualMinutes,
+            estimatedMinutes = estimatedMinutes,
         )
     }
 
@@ -522,6 +560,7 @@ class OfferStateTracker(
                 payoutUsd = summary.payoutUsd ?: accepted.offer.payoutUsd,
                 miles = accepted.offer.miles ?: summary.distanceMiles,
                 estimatedMinutes = accepted.offer.estimatedMinutes ?: summary.durationMinutes,
+                merchantName = ParserUtils.sanitizeMerchantName(accepted.offer.merchantName ?: summary.merchantName),
                 stopCount = maxOf(accepted.offer.stopCount ?: 1, summary.orderCount),
             )
         } else {
@@ -532,10 +571,23 @@ class OfferStateTracker(
                 payoutUsd = summary.payoutUsd,
                 miles = summary.distanceMiles,
                 estimatedMinutes = summary.durationMinutes,
+                merchantName = ParserUtils.sanitizeMerchantName(summary.merchantName),
                 stopCount = summary.orderCount.takeIf { it > 1 },
             )
         }
-        val elapsedMs = accepted?.let { (summary.capturedAtMs - it.acceptedAtMs).coerceAtLeast(0L) } ?: 0L
+        val completedTimestampMs = accepted?.deliveryCompletedCueAtMs
+            ?.takeIf { it > accepted.acceptedAtMs && it <= summary.capturedAtMs }
+            ?: summary.capturedAtMs
+        val elapsedMs = accepted?.let { (completedTimestampMs - it.acceptedAtMs).coerceAtLeast(0L) } ?: 0L
+        val actualMinutes = summary.actualMinutes
+            ?: ParserUtils.computeActualMinutes(accepted?.acceptedAtMs, completedTimestampMs)
+        val estimatedMinutes = summary.estimatedMinutes ?: reconciledOffer.estimatedMinutes?.takeIf { it > 0 }
+        val enrichedSummary = summary.copy(
+            distanceMiles = summary.distanceMiles ?: reconciledOffer.miles,
+            actualMinutes = actualMinutes,
+            estimatedMinutes = estimatedMinutes,
+            merchantName = reconciledOffer.merchantName,
+        )
         val safeOrders = summary.orderCount.coerceAtLeast(1)
 
         val nextEarnings = when {
@@ -545,6 +597,8 @@ class OfferStateTracker(
         }
         val nextOnlineMinutes = if (summary.durationMinutes != null) {
             activeShiftTotals.onlineTimeMinutes + summary.durationMinutes
+        } else if (actualMinutes != null) {
+            activeShiftTotals.onlineTimeMinutes + actualMinutes
         } else {
             activeShiftTotals.onlineTimeMinutes
         }
@@ -563,7 +617,7 @@ class OfferStateTracker(
             OrderCompletionLedgerEntry(
                 offer = reconciledOffer,
                 outcome = OfferOutcome.COMPLETED,
-                summary = summary,
+                summary = enrichedSummary,
                 completedAtMs = summary.capturedAtMs,
             ),
         )
@@ -573,7 +627,9 @@ class OfferStateTracker(
             outcome = OfferOutcome.COMPLETED,
             resolvedAtMs = summary.capturedAtMs,
             elapsedSinceSeenMs = elapsedMs,
-            orderCompletion = summary,
+            orderCompletion = enrichedSummary,
+            actualMinutes = actualMinutes,
+            estimatedMinutes = estimatedMinutes,
         )
     }
 
@@ -719,9 +775,71 @@ class OfferStateTracker(
         }
     }
 
+    private fun hasDropOffCompletionCue(context: ScreenReadContext): Boolean {
+        val joined = ParserUtils.collectLines(context).joinToString(" ").lowercase(Locale.US)
+        if (joined.isEmpty()) return false
+        return DROP_OFF_COMPLETION_CUES.any { cue -> joined.contains(cue) }
+    }
+
+    /**
+     * When a driver finishes a drop-off and returns directly to the idle searching screen
+     * (skipping or missing the gig app's completion summary modal), finalize the open accepted
+     * order with its realized [actualMinutes] so drive-thru/wait drag is captured accurately.
+     */
+    private fun maybeReconcileActiveTripReturnedToIdle(
+        platform: GigPlatform,
+        idleObservedAtMs: Long,
+    ): ResolvedOfferEvent? {
+        val accepted = activeAcceptedByPlatform[platform] ?: return null
+        val payout = accepted.offer.payoutUsd?.takeIf { it.isFinite() && it > 0.0 } ?: return null
+        val completedTimestampMs = accepted.deliveryCompletedCueAtMs
+            ?.takeIf { it > accepted.acceptedAtMs && it <= idleObservedAtMs }
+            ?: idleObservedAtMs
+        val elapsedMs = (completedTimestampMs - accepted.acceptedAtMs).coerceAtLeast(0L)
+        if (accepted.deliveryCompletedCueAtMs == null && elapsedMs < MIN_IDLE_COMPLETION_ELAPSED_MS) {
+            return null
+        }
+
+        val actualMinutes = ParserUtils.computeActualMinutes(accepted.acceptedAtMs, completedTimestampMs)
+            ?: return null
+        val estimatedMinutes = accepted.offer.estimatedMinutes?.takeIf { it > 0 }
+        val cleanMerchant = ParserUtils.sanitizeMerchantName(accepted.offer.merchantName)
+        val syntheticSummary = OrderCompletionSummary(
+            platform = platform.displayName,
+            gigPlatform = platform,
+            capturedAtMs = completedTimestampMs,
+            payoutUsd = payout,
+            distanceMiles = accepted.offer.miles,
+            durationMinutes = actualMinutes,
+            orderCount = (accepted.offer.stopCount ?: 1).coerceAtLeast(1),
+            actualMinutes = actualMinutes,
+            estimatedMinutes = estimatedMinutes,
+            merchantName = cleanMerchant,
+        )
+        return reconcileOrderCompletion(syntheticSummary)
+    }
+
     companion object {
         const val DEFAULT_OFFER_TIMEOUT_MS = 45_000L
         const val RECENT_PENDING_RECOVERY_MS = 10_000L
         const val COMPLETION_DEDUPE_WINDOW_MS = 120_000L
+        const val MIN_IDLE_COMPLETION_ELAPSED_MS = 120_000L
+
+        private val DROP_OFF_COMPLETION_CUES = listOf(
+            "handed order to customer",
+            "handed to customer",
+            "handed it to customer",
+            "drop-off photo",
+            "take a drop-off photo",
+            "take a photo",
+            "submit photo",
+            "photo submitted",
+            "confirm drop-off",
+            "confirm delivery",
+            "complete delivery",
+            "mark as delivered",
+            "drop-off complete",
+            "delivery complete",
+        )
     }
 }

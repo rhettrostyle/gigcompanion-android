@@ -200,17 +200,18 @@ class InstacartParser(
     private fun extractStoreName(viewIdToText: Map<String, String>, lines: List<String>): String? {
         viewIdToText.entries.firstOrNull { (viewId, value) ->
             val key = viewId.lowercase(Locale.US)
-            value.isNotBlank() && (key.contains("store") || key.contains("retailer") || key.contains("merchant"))
-        }?.let { return it.value.trim().take(60) }
+            ParserUtils.sanitizeMerchantName(value) != null &&
+                (key.contains("store") || key.contains("retailer") || key.contains("merchant"))
+        }?.let { return ParserUtils.sanitizeMerchantName(it.value)?.take(60) }
 
         for (line in lines) {
             KNOWN_STORES_REGEX.find(line)?.let { m ->
-                return m.value.trim().take(60)
+                return ParserUtils.sanitizeMerchantName(m.value)?.take(60)
             }
         }
 
         return lines.firstOrNull { line ->
-            val trimmed = line.trim()
+            val trimmed = ParserUtils.sanitizeMerchantName(line) ?: return@firstOrNull false
             val lower = trimmed.lowercase(Locale.US)
             trimmed.length in 2..60 &&
                 !trimmed.contains("$") &&
@@ -219,7 +220,7 @@ class InstacartParser(
                 !STATS_ONLY_REGEX.matches(trimmed) &&
                 ParserUtils.extractGateCode(listOf(trimmed)) == null &&
                 trimmed.any { it.isLetter() }
-        }
+        }?.let { ParserUtils.sanitizeMerchantName(it) }
     }
 
     companion object {

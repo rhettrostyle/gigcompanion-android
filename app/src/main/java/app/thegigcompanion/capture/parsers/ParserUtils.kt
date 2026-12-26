@@ -2,6 +2,7 @@ package app.thegigcompanion.capture.parsers
 
 import app.thegigcompanion.capture.ScreenReadContext
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * Pure, privacy-safe regex extractors for read-only offer & delivery-note parsing.
@@ -40,16 +41,77 @@ internal object ParserUtils {
     private val PHONE_PII_REGEX = Regex("""(?:\+?1[-.\s]?)?(?:\(\d{3}\)|\d{3})[-.\s]\d{3}[-.\s]\d{4}""")
     private val EMAIL_PII_REGEX = Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}""")
 
+    // Android accessibility class/package strings that must NEVER be treated as merchant names.
+    private val ANDROID_CLASS_OR_PACKAGE_REGEX = Regex(
+        """^(?:android|androidx|java|javax|kotlin|kotlinx|com\.android|com\.google\.android|com\.doordash|com\.dd|com\.dasher|com\.ubercab|com\.uber|com\.instacart|com\.grubhub|com\.walmart|com\.spark)\.[A-Za-z0-9_.$]+$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val GENERIC_FQCN_REGEX = Regex(
+        """^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*){1,}\.[A-Za-z_][A-Za-z0-9_$]*$""",
+    )
+    private val BARE_ANDROID_VIEW_CLASSES = setOf(
+        "view",
+        "viewgroup",
+        "framelayout",
+        "linearlayout",
+        "relativelayout",
+        "constraintlayout",
+        "coordinatorlayout",
+        "recyclerview",
+        "scrollview",
+        "nestedscrollview",
+        "textview",
+        "edittext",
+        "imageview",
+        "imagebutton",
+        "button",
+        "composeview",
+        "webview",
+        "dialog",
+        "popupwindow",
+        "decorview",
+        "surfaceview",
+    )
+
+    fun isAndroidClassOrPackageName(raw: String?): Boolean {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return false
+        if (ANDROID_CLASS_OR_PACKAGE_REGEX.matches(trimmed)) return true
+        if (!trimmed.contains(' ') && GENERIC_FQCN_REGEX.matches(trimmed)) return true
+        return trimmed.lowercase(Locale.US) in BARE_ANDROID_VIEW_CLASSES
+    }
+
+    fun sanitizeMerchantName(raw: String?): String? {
+        val trimmed = raw?.trim()?.replace(Regex("""\s+"""), " ").orEmpty()
+        if (trimmed.length < 2) return null
+        if (isAndroidClassOrPackageName(trimmed)) return null
+        return trimmed.take(64)
+    }
+
+    /**
+     * Computes realized trip duration in minutes from acceptance timestamp to completion timestamp.
+     * Returns `null` if timestamps are missing or represent < 30 seconds (invalid / instant redraw).
+     */
+    fun computeActualMinutes(acceptedAtMs: Long?, completedAtMs: Long?): Int? {
+        if (acceptedAtMs == null || acceptedAtMs <= 0L) return null
+        if (completedAtMs == null || completedAtMs <= acceptedAtMs) return null
+        val elapsedMs = completedAtMs - acceptedAtMs
+        if (elapsedMs < 30_000L) return null
+        return (elapsedMs.toDouble() / 60_000.0).roundToInt().coerceIn(1, 360)
+    }
+
     fun collectLines(context: ScreenReadContext): List<String> {
         val seen = LinkedHashSet<String>()
         fun addText(raw: String?) {
             if (raw.isNullOrBlank()) return
             raw.split('\n', '|').forEach { part ->
                 val clean = part.trim()
-                if (clean.isNotEmpty()) seen.add(clean)
+                if (clean.isNotEmpty() && !isAndroidClassOrPackageName(clean)) seen.add(clean)
             }
         }
-        addText(context.windowTitle)
+        if (!isAndroidClassOrPackageName(context.windowTitle)) {
+            addText(context.windowTitle)
+        }
         context.visibleTexts.forEach { addText(it) }
         context.viewIdToText.values.forEach { addText(it) }
         return seen.toList()

@@ -307,6 +307,9 @@ class GigScreenReaderService : AccessibilityService() {
             ShiftStateStore.recordDoorDashCompletion(
                 context = this,
                 summary = resolvedEvent.completionSummary,
+                actualMinutes = resolvedEvent.actualMinutes,
+                estimatedMinutes = resolvedEvent.estimatedMinutes,
+                merchantName = resolvedEvent.offer.merchantName,
             )
             if (FloatingQuickMenuManager.isGigCompanionForegrounded()) {
                 FloatingQuickMenuManager.syncOverlayStateToTwa(this, force = true)
@@ -324,6 +327,9 @@ class GigScreenReaderService : AccessibilityService() {
                 context = this,
                 summary = resolvedEvent.orderCompletion,
                 reconciledMiles = resolvedEvent.offer.miles,
+                actualMinutes = resolvedEvent.actualMinutes,
+                estimatedMinutes = resolvedEvent.estimatedMinutes,
+                merchantName = resolvedEvent.offer.merchantName,
             )
             if (FloatingQuickMenuManager.isGigCompanionForegrounded()) {
                 FloatingQuickMenuManager.syncOverlayStateToTwa(this, force = true)

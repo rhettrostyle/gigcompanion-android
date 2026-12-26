@@ -228,25 +228,25 @@ class DoorDashParser(
     private fun extractMerchantFromNotification(lines: List<String>): String? {
         for (line in lines) {
             NEW_ORDER_MERCHANT_REGEX.find(line)?.let { m ->
-                val name = m.groupValues[1].trim().trimEnd('.', ',', '-')
-                if (name.length in 2..60 && !name.contains("$")) return name
+                val name = ParserUtils.sanitizeMerchantName(m.groupValues[1].trim().trimEnd('.', ',', '-'))
+                if (name != null && name.length in 2..60 && !name.contains("$")) return name
             }
         }
-        return lines.firstOrNull { isPlausibleMerchantLine(it) }
+        return lines.firstOrNull { isPlausibleMerchantLine(it) }?.let { ParserUtils.sanitizeMerchantName(it) }
     }
 
     private fun extractMerchantFromScreen(context: ScreenReadContext, lines: List<String>): String? {
         context.viewIdToText.entries.firstOrNull { (viewId, value) ->
             val key = viewId.lowercase(Locale.US)
-            value.isNotBlank() &&
+            ParserUtils.sanitizeMerchantName(value) != null &&
                 (key.contains("merchant") || key.contains("store") || key.contains("restaurant"))
-        }?.let { return it.value.trim().take(60) }
+        }?.let { return ParserUtils.sanitizeMerchantName(it.value)?.take(60) }
 
-        return lines.firstOrNull { isPlausibleMerchantLine(it) }
+        return lines.firstOrNull { isPlausibleMerchantLine(it) }?.let { ParserUtils.sanitizeMerchantName(it) }
     }
 
     private fun isPlausibleMerchantLine(line: String): Boolean {
-        val trimmed = line.trim()
+        val trimmed = ParserUtils.sanitizeMerchantName(line) ?: return false
         if (trimmed.length !in 2..60) return false
         if (trimmed.contains("$")) return false
         val lower = trimmed.lowercase(Locale.US)
@@ -317,6 +317,14 @@ class DoorDashParser(
             "ring ",
             "do not ",
             "don't ",
+            "head to ",
+            "drive to ",
+            "arrived at ",
+            "picking up",
+            "handed ",
+            "complete ",
+            "confirm ",
+            "take a ",
         )
     }
 }

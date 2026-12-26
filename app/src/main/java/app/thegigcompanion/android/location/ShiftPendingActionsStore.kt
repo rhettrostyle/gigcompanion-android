@@ -52,6 +52,9 @@ data class BridgedOrderCompletionAction(
     val orderCount: Int = 1,
     val completedAt: Long,
     val updatedAt: Long = completedAt,
+    val actualMinutes: Int? = null,
+    val estimatedMinutes: Int? = null,
+    val merchantName: String? = null,
 )
 
 /**
@@ -377,6 +380,9 @@ object ShiftPendingActionsStore {
                 orderCount = maxOf(prev.orderCount.coerceAtLeast(1), incoming.orderCount.coerceAtLeast(1)),
                 completedAt = if (prev.completedAt > 0L) prev.completedAt else incoming.completedAt,
                 updatedAt = maxOf(prev.updatedAt, incoming.updatedAt),
+                actualMinutes = incoming.actualMinutes ?: prev.actualMinutes,
+                estimatedMinutes = incoming.estimatedMinutes ?: prev.estimatedMinutes,
+                merchantName = incoming.merchantName ?: prev.merchantName,
             )
             list[matchIdx] = merged
         } else {
@@ -403,6 +409,9 @@ object ShiftPendingActionsStore {
                     if (entry.basePay != null) put("basePay", entry.basePay)
                     if (entry.tip != null) put("tip", entry.tip)
                     if (entry.distanceMiles != null) put("distanceMiles", entry.distanceMiles)
+                    if (entry.actualMinutes != null && entry.actualMinutes > 0) put("actualMinutes", entry.actualMinutes)
+                    if (entry.estimatedMinutes != null && entry.estimatedMinutes > 0) put("estimatedMinutes", entry.estimatedMinutes)
+                    if (!entry.merchantName.isNullOrBlank()) put("merchantName", entry.merchantName.take(64))
                     put("orderCount", entry.orderCount.coerceAtLeast(1))
                     put("completedAt", entry.completedAt)
                     put("updatedAt", entry.updatedAt)
@@ -437,6 +446,17 @@ object ShiftPendingActionsStore {
                     } else {
                         null
                     }
+                    val actualMinutes = if (obj.has("actualMinutes") && !obj.isNull("actualMinutes")) {
+                        obj.optInt("actualMinutes", 0).takeIf { it > 0 }
+                    } else {
+                        null
+                    }
+                    val estimatedMinutes = if (obj.has("estimatedMinutes") && !obj.isNull("estimatedMinutes")) {
+                        obj.optInt("estimatedMinutes", 0).takeIf { it > 0 }
+                    } else {
+                        null
+                    }
+                    val merchantName = obj.optString("merchantName").trim().ifBlank { null }
                     val completedAt = obj.optLong("completedAt", 0L)
                     val updatedAt = obj.optLong("updatedAt", completedAt)
                     add(
@@ -451,6 +471,9 @@ object ShiftPendingActionsStore {
                             orderCount = obj.optInt("orderCount", 1).coerceAtLeast(1),
                             completedAt = completedAt,
                             updatedAt = maxOf(completedAt, updatedAt),
+                            actualMinutes = actualMinutes,
+                            estimatedMinutes = estimatedMinutes,
+                            merchantName = merchantName,
                         ),
                     )
                 }

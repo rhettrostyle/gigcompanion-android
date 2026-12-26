@@ -27,6 +27,9 @@ data class OrderCompletionSummary(
     val orderCount: Int = 1,
     val shiftTotalUsd: Double? = null,
     val isPriorityTier: Boolean = false,
+    val actualMinutes: Int? = null,
+    val estimatedMinutes: Int? = null,
+    val merchantName: String? = null,
 ) {
     /**
      * Stable deduplication key across repeated accessibility/UI redraw events for the same
