@@ -24,7 +24,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '21'
@@ -33,9 +33,22 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run Unit Tests & Assemble Debug APK
+        id: gradle
         run: |
           chmod +x ./gradlew
-          ./gradlew testDebugUnitTest assembleDebug --no-daemon
+          set +e
+          ./gradlew testDebugUnitTest assembleDebug --no-daemon > gradle.log 2>&1
+          EXIT_CODE=$?
+          set -e
+          cat gradle.log
+          if [ "$EXIT_CODE" -ne 0 ]; then
+            ERR_SUMMARY=$(grep -E "^e: |FAILURE:|> Task .* FAILED|AssertionError|Exception:|Unresolved reference|Type mismatch" gradle.log | head -n 20 | tr '\n' ' | ' | cut -c1-1200)
+            if [ -z "$ERR_SUMMARY" ]; then
+              ERR_SUMMARY=$(tail -n 25 gradle.log | tr '\n' ' | ' | cut -c1-1200)
+            fi
+            echo "::error title=Gradle failure::${ERR_SUMMARY}"
+            exit "$EXIT_CODE"
+          fi
 
       - name: Print Unit Test Summary
         if: always()
@@ -44,11 +57,20 @@ jobs:
           import glob, xml.etree.ElementTree as ET
           files = sorted(glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml"))
           total = failed = errors = skipped = 0
+          failures = []
           for f in files:
               root = ET.parse(f).getroot()
               total += int(root.attrib.get("tests", 0))
               failed += int(root.attrib.get("failures", 0))
               errors += int(root.attrib.get("errors", 0))
               skipped += int(root.attrib.get("skipped", 0))
-          print(f"Android JUnit Summary: {total - failed - errors}/{total} passed (suites={len(files)}, failures={failed}, errors={errors}, skipped={skipped})")
+              for tc in root.findall("testcase"):
+                  for bad in list(tc.findall("failure")) + list(tc.findall("error")):
+                      msg = (bad.attrib.get("message") or bad.text or "").replace("\n", " ")[:200]
+                      failures.append(f"{tc.attrib.get('classname')}.{tc.attrib.get('name')}: {msg}")
+          summary = f"Android JUnit Summary: {total - failed - errors}/{total} passed (suites={len(files)}, failures={failed}, errors={errors}, skipped={skipped})"
+          print(summary)
+          print(f"::notice title=JUnit Summary::{summary}")
+          for fl in failures[:10]:
+              print(f"::error title=Test Failure::{fl}")
           PY
