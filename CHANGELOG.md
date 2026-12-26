@@ -4,6 +4,8 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 
 ## [Unreleased]
 
+## [1.3.0-beta.24] (Build 24) — 2026-12-26
+
 ### Added
 - **5-Step Native Onboarding Flow & Floating Bubble Google Maps Toggle (`AndroidManifest.xml`, `AndroidOnboardingFlow.kt`, `MainActivity.kt`, `CompanionSettingsActivity.kt`, `FloatingButtonGestureController.kt`, `FloatingQuickMenuManager.kt`, `MultiAppLauncher.kt`, `GigCompanionBridge.kt`, `BridgeDispatchActivity.kt`, `AndroidOnboardingAndBubbleMapsToggleTest.kt`):** Added `<package android:name="com.google.android.apps.maps" />` to `<queries>`, created `AndroidOnboardingFlow.kt` with the 5-step enum (`RESTRICTED_SETTINGS` for sideloaded Android 13+ APKs only / skipped on Play Store builds, `OVERLAY_AND_ACCESSIBILITY`, `LOCATION_AND_BATTERY`, `NAVIGATION_AND_ANDROID_AUTO`, `IN_APP_SETTINGS_HANDOFF`), exposed Navigation Mode (`Phone-Only` vs `Android Auto / External Maps`) and **"Toggle to Google Maps while navigating"** in Companion Settings and via `gigcompanion://gc-nav-settings` + `#gc_nav_mode`/`#gc_bubble_maps_toggle` TWA bridge sync, and wired double-tap & Quick Menu Google Maps toggling into the floating shortcut bubble.
 
