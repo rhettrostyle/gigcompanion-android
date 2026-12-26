@@ -35,6 +35,7 @@
         <package android:name="com.instacart.shopper" />
         <package android:name="com.instacart.client.shopper" />
         <package android:name="com.grubhub.driver" />
+        <package android:name="com.google.android.apps.maps" />
         <!-- Required by androidbrowserhelper TwaProviderPicker on Android 11+ (API 30+) to locate Chrome TWA / Custom Tabs -->
         <intent>
             <action android:name="android.support.customtabs.action.CustomTabsService" />
@@ -140,6 +141,15 @@
                 <data
                     android:scheme="gigcompanion"
                     android:host="gc-download-apk" />
+            </intent-filter>
+            <!-- Bidirectional TWA-to-native navigation mode & floating bubble Google Maps toggle sync -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="gigcompanion"
+                    android:host="gc-nav-settings" />
             </intent-filter>
         </activity>
 

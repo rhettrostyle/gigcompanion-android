@@ -43,6 +43,7 @@ object GigCompanionBridge {
     const val PERMISSIONS_HOST = "gc-permissions"
     const val RERUN_SETUP_HOST = "gc-rerun-setup"
     const val DOWNLOAD_APK_HOST = "gc-download-apk"
+    const val NAV_SETTINGS_HOST = "gc-nav-settings"
     const val EXTRA_OPEN_MODE = "gc_open_mode"
     const val EXTRA_RETURN_URL = "gc_return_url"
     const val EXTRA_QUICK_ACTION = "gc_quick_action"
@@ -71,6 +72,8 @@ object GigCompanionBridge {
     const val FRAGMENT_HEALTH_NOTIF_KEY = "gc_health_notif"
     const val FRAGMENT_HEALTH_FINE_LOC_KEY = "gc_health_fine_loc"
     const val FRAGMENT_OVERLAY_ACTIVE_KEY = "gc_overlay_active"
+    const val FRAGMENT_NAV_MODE_KEY = "gc_nav_mode"
+    const val FRAGMENT_BUBBLE_MAPS_TOGGLE_KEY = "gc_bubble_maps_toggle"
 
     enum class ShiftBridgeState(val wireValue: String) {
         START("start"),
@@ -171,6 +174,8 @@ object GigCompanionBridge {
         health: CaptureHealthSnapshot? = null,
         overlayActive: Boolean = false,
         pendingCompletedOrders: List<BridgedOrderCompletionAction> = emptyList(),
+        navigationMode: app.thegigcompanion.android.NavigationMode? = null,
+        bubbleMapsToggleEnabled: Boolean? = null,
     ): String {
         val parts = mutableListOf(
             "$FRAGMENT_SHIFT_ACTIVE_KEY=${if (snapshot.isActive) "1" else "0"}",
@@ -183,6 +188,12 @@ object GigCompanionBridge {
             "$FRAGMENT_SHIFT_TS_KEY=$syncedAtMs",
             "$FRAGMENT_SRC_KEY=$BRIDGE_SOURCE",
         )
+        if (navigationMode != null) {
+            parts.add("$FRAGMENT_NAV_MODE_KEY=${urlEncode(navigationMode.wireValue)}")
+        }
+        if (bubbleMapsToggleEnabled != null) {
+            parts.add("$FRAGMENT_BUBBLE_MAPS_TOGGLE_KEY=${if (bubbleMapsToggleEnabled) "1" else "0"}")
+        }
         if (health != null) {
             parts.add("$FRAGMENT_HEALTH_A11Y_KEY=${if (health.accessibilityEnabled) "1" else "0"}")
             parts.add("$FRAGMENT_HEALTH_NOTIF_KEY=${if (health.notificationListenerEnabled) "1" else "0"}")
@@ -318,6 +329,8 @@ object GigCompanionBridge {
         FRAGMENT_HEALTH_NOTIF_KEY,
         FRAGMENT_HEALTH_FINE_LOC_KEY,
         FRAGMENT_OVERLAY_ACTIVE_KEY,
+        FRAGMENT_NAV_MODE_KEY,
+        FRAGMENT_BUBBLE_MAPS_TOGGLE_KEY,
         FRAGMENT_SRC_KEY,
     )
 
@@ -355,6 +368,8 @@ object GigCompanionBridge {
         health: CaptureHealthSnapshot? = null,
         overlayActive: Boolean = false,
         pendingCompletedOrders: List<BridgedOrderCompletionAction> = emptyList(),
+        navigationMode: app.thegigcompanion.android.NavigationMode? = null,
+        bubbleMapsToggleEnabled: Boolean? = null,
     ): Uri {
         val sections = mutableListOf<String>()
         val rawExisting = baseUri.encodedFragment.orEmpty().trim()
@@ -391,6 +406,8 @@ object GigCompanionBridge {
                     health = health,
                     overlayActive = overlayActive,
                     pendingCompletedOrders = pendingCompletedOrders,
+                    navigationMode = navigationMode,
+                    bubbleMapsToggleEnabled = bubbleMapsToggleEnabled,
                 ),
             )
         }
@@ -481,6 +498,11 @@ object GigCompanionBridge {
     fun isDownloadApkUri(scheme: String?, host: String?): Boolean {
         return scheme.equals(CUSTOM_SCHEME, ignoreCase = true) &&
             host.equals(DOWNLOAD_APK_HOST, ignoreCase = true)
+    }
+
+    fun isNavSettingsUri(scheme: String?, host: String?): Boolean {
+        return scheme.equals(CUSTOM_SCHEME, ignoreCase = true) &&
+            host.equals(NAV_SETTINGS_HOST, ignoreCase = true)
     }
 
     /**

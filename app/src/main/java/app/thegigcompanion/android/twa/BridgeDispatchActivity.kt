@@ -90,6 +90,16 @@ class BridgeDispatchActivity : Activity() {
                 GigCompanionBridge.openExternalApkDownload(this, targetUrl)
                 finishWithoutAnimation()
             }
+            GigCompanionBridge.isNavSettingsUri(data.scheme, data.host) -> {
+                val returnUrl = ShiftBridgeActionProcessor.handleNavSettingsUri(this, data)
+                val targetUri = ShiftBridgeActionProcessor.buildNativeBridgeUri(
+                    context = this,
+                    baseUri = Uri.parse(returnUrl),
+                    nativeFix = null,
+                    quickAction = null,
+                )
+                deliverToChromeTwa(targetUri)
+            }
             else -> finishWithoutAnimation()
         }
     }

@@ -142,6 +142,9 @@ object ShiftStateStore {
     private const val KEY_AUTO_CAPTURE_DISCLOSURE_ACCEPTED_AT = "auto_capture_disclosure_accepted_at_ms"
     private const val KEY_DISMISSED_PERMISSION_IDS = "dismissed_permission_ids"
     private const val KEY_WELCOME_COMPLETED = "welcome_completed"
+    private const val KEY_ANDROID_ONBOARDING_COMPLETED = "android_onboarding_completed_v1"
+    private const val KEY_NAVIGATION_MODE = "navigation_mode_v1"
+    private const val KEY_BUBBLE_MAPS_TOGGLE_ENABLED = "bubble_maps_toggle_enabled_v1"
     private const val KEY_LOCAL_DISPLAY_NAME = "local_display_name"
     const val DEFAULT_WEAR_RATE_PER_MILE_USD = 0.10
     private const val KEY_HAS_OFFER = "has_active_offer"
@@ -412,6 +415,47 @@ object ShiftStateStore {
             .putBoolean(KEY_WELCOME_COMPLETED, completed)
             .apply()
         return completed
+    }
+
+    fun isAndroidOnboardingCompleted(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_ANDROID_ONBOARDING_COMPLETED, false)
+
+    @Synchronized
+    fun setAndroidOnboardingCompleted(context: Context, completed: Boolean): Boolean {
+        prefs(context).edit()
+            .putBoolean(KEY_ANDROID_ONBOARDING_COMPLETED, completed)
+            .apply()
+        return completed
+    }
+
+    fun getNavigationMode(context: Context): app.thegigcompanion.android.NavigationMode {
+        val raw = prefs(context).getString(
+            KEY_NAVIGATION_MODE,
+            app.thegigcompanion.android.NavigationMode.PHONE_ONLY.wireValue,
+        )
+        return app.thegigcompanion.android.NavigationMode.fromWireValue(raw)
+    }
+
+    @Synchronized
+    fun setNavigationMode(
+        context: Context,
+        mode: app.thegigcompanion.android.NavigationMode,
+    ): app.thegigcompanion.android.NavigationMode {
+        prefs(context).edit()
+            .putString(KEY_NAVIGATION_MODE, mode.wireValue)
+            .apply()
+        return mode
+    }
+
+    fun isBubbleMapsToggleEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_BUBBLE_MAPS_TOGGLE_ENABLED, false)
+
+    @Synchronized
+    fun setBubbleMapsToggleEnabled(context: Context, enabled: Boolean): Boolean {
+        prefs(context).edit()
+            .putBoolean(KEY_BUBBLE_MAPS_TOGGLE_ENABLED, enabled)
+            .apply()
+        return enabled
     }
 
     fun getLocalDisplayName(context: Context): String? {

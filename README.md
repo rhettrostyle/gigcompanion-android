@@ -24,11 +24,12 @@ Native Android Kotlin companion for **GigCompanion** ([thegigcompanion.app](http
 - `app/src/main/java/app/thegigcompanion/permissions/FeaturePermissionRegistry.kt` — **Single Source of Truth Permission Registry** (`DEFAULT_SPECS`: Location, Accessibility, Notification Access, Display Over Other Apps) driving both live ON/OFF Settings rows (`gigcompanion://gc-permissions`) and the full **Rerun Initial Setup** walkthrough (`gigcompanion://gc-rerun-setup`).
 - `app/src/test/java/app/thegigcompanion/` — 15 JUnit unit test suites (`75/75` tests passing via `.\gradlew.bat testDebugUnitTest`), covering Auto helpers, TTS/alerts, Simple Driver Mode, feedback client, GPS/TWA delegation, single-source Permission Registry & Rerun Initial Setup, all 5 parsers, DoorDash completion summaries, Pin-on-Shutter, and OfferEvaluator/Overlay/Play-Policy manifest verification.
 
-## Single Source of Truth Permission Registry Rule (Enforce on All Future Features)
+## Single Source of Truth Permission Registry & Onboarding Sync Rule (Enforce on All Future Features)
 - **Every future Android permission-requiring feature MUST be added to `FeaturePermissionRegistry.DEFAULT_SPECS`** (`app/src/main/java/app/thegigcompanion/permissions/FeaturePermissionRegistry.kt`) rather than hardcoding standalone prompts or Settings rows.
+- **Permanent Onboarding Sync Rule:** Whenever a new feature requires an **OS permission**, **navigation / Android Auto setting**, or **initial user preference**, the first-time onboarding / initial setup flow (`app/src/main/java/app/thegigcompanion/android/AndroidOnboardingFlow.kt` + `FeaturePermissionRegistry.DEFAULT_SPECS` and the web `OnboardingWizard.tsx`) **MUST be updated in the same PR**.
 - Adding a new `FeaturePermissionSpec` to `DEFAULT_SPECS` automatically surfaces it in:
-  1. **In-App & Native Settings** (`SettingsDrawer` → **Auto-Capture & Permissions** → `gigcompanion://gc-permissions` → `MainActivity` live ON/OFF controls), and
-  2. **Rerun Initial Setup** (`gigcompanion://gc-rerun-setup` & native `Rerun Initial Setup` button), which clears prior `dismissed` flags and walks through every registered permission in order (`Intro → Opt-In ("Not Now" vs. "Turn It On") → Prominent Disclosure → OS Prompt/Settings`) while keeping manual Offer Check and Doorstep Pins 100% functional if skipped.
+  1. **In-App & Native Settings** (`SettingsDrawer` → **Auto-Capture & Permissions** → `gigcompanion://gc-permissions` → `CompanionSettingsActivity` live ON/OFF controls), and
+  2. **Rerun Initial Setup** (`gigcompanion://gc-rerun-setup` & native `Rerun Initial Setup` button), which clears prior `dismissed` flags and walks through the 5-step `AndroidOnboardingFlow` (`RESTRICTED_SETTINGS` [sideloaded Android 13+ only] → `OVERLAY_AND_ACCESSIBILITY` → `LOCATION_AND_BATTERY` → `NAVIGATION_AND_ANDROID_AUTO` → `IN_APP_SETTINGS_HANDOFF`) while keeping manual Offer Check and Doorstep Pins 100% functional if skipped.
 
 ## Prerequisites & Mandatory Build / Deploy Command
 - **JDK 21** (for Gradle 8.13; Java 17 bytecode target) and **Android SDK Platform 36** (`local.properties` sets `sdk.dir`).
