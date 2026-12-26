@@ -52,6 +52,26 @@ object MultiAppLauncher {
         return candidatePackagesFor(platform).firstOrNull { it in installedPackages }
     }
 
+    const val GOOGLE_MAPS_PACKAGE = "com.google.android.apps.maps"
+
+    /**
+     * Launches Google Maps using standard read-only Android launch intents
+     * (enabled via `<queries><package android:name="com.google.android.apps.maps" /></queries>`).
+     * Returns `true` if launched, `false` if Google Maps is not installed or blocked.
+     */
+    fun launchGoogleMaps(context: Context): Boolean {
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(GOOGLE_MAPS_PACKAGE)
+            ?: return false
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        return try {
+            context.startActivity(launchIntent)
+            FloatingQuickMenuManager.onGoogleMapsLaunched()
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     /**
      * Launches the selected gig app using standard read-only Android launch intents.
      * Returns `true` if the app was launched, `false` if not installed or blocked.

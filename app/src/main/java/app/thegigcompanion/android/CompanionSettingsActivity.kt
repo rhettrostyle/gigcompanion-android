@@ -109,10 +109,16 @@ class CompanionSettingsActivity : AppCompatActivity() {
     private lateinit var tvBetaUpdateStatus: TextView
     private lateinit var tvBetaUpdateNotes: TextView
     private lateinit var btnBetaUpdateAction: MaterialButton
+    private lateinit var tvNavigationModeSummary: TextView
+    private lateinit var btnNavModePhoneOnly: MaterialButton
+    private lateinit var btnNavModeAndroidAuto: MaterialButton
+    private lateinit var switchBubbleMapsToggle: MaterialSwitch
 
     private var diagnosticsExpanded = false
     private var activeSetupSession: PermissionSetupSession? = null
+    private var activeOnboardingSession: AndroidOnboardingSession? = null
     private var awaitingSettingsReturnForSetup = false
+    private var awaitingSettingsReturnForOnboarding = false
     private var awaitingDirectGateReturn = false
     private var pendingReturnUrl: String? = null
     private var availableBetaManifest: BetaReleaseManifest? = null
@@ -142,6 +148,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
     private val shiftPrefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         runOnUiThread {
             renderVehiclePresets()
+            renderNavigationControls()
             renderDebugAndVoiceControls()
         }
     }
@@ -160,6 +167,8 @@ class CompanionSettingsActivity : AppCompatActivity() {
         renderAutoCapturePermissionStatus()
         if (activeSetupSession != null) {
             advanceSetupSessionAndShowNext()
+        } else if (activeOnboardingSession != null) {
+            advanceOnboardingFlowAndShowNext()
         } else if (awaitingDirectGateReturn) {
             awaitingDirectGateReturn = false
             returnToTwaWithFreshHealthIfPending()
@@ -206,6 +215,10 @@ class CompanionSettingsActivity : AppCompatActivity() {
         tvBetaUpdateStatus = findViewById(R.id.tvBetaUpdateStatus)
         tvBetaUpdateNotes = findViewById(R.id.tvBetaUpdateNotes)
         btnBetaUpdateAction = findViewById(R.id.btnBetaUpdateAction)
+        tvNavigationModeSummary = findViewById(R.id.tvNavigationModeSummary)
+        btnNavModePhoneOnly = findViewById(R.id.btnNavModePhoneOnly)
+        btnNavModeAndroidAuto = findViewById(R.id.btnNavModeAndroidAuto)
+        switchBubbleMapsToggle = findViewById(R.id.switchBubbleMapsToggle)
 
         if (BuildConfig.ENABLE_BETA_UPDATER) {
             cardBetaUpdates.visibility = View.VISIBLE
@@ -352,6 +365,28 @@ class CompanionSettingsActivity : AppCompatActivity() {
             }
         }
 
+        btnNavModePhoneOnly.setOnClickListener {
+            selectNavigationMode(NavigationMode.PHONE_ONLY)
+        }
+        btnNavModeAndroidAuto.setOnClickListener {
+            selectNavigationMode(NavigationMode.ANDROID_AUTO_EXTERNAL_MAPS)
+        }
+        switchBubbleMapsToggle.setOnCheckedChangeListener { _, isChecked ->
+            if (ShiftStateStore.isBubbleMapsToggleEnabled(this) != isChecked) {
+                ShiftStateStore.setBubbleMapsToggleEnabled(this, isChecked)
+                FloatingQuickMenuManager.refreshFloatingButtonIcon()
+                Toast.makeText(
+                    this,
+                    if (isChecked) {
+                        "Floating bubble Google Maps toggle on"
+                    } else {
+                        "Floating bubble Google Maps toggle off"
+                    },
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+
         handleDeepLinkIntent(intent)
     }
 
@@ -365,6 +400,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
         super.onStart()
         ShiftStateStore.registerListener(this, shiftPrefListener)
         renderVehiclePresets()
+        renderNavigationControls()
         renderDebugAndVoiceControls()
         renderAutoCapturePermissionStatus()
     }
@@ -373,9 +409,13 @@ class CompanionSettingsActivity : AppCompatActivity() {
         super.onResume()
         FloatingQuickMenuManager.markGigCompanionForegrounded()
         renderAutoCapturePermissionStatus()
+        renderNavigationControls()
         if (awaitingSettingsReturnForSetup && activeSetupSession != null) {
             awaitingSettingsReturnForSetup = false
             advanceSetupSessionAndShowNext()
+        } else if (awaitingSettingsReturnForOnboarding && activeOnboardingSession != null) {
+            awaitingSettingsReturnForOnboarding = false
+            advanceOnboardingFlowAndShowNext()
         } else if (awaitingDirectGateReturn) {
             awaitingDirectGateReturn = false
             returnToTwaWithFreshHealthIfPending()
@@ -612,6 +652,38 @@ class CompanionSettingsActivity : AppCompatActivity() {
         )
     }
 
+    private fun selectNavigationMode(mode: NavigationMode) {
+        ShiftStateStore.setNavigationMode(this, mode)
+        renderNavigationControls()
+        Toast.makeText(
+            this,
+            "Navigation mode: ${mode.displayName}",
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+
+    private fun renderNavigationControls() {
+        val activeMode = ShiftStateStore.getNavigationMode(this)
+        val emerald = ContextCompat.getColor(this, R.color.gc_emerald)
+        val border = ContextCompat.getColor(this, R.color.gc_surface_border)
+        val mutedText = ContextCompat.getColor(this, R.color.gc_text_muted)
+
+        val phoneSelected = activeMode == NavigationMode.PHONE_ONLY
+        btnNavModePhoneOnly.strokeColor = ColorStateList.valueOf(if (phoneSelected) emerald else border)
+        btnNavModePhoneOnly.setTextColor(if (phoneSelected) emerald else mutedText)
+
+        val autoSelected = activeMode == NavigationMode.ANDROID_AUTO_EXTERNAL_MAPS
+        btnNavModeAndroidAuto.strokeColor = ColorStateList.valueOf(if (autoSelected) emerald else border)
+        btnNavModeAndroidAuto.setTextColor(if (autoSelected) emerald else mutedText)
+
+        tvNavigationModeSummary.text = "${activeMode.displayName} · ${activeMode.subtitle}"
+
+        val bubbleMapsToggle = ShiftStateStore.isBubbleMapsToggleEnabled(this)
+        if (switchBubbleMapsToggle.isChecked != bubbleMapsToggle) {
+            switchBubbleMapsToggle.isChecked = bubbleMapsToggle
+        }
+    }
+
     private fun renderDebugAndVoiceControls() {
         val advancedDebug = ShiftStateStore.isAdvancedDebugMode(this)
         if (switchAdvancedDebug.isChecked != advancedDebug) {
@@ -828,8 +900,247 @@ class CompanionSettingsActivity : AppCompatActivity() {
 
     private fun startRerunInitialSetup() {
         awaitingSettingsReturnForSetup = false
-        activeSetupSession = FeaturePermissionRegistry.startRerunSetupSession(this)
-        showCurrentSetupStep()
+        awaitingSettingsReturnForOnboarding = false
+        activeSetupSession = null
+        ShiftStateStore.clearDismissedPermissionIds(this)
+        activeOnboardingSession = AndroidOnboardingFlow.createSession(
+            sdkInt = Build.VERSION.SDK_INT,
+            isSideloadedBuild = AndroidOnboardingFlow.isSideloadedBuild(this),
+            navigationMode = ShiftStateStore.getNavigationMode(this),
+            bubbleMapsToggleEnabled = ShiftStateStore.isBubbleMapsToggleEnabled(this),
+        )
+        showCurrentOnboardingStep()
+    }
+
+    private fun advanceOnboardingFlowAndShowNext() {
+        val current = activeOnboardingSession ?: return
+        val next = current.advance()
+        if (next.isComplete) {
+            activeOnboardingSession = null
+            ShiftStateStore.setAndroidOnboardingCompleted(this, true)
+            ShiftStateStore.setWelcomeCompleted(this, true)
+            renderAutoCapturePermissionStatus()
+            renderNavigationControls()
+            Toast.makeText(this, "Initial setup complete", Toast.LENGTH_SHORT).show()
+            return
+        }
+        activeOnboardingSession = next
+        showCurrentOnboardingStep()
+    }
+
+    private fun showCurrentOnboardingStep() {
+        val session = activeOnboardingSession ?: return
+        val step = session.currentStep ?: run {
+            advanceOnboardingFlowAndShowNext()
+            return
+        }
+        val copy = AndroidOnboardingFlow.copyFor(step)
+        val title = "Step ${session.stepNumber} of ${session.totalSteps} · ${copy.title}"
+
+        when (step) {
+            AndroidOnboardingStep.RESTRICTED_SETTINGS -> {
+                MaterialAlertDialogBuilder(this)
+                    .setTitle(title)
+                    .setMessage("${copy.heading}\n\n${copy.body}")
+                    .setCancelable(true)
+                    .setPositiveButton(copy.primaryCta) { dialog, _ ->
+                        dialog.dismiss()
+                        awaitingSettingsReturnForOnboarding = true
+                        launchAndroidPermissionSettings(
+                            Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:$packageName"),
+                            ),
+                        )
+                    }
+                    .setNegativeButton(copy.secondaryCta) { dialog, _ ->
+                        dialog.dismiss()
+                        advanceOnboardingFlowAndShowNext()
+                    }
+                    .setOnCancelListener {
+                        activeOnboardingSession = null
+                        awaitingSettingsReturnForOnboarding = false
+                    }
+                    .show()
+            }
+
+            AndroidOnboardingStep.OVERLAY_AND_ACCESSIBILITY -> {
+                val specialSpecs = FeaturePermissionRegistry.DEFAULT_SPECS.filter {
+                    it.id != FeaturePermissionRegistry.ID_LOCATION
+                }
+                val grantedCount = specialSpecs.count { it.isGranted(this) }
+                MaterialAlertDialogBuilder(this)
+                    .setTitle(title)
+                    .setMessage(
+                        "${copy.heading} ($grantedCount/${specialSpecs.size} active)\n\n${copy.body}",
+                    )
+                    .setCancelable(true)
+                    .setPositiveButton(copy.primaryCta) { dialog, _ ->
+                        dialog.dismiss()
+                        activeSetupSession = PermissionSetupSession(
+                            steps = specialSpecs,
+                            currentIndex = 0,
+                            isRerun = true,
+                        )
+                        showCurrentSetupStep()
+                    }
+                    .setNegativeButton(copy.secondaryCta) { dialog, _ ->
+                        dialog.dismiss()
+                        advanceOnboardingFlowAndShowNext()
+                    }
+                    .setOnCancelListener {
+                        activeOnboardingSession = null
+                        awaitingSettingsReturnForOnboarding = false
+                    }
+                    .show()
+            }
+
+            AndroidOnboardingStep.LOCATION_AND_BATTERY -> {
+                val locGranted = FeaturePermissionRegistry.isLocationGranted(this)
+                val statusText = if (locGranted) "Location: ON" else "Location: OFF"
+                MaterialAlertDialogBuilder(this)
+                    .setTitle(title)
+                    .setMessage("${copy.heading} ($statusText)\n\n${copy.body}")
+                    .setCancelable(true)
+                    .setPositiveButton(if (locGranted) "Continue" else copy.primaryCta) { dialog, _ ->
+                        dialog.dismiss()
+                        if (locGranted) {
+                            advanceOnboardingFlowAndShowNext()
+                        } else {
+                            setupRuntimePermissionLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                                ),
+                            )
+                        }
+                    }
+                    .setNeutralButton("Battery Settings") { dialog, _ ->
+                        dialog.dismiss()
+                        awaitingSettingsReturnForOnboarding = true
+                        launchAndroidPermissionSettings(
+                            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                        )
+                    }
+                    .setNegativeButton("Skip") { dialog, _ ->
+                        dialog.dismiss()
+                        advanceOnboardingFlowAndShowNext()
+                    }
+                    .setOnCancelListener {
+                        activeOnboardingSession = null
+                        awaitingSettingsReturnForOnboarding = false
+                    }
+                    .show()
+            }
+
+            AndroidOnboardingStep.NAVIGATION_AND_ANDROID_AUTO -> {
+                val density = resources.displayMetrics.density
+                val pad = (20 * density).toInt()
+                val container = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(pad, (12 * density).toInt(), pad, (4 * density).toInt())
+                }
+                val bodyTv = TextView(this).apply {
+                    text = "${copy.heading}\n\n${copy.body}"
+                    textSize = 13f
+                    setTextColor(ContextCompat.getColor(this@CompanionSettingsActivity, R.color.gc_text_muted))
+                }
+                container.addView(bodyTv)
+
+                var chosenMode = ShiftStateStore.getNavigationMode(this)
+                var chosenBubbleToggle = ShiftStateStore.isBubbleMapsToggleEnabled(this)
+
+                val radioGroup = android.widget.RadioGroup(this).apply {
+                    orientation = android.widget.RadioGroup.VERTICAL
+                    setPadding(0, (12 * density).toInt(), 0, (8 * density).toInt())
+                }
+                val rbPhone = android.widget.RadioButton(this).apply {
+                    id = View.generateViewId()
+                    text = "${NavigationMode.PHONE_ONLY.displayName} — ${NavigationMode.PHONE_ONLY.subtitle}"
+                    textSize = 13f
+                    setTextColor(ContextCompat.getColor(this@CompanionSettingsActivity, R.color.gc_text_primary))
+                    isChecked = chosenMode == NavigationMode.PHONE_ONLY
+                }
+                val rbAuto = android.widget.RadioButton(this).apply {
+                    id = View.generateViewId()
+                    text = "${NavigationMode.ANDROID_AUTO_EXTERNAL_MAPS.displayName} — ${NavigationMode.ANDROID_AUTO_EXTERNAL_MAPS.subtitle}"
+                    textSize = 13f
+                    setTextColor(ContextCompat.getColor(this@CompanionSettingsActivity, R.color.gc_text_primary))
+                    isChecked = chosenMode == NavigationMode.ANDROID_AUTO_EXTERNAL_MAPS
+                }
+                radioGroup.addView(rbPhone)
+                radioGroup.addView(rbAuto)
+                radioGroup.setOnCheckedChangeListener { _, checkedId ->
+                    chosenMode = if (checkedId == rbAuto.id) {
+                        NavigationMode.ANDROID_AUTO_EXTERNAL_MAPS
+                    } else {
+                        NavigationMode.PHONE_ONLY
+                    }
+                }
+                container.addView(radioGroup)
+
+                val cbMapsToggle = android.widget.CheckBox(this).apply {
+                    text = "Toggle to Google Maps while navigating (floating bubble)"
+                    textSize = 13f
+                    setTextColor(ContextCompat.getColor(this@CompanionSettingsActivity, R.color.gc_text_primary))
+                    isChecked = chosenBubbleToggle
+                    setOnCheckedChangeListener { _, isChecked ->
+                        chosenBubbleToggle = isChecked
+                    }
+                }
+                container.addView(cbMapsToggle)
+
+                MaterialAlertDialogBuilder(this)
+                    .setTitle(title)
+                    .setView(container)
+                    .setCancelable(true)
+                    .setPositiveButton(copy.primaryCta) { dialog, _ ->
+                        dialog.dismiss()
+                        ShiftStateStore.setNavigationMode(this, chosenMode)
+                        ShiftStateStore.setBubbleMapsToggleEnabled(this, chosenBubbleToggle)
+                        FloatingQuickMenuManager.refreshFloatingButtonIcon()
+                        renderNavigationControls()
+                        activeOnboardingSession = session.withNavigationPrefs(chosenMode, chosenBubbleToggle)
+                        advanceOnboardingFlowAndShowNext()
+                    }
+                    .setNegativeButton(copy.secondaryCta) { dialog, _ ->
+                        dialog.dismiss()
+                        advanceOnboardingFlowAndShowNext()
+                    }
+                    .setOnCancelListener {
+                        activeOnboardingSession = null
+                        awaitingSettingsReturnForOnboarding = false
+                    }
+                    .show()
+            }
+
+            AndroidOnboardingStep.IN_APP_SETTINGS_HANDOFF -> {
+                ShiftStateStore.setAndroidOnboardingCompleted(this, true)
+                ShiftStateStore.setWelcomeCompleted(this, true)
+                renderAutoCapturePermissionStatus()
+                renderNavigationControls()
+                MaterialAlertDialogBuilder(this)
+                    .setTitle(title)
+                    .setMessage("${copy.heading}\n\n${copy.body}")
+                    .setCancelable(true)
+                    .setPositiveButton(copy.primaryCta) { dialog, _ ->
+                        dialog.dismiss()
+                        activeOnboardingSession = null
+                        val targetUrl = pendingReturnUrl ?: GigCompanionBridge.PWA_APP_URL
+                        val cachedFix = NativeLocationHelper.readCachedShiftFix(this)
+                        GigCompanionBridge.openTwa(this, Uri.parse(targetUrl), nativeFix = cachedFix)
+                        finish()
+                    }
+                    .setNegativeButton(copy.secondaryCta) { dialog, _ ->
+                        dialog.dismiss()
+                        activeOnboardingSession = null
+                    }
+                    .setOnCancelListener {
+                        activeOnboardingSession = null
+                    }
+                    .show()
+            }
+        }
     }
 
     private fun advanceSetupSessionAndShowNext() {
@@ -837,8 +1148,13 @@ class CompanionSettingsActivity : AppCompatActivity() {
         val next = current.advance()
         if (next.isComplete) {
             activeSetupSession = null
-            ShiftStateStore.setWelcomeCompleted(this, true)
             renderAutoCapturePermissionStatus()
+            if (activeOnboardingSession != null) {
+                advanceOnboardingFlowAndShowNext()
+                return
+            }
+            ShiftStateStore.setWelcomeCompleted(this, true)
+            ShiftStateStore.setAndroidOnboardingCompleted(this, true)
             Toast.makeText(this, "Initial setup complete", Toast.LENGTH_SHORT).show()
             val returnUrl = pendingReturnUrl
             if (returnUrl != null) {

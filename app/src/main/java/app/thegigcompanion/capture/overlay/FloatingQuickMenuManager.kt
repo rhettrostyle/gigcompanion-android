@@ -126,6 +126,11 @@ object FloatingQuickMenuManager {
         refreshFloatingButtonIcon()
     }
 
+    fun onGoogleMapsLaunched() {
+        doubleTapToggleController.onGoogleMapsLaunched()
+        refreshFloatingButtonIcon()
+    }
+
     /**
      * Dynamically fetches and caches the installed launcher icon for the target gig app via
      * `packageManager.getApplicationIcon(pkg)` using the manifest `<queries>` allowlist.
@@ -169,11 +174,18 @@ object FloatingQuickMenuManager {
         doubleTapToggleController.hydrateRecentGigApps(ShiftStateStore.getRecentGigAppPackages(ctx))
         val preferredPlatform = ShiftStateStore.read(ctx).platform
         val liveForegroundPkg = GigScreenReaderService.getActiveInstance()?.getCurrentForegroundPackage()
-        val visual = doubleTapToggleController.resolveVisualState(liveForegroundPkg, preferredPlatform)
+        val bubbleMapsToggleEnabled = ShiftStateStore.isBubbleMapsToggleEnabled(ctx)
+        val visual = doubleTapToggleController.resolveVisualState(
+            currentForegroundPackage = liveForegroundPkg,
+            preferredPlatformName = preferredPlatform,
+            googleMapsToggleEnabled = bubbleMapsToggleEnabled,
+        )
 
         container.contentDescription = visual.contentDescription
 
-        if (visual.mode == FloatingButtonVisualMode.RETURN_TO_GIG_APP) {
+        if (visual.mode == FloatingButtonVisualMode.RETURN_TO_GIG_APP ||
+            visual.mode == FloatingButtonVisualMode.RETURN_TO_GOOGLE_MAPS
+        ) {
             val dynamicIcon = resolveDynamicGigAppIcon(ctx, visual.targetGigAppCandidates)
             if (dynamicIcon != null) {
                 img.setPadding(0, 0, 0, 0)
@@ -185,10 +197,15 @@ object FloatingQuickMenuManager {
                 img.scaleType = ImageView.ScaleType.FIT_CENTER
                 img.setImageResource(R.drawable.ic_return_gig_app)
             }
+            val ringColor = if (visual.mode == FloatingButtonVisualMode.RETURN_TO_GOOGLE_MAPS) {
+                0xFF34D399.toInt()
+            } else {
+                0xFF38BDF8.toInt()
+            }
             container.background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(0xF2090D16.toInt())
-                setStroke((2f * density).toInt().coerceAtLeast(2), 0xFF38BDF8.toInt())
+                setStroke((2f * density).toInt().coerceAtLeast(2), ringColor)
             }
         } else {
             val pad = (6f * density).toInt()
@@ -397,7 +414,14 @@ object FloatingQuickMenuManager {
         doubleTapToggleController.hydrateRecentGigApps(ShiftStateStore.getRecentGigAppPackages(context))
         val preferredPlatform = ShiftStateStore.read(context).platform
         val liveForegroundPkg = GigScreenReaderService.getActiveInstance()?.getCurrentForegroundPackage()
-        when (val action = doubleTapToggleController.onDoubleTap(liveForegroundPkg, preferredPlatform)) {
+        val bubbleMapsToggleEnabled = ShiftStateStore.isBubbleMapsToggleEnabled(context)
+        when (
+            val action = doubleTapToggleController.onDoubleTap(
+                currentForegroundPackage = liveForegroundPkg,
+                preferredPlatformName = preferredPlatform,
+                googleMapsToggleEnabled = bubbleMapsToggleEnabled,
+            )
+        ) {
             is DoubleTapToggleAction.OpenGigCompanion -> {
                 if (!liveForegroundPkg.isNullOrBlank() &&
                     app.thegigcompanion.capture.GigPlatform.isAllowed(liveForegroundPkg)
@@ -409,6 +433,18 @@ object FloatingQuickMenuManager {
                     context.startActivity(buildOpenGigCompanionIntent(context))
                 } catch (_: Exception) {
                     Toast.makeText(context, "Unable to open GigCompanion", Toast.LENGTH_SHORT).show()
+                }
+            }
+            is DoubleTapToggleAction.OpenGoogleMaps -> {
+                val launched = MultiAppLauncher.launchGoogleMaps(context)
+                if (!launched) {
+                    doubleTapToggleController.onGigCompanionForegrounded()
+                    refreshFloatingButtonIconInternal()
+                    Toast.makeText(
+                        context,
+                        DoubleTapAppToggleController.NO_GOOGLE_MAPS_TOAST,
+                        Toast.LENGTH_SHORT,
+                    ).show()
                 }
             }
             is DoubleTapToggleAction.ReturnToGigApp -> {
@@ -985,6 +1021,9 @@ object FloatingQuickMenuManager {
             } else {
                 appRowBottom.addView(chip)
             }
+        }
+        if (ShiftStateStore.isBubbleMapsToggleEnabled(context)) {
+            appRowBottom.addView(buildGoogleMapsJumpChip(context, density))
         }
         root.addView(appRowTop)
         root.addView(appRowBottom)
@@ -1911,6 +1950,45 @@ object FloatingQuickMenuManager {
                     Toast.makeText(
                         context,
                         "${option.platform.displayName} is not installed",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+        }
+    }
+
+    private fun buildGoogleMapsJumpChip(
+        context: Context,
+        density: Float,
+    ): View {
+        return TextView(context).apply {
+            text = "Maps"
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(0xFF6EE7B7.toInt())
+            minHeight = (40f * density).toInt()
+            setPadding((6f * density).toInt(), (4f * density).toInt(), (6f * density).toInt(), (4f * density).toInt())
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 10f * density
+                setColor(0xFF131A29.toInt())
+                setStroke((1f * density).toInt().coerceAtLeast(1), 0xFF34D399.toInt())
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f,
+            ).apply {
+                marginEnd = (4f * density).toInt()
+            }
+            setOnClickListener {
+                collapseMenuInternal()
+                val launched = MultiAppLauncher.launchGoogleMaps(context)
+                if (!launched) {
+                    Toast.makeText(
+                        context,
+                        DoubleTapAppToggleController.NO_GOOGLE_MAPS_TOAST,
                         Toast.LENGTH_SHORT,
                     ).show()
                 }

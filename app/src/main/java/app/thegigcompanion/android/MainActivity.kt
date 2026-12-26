@@ -63,8 +63,23 @@ class MainActivity : AppCompatActivity() {
         renderGreeting()
 
         btnStartDriving.setOnClickListener {
-            ShiftStateStore.setWelcomeCompleted(this, true)
-            launchTwaShiftTabAndFinish()
+            if (AndroidOnboardingFlow.shouldRunFirstTimeOnboarding(
+                    androidOnboardingCompleted = ShiftStateStore.isAndroidOnboardingCompleted(this),
+                    welcomeCompleted = ShiftStateStore.isWelcomeCompleted(this),
+                )
+            ) {
+                val onboardingIntent = Intent(this, CompanionSettingsActivity::class.java).apply {
+                    action = Intent.ACTION_VIEW
+                    data = Uri.parse(
+                        "${GigCompanionBridge.CUSTOM_SCHEME}://${GigCompanionBridge.RERUN_SETUP_HOST}" +
+                            "?return_url=${Uri.encode(GigCompanionBridge.PWA_APP_URL)}",
+                    )
+                }
+                startActivity(onboardingIntent)
+            } else {
+                ShiftStateStore.setWelcomeCompleted(this, true)
+                launchTwaShiftTabAndFinish()
+            }
         }
 
         btnCompanionSettings.setOnClickListener {

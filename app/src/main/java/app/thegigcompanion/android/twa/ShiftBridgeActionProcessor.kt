@@ -109,6 +109,25 @@ object ShiftBridgeActionProcessor {
         }
     }
 
+    fun handleNavSettingsUri(context: Context, uri: Uri?): String {
+        if (uri == null) return GigCompanionBridge.PWA_APP_URL
+        val returnUrl = GigCompanionBridge.resolveSafeReturnUrl(
+            uri.getQueryParameter("return_url"),
+        )
+        val rawMode = uri.getQueryParameter("mode")?.trim()
+        if (!rawMode.isNullOrEmpty()) {
+            val mode = app.thegigcompanion.android.NavigationMode.fromWireValue(rawMode)
+            ShiftStateStore.setNavigationMode(context, mode)
+        }
+        val rawToggle = uri.getQueryParameter("bubble_maps_toggle")?.trim()?.lowercase()
+        if (rawToggle != null) {
+            val enabled = rawToggle == "1" || rawToggle == "true"
+            ShiftStateStore.setBubbleMapsToggleEnabled(context, enabled)
+            FloatingQuickMenuManager.refreshFloatingButtonIcon()
+        }
+        return returnUrl
+    }
+
     fun buildNativeBridgeUri(
         context: Context,
         baseUri: Uri,
@@ -130,6 +149,8 @@ object ShiftBridgeActionProcessor {
         val pendingOffers = ShiftPendingActionsStore.readShiftOffersForShift(context, shiftSnapshot.shiftId)
         val pendingCompletedOrders = ShiftPendingActionsStore.readCompletedOrdersForShift(context, shiftSnapshot.shiftId)
         val health = CaptureHealthEvaluator.captureCurrentHealth(context)
+        val navigationMode = ShiftStateStore.getNavigationMode(context)
+        val bubbleMapsToggleEnabled = ShiftStateStore.isBubbleMapsToggleEnabled(context)
         return GigCompanionBridge.appendNativeBridgeFragment(
             baseUri = baseUri,
             fix = resolvedFix,
@@ -142,6 +163,8 @@ object ShiftBridgeActionProcessor {
             health = health,
             overlayActive = overlayActive,
             pendingCompletedOrders = pendingCompletedOrders,
+            navigationMode = navigationMode,
+            bubbleMapsToggleEnabled = bubbleMapsToggleEnabled,
         )
     }
 }
