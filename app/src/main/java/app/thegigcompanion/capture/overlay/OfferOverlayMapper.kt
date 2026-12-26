@@ -4,6 +4,7 @@ import app.thegigcompanion.android.auto.AutoCompanionHelper
 import app.thegigcompanion.android.auto.TierColorKey
 import app.thegigcompanion.android.data.DoorstepPinRecord
 import app.thegigcompanion.android.data.DoorstepPinStore
+import app.thegigcompanion.android.data.PinContentFilter
 import app.thegigcompanion.capture.OfferEvaluation
 import app.thegigcompanion.capture.OfferSnapshot
 import app.thegigcompanion.capture.OfferVerdict
@@ -120,8 +121,8 @@ object OfferOverlayMapper {
         if (gateCode.isNotEmpty()) {
             parts.add("Gate $gateCode")
         }
-        val pinLabel = matchedPin?.label?.trim().orEmpty()
-        val pinNotes = matchedPin?.notes?.trim().orEmpty()
+        val pinLabel = PinContentFilter.sanitizeForDisplayOrNull(matchedPin?.label).orEmpty()
+        val pinNotes = PinContentFilter.sanitizeForDisplayOrNull(matchedPin?.notes).orEmpty()
         if (pinLabel.isNotEmpty() || pinNotes.isNotEmpty()) {
             val pinSummary = listOf(pinLabel, pinNotes).filter { it.isNotEmpty() }.joinToString(" · ")
             if (pinSummary.isNotEmpty() && !parts.any { pinSummary.contains(it, ignoreCase = true) }) {

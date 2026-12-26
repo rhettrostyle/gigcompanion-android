@@ -559,6 +559,17 @@
                         app:cornerRadius="10dp" />
                 </LinearLayout>
 
+                <!-- Optional Pin-Approach Spoken Note Read-Out (TTS) Toggle -->
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchPinApproachTts"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:checked="true"
+                    android:text="@string/switch_pin_approach_tts"
+                    android:textColor="@color/gc_text_primary"
+                    android:textSize="13sp" />
+
                 <!-- Settings -> Advanced / Debug Toggle (OFF by default) -->
                 <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/switchAdvancedDebug"

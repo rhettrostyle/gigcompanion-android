@@ -10,6 +10,7 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import app.thegigcompanion.android.data.DoorstepPinStore
+import app.thegigcompanion.android.data.PinContentFilter
 import app.thegigcompanion.android.location.ShiftStateStore
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.util.Locale
@@ -77,9 +78,29 @@ class QuickActionDialogActivity : AppCompatActivity() {
         val dialog = MaterialAlertDialogBuilder(this)
             .setTitle("Quick Drop Note")
             .setView(container)
-            .setPositiveButton("Save Note") { _, _ ->
+            .setPositiveButton("Save Note", null)
+            .setNeutralButton("Voice", null)
+            .setNegativeButton("Cancel") { _, _ -> finish() }
+            .setOnCancelListener { finish() }
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                launchVoiceToText()
+            }
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val noteText = noteInput.text?.toString()?.trim().orEmpty()
                 val addressText = addressInput.text?.toString()?.trim().orEmpty().ifBlank { null }
+                val validation = PinContentFilter.validate(addressText, noteText)
+                if (!validation.allowed) {
+                    noteInput.error = validation.errorMessage
+                    Toast.makeText(
+                        this,
+                        validation.errorMessage ?: PinContentFilter.REJECTION_MESSAGE,
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    return@setOnClickListener
+                }
                 if (noteText.isNotEmpty()) {
                     ShiftStateStore.recordQuickNote(
                         context = this,
@@ -101,16 +122,8 @@ class QuickActionDialogActivity : AppCompatActivity() {
                     }
                     Toast.makeText(this, "Note saved", Toast.LENGTH_SHORT).show()
                 }
+                dialog.dismiss()
                 finish()
-            }
-            .setNeutralButton("Voice", null)
-            .setNegativeButton("Cancel") { _, _ -> finish() }
-            .setOnCancelListener { finish() }
-            .create()
-
-        dialog.setOnShowListener {
-            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                launchVoiceToText()
             }
         }
         dialog.show()

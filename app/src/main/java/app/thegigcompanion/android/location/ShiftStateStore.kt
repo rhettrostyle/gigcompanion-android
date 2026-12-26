@@ -96,6 +96,7 @@ data class ShiftSnapshot(
     val checkin12hSent: Boolean = false,
     val quickNotesCount: Int = 0,
     val declinedOrders: Int = 0,
+    val pinApproachTtsEnabled: Boolean = ShiftStateStore.DEFAULT_PIN_APPROACH_TTS_ENABLED,
 )
 
 /**
@@ -120,9 +121,11 @@ object ShiftStateStore {
     private const val KEY_LAST_FIX_AT = "last_fix_at_ms"
     const val DEFAULT_ADVANCED_DEBUG_MODE = false
     const val DEFAULT_PROMPT_SHIFT_ON_GIG_APP_OPEN = false
+    const val DEFAULT_PIN_APPROACH_TTS_ENABLED = true
 
     private const val KEY_FIX_COUNT = "fix_count"
     private const val KEY_TTS_ENABLED = "tts_enabled"
+    private const val KEY_PIN_APPROACH_TTS_ENABLED = "pin_approach_tts_enabled"
     private const val KEY_ADVANCED_DEBUG_MODE = "advanced_debug_mode"
     private const val KEY_PROMPT_SHIFT_ON_GIG_APP_OPEN = "prompt_shift_on_gig_app_open"
     private const val KEY_LAUNCH_PROMPT_COOLDOWN_PREFIX = "gig_launch_prompt_cooldown_"
@@ -223,6 +226,10 @@ object ShiftStateStore {
             checkin12hSent = p.getBoolean(KEY_CHECKIN_12H_SENT, false),
             quickNotesCount = p.getInt(KEY_QUICK_NOTES_COUNT, 0),
             declinedOrders = p.getInt(KEY_DECLINED_ORDERS, 0),
+            pinApproachTtsEnabled = p.getBoolean(
+                KEY_PIN_APPROACH_TTS_ENABLED,
+                DEFAULT_PIN_APPROACH_TTS_ENABLED,
+            ),
         )
     }
 
@@ -411,6 +418,17 @@ object ShiftStateStore {
     fun toggleTtsEnabled(context: Context): Boolean {
         val next = !isTtsEnabled(context)
         return setTtsEnabled(context, next)
+    }
+
+    fun isPinApproachTtsEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_PIN_APPROACH_TTS_ENABLED, DEFAULT_PIN_APPROACH_TTS_ENABLED)
+
+    @Synchronized
+    fun setPinApproachTtsEnabled(context: Context, enabled: Boolean): Boolean {
+        prefs(context).edit()
+            .putBoolean(KEY_PIN_APPROACH_TTS_ENABLED, enabled)
+            .apply()
+        return enabled
     }
 
     fun getOfferOverlayYOffsetPx(context: Context): Int? {

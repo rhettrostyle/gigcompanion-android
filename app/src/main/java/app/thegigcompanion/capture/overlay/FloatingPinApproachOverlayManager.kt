@@ -1,0 +1,244 @@
+package app.thegigcompanion.capture.overlay
+
+import android.content.Context
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.TextView
+import app.thegigcompanion.android.location.PinApproachAlert
+import app.thegigcompanion.android.location.ShiftStateStore
+
+/**
+ * Compact, non-blocking floating overlay card shown over DoorDash / Google Maps when the driver
+ * approaches a saved Doorstep Pin during an active shift.
+ *
+ * - Positioned cleanly in the upper-top banner zone (`Gravity.TOP | Gravity.CENTER_HORIZONTAL`),
+ *   keeping DoorDash/Google Maps right-edge controls (35%–48%) and bottom offer sheets unobstructed.
+ * - Uses `FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCH_MODAL` (click-through outside card, tap card to dismiss).
+ * - Reuses `TYPE_ACCESSIBILITY_OVERLAY` (or `SYSTEM_ALERT_WINDOW` fallback) — zero extra permissions.
+ * - Auto-dismisses cleanly after [AUTO_DISMISS_MS] (10 seconds).
+ */
+object FloatingPinApproachOverlayManager {
+
+    const val AUTO_DISMISS_MS = 10_000L
+    const val TOP_OFFSET_DP = 84f
+    const val MAX_CARD_WIDTH_DP = 336f
+
+    private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
+    private var windowManager: WindowManager? = null
+    private var bannerView: View? = null
+
+    private val autoDismissRunnable = Runnable {
+        dismissInternal()
+    }
+
+    /**
+     * Pure helper resolving the upper-top Y offset so the approach card stays below the status bar
+     * and above DoorDash/Google Maps' right-edge compass/layers cluster (~35%–48% from top).
+     */
+    fun resolveTopOffsetPx(screenHeightPx: Int, density: Float): Int {
+        val safeDensity = if (density.isFinite() && density > 0f) density else 1f
+        val safeHeight = screenHeightPx.coerceAtLeast((480f * safeDensity).toInt())
+        val minTop = (56f * safeDensity).toInt()
+        val maxTop = (safeHeight * 0.22f).toInt().coerceAtLeast(minTop)
+        return (TOP_OFFSET_DP * safeDensity).toInt().coerceIn(minTop, maxTop)
+    }
+
+    fun show(
+        context: Context,
+        alert: PinApproachAlert,
+        isShiftActive: Boolean = ShiftStateStore.read(context).isActive,
+        ttsWillSpeak: Boolean = false,
+    ): Boolean {
+        if (!isShiftActive) {
+            dismiss()
+            return false
+        }
+        val (hostContext, windowType) =
+            FloatingQuickMenuManager.resolveHostContextAndWindowType(context) ?: return false
+
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            showInternal(hostContext, windowType, alert, ttsWillSpeak)
+        } else {
+            mainHandler.post {
+                showInternal(hostContext, windowType, alert, ttsWillSpeak)
+            }
+        }
+        return true
+    }
+
+    fun dismiss() {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            dismissInternal()
+        } else {
+            mainHandler.post { dismissInternal() }
+        }
+    }
+
+    fun setTemporarilyHidden(hidden: Boolean) {
+        val apply = {
+            bannerView?.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            apply()
+        } else {
+            mainHandler.post(apply)
+        }
+    }
+
+    private fun showInternal(
+        context: Context,
+        windowType: Int,
+        alert: PinApproachAlert,
+        ttsWillSpeak: Boolean,
+    ) {
+        dismissInternal()
+        try {
+            val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
+            val dm = context.resources.displayMetrics
+            val density = dm.density
+
+            val card = buildApproachBannerView(context, alert, ttsWillSpeak, density)
+            val widthPx = (dm.widthPixels * 0.84f).toInt()
+                .coerceAtMost((MAX_CARD_WIDTH_DP * density).toInt())
+
+            val params = WindowManager.LayoutParams(
+                widthPx,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                windowType,
+                OverlayFocusPolicy.NON_FOCUSABLE_OVERLAY_FLAGS,
+                PixelFormat.TRANSLUCENT,
+            ).apply {
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                y = resolveTopOffsetPx(dm.heightPixels, density)
+            }
+
+            wm.addView(card, params)
+            windowManager = wm
+            bannerView = card
+            mainHandler.removeCallbacks(autoDismissRunnable)
+            mainHandler.postDelayed(autoDismissRunnable, AUTO_DISMISS_MS)
+        } catch (_: Exception) {
+            dismissInternal()
+        }
+    }
+
+    private fun buildApproachBannerView(
+        context: Context,
+        alert: PinApproachAlert,
+        ttsWillSpeak: Boolean,
+        density: Float,
+    ): View {
+        val padH = (14f * density).toInt()
+        val padV = (11f * density).toInt()
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(padH, padV, padH, padV)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 16f * density
+                setColor(0xF5090D16.toInt())
+                setStroke((2f * density).toInt().coerceAtLeast(2), 0xFF10B981.toInt())
+            }
+            elevation = 12f * density
+            setOnClickListener { dismissInternal() }
+        }
+
+        // Top row: PIN AHEAD badge + distance pill + dismiss hint
+        val headerRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val badgeTv = TextView(context).apply {
+            text = if (ttsWillSpeak) "PIN AHEAD · VOICE" else "PIN AHEAD"
+            textSize = 10f
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(0xFF090D16.toInt())
+            setPadding((7f * density).toInt(), (2f * density).toInt(), (7f * density).toInt(), (2f * density).toInt())
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 6f * density
+                setColor(0xFF10B981.toInt())
+            }
+        }
+        headerRow.addView(badgeTv)
+
+        val distTv = TextView(context).apply {
+            text = alert.distanceLabel
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(0xFF34D399.toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f,
+            ).apply { marginStart = (8f * density).toInt() }
+        }
+        headerRow.addView(distTv)
+
+        val closeHintTv = TextView(context).apply {
+            text = "Tap to dismiss"
+            textSize = 10f
+            setTextColor(0xFF94A3B8.toInt())
+        }
+        headerRow.addView(closeHintTv)
+        root.addView(headerRow)
+
+        val titleTv = TextView(context).apply {
+            text = alert.safeTitle
+            textSize = 14f
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(0xFFF8FAFC.toInt())
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = (5f * density).toInt() }
+        }
+        root.addView(titleTv)
+
+        if (!alert.safeNote.isNullOrBlank()) {
+            val noteTv = TextView(context).apply {
+                text = alert.safeNote
+                textSize = 13f
+                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                setTextColor(0xFFFDE68A.toInt())
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = (3f * density).toInt() }
+            }
+            root.addView(noteTv)
+        }
+
+        return root
+    }
+
+    private fun dismissInternal() {
+        mainHandler.removeCallbacks(autoDismissRunnable)
+        val view = bannerView
+        val wm = windowManager
+        bannerView = null
+        windowManager = null
+        if (view != null && wm != null) {
+            try {
+                wm.removeViewImmediate(view)
+            } catch (_: Exception) {
+                // Already detached
+            }
+        }
+    }
+}

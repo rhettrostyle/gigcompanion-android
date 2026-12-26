@@ -47,6 +47,7 @@
     <string name="cta_test_voice_banner">Test Voice &amp; Banner</string>
     <string name="cta_tts_on">Voice Alerts: On</string>
     <string name="cta_tts_off">Voice Alerts: Muted</string>
+    <string name="switch_pin_approach_tts">Read pinned-location notes aloud on approach</string>
     <string name="cta_send_feedback">Send Feedback / Report Issue</string>
     <string name="feedback_dialog_title">Send Feedback / Report Issue</string>
     <string name="feedback_dialog_subtitle">Spot a bug or rough screen? Tell us and optionally attach a screenshot.</string>

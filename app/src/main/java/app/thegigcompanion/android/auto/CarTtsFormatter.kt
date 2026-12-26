@@ -1,6 +1,7 @@
 package app.thegigcompanion.android.auto
 
 import app.thegigcompanion.android.data.DoorstepPinRecord
+import app.thegigcompanion.android.data.PinContentFilter
 import app.thegigcompanion.android.location.ActiveOfferSnapshot
 import java.util.Locale
 import kotlin.math.abs
@@ -53,16 +54,33 @@ object CarTtsFormatter {
     }
 
     fun formatDoorstepArrivalNote(pin: DoorstepPinRecord): String {
-        val destination = pin.label?.trim()?.takeIf { it.isNotEmpty() } ?: pin.addressKey
-        val cleanedDest = expandSpeechAbbreviations(destination)
-        val cleanedNotes = pin.notes
+        val rawNotes = pin.notes
             ?.replace(Regex("\\[Sample\\]", RegexOption.IGNORE_CASE), "")
             ?.trim()
-            ?.takeIf { it.isNotEmpty() }
-            ?.let { expandSpeechAbbreviations(it) }
+            .orEmpty()
+        val safeNotes = PinContentFilter.sanitizeForDisplayOrNull(rawNotes)
+        // Display/TTS fallback: never speak a pin whose note contains filtered language
+        if (rawNotes.isNotEmpty() && safeNotes == null) {
+            return ""
+        }
+        val safeLabel = PinContentFilter.sanitizeForDisplayOrNull(pin.label)
+        val safeAddress = PinContentFilter.sanitizeForDisplayOrNull(pin.addressKey)
+        val destination = safeLabel ?: safeAddress ?: return ""
+        return formatPinApproachSpokenText(destination, safeNotes)
+    }
 
-        val raw = if (cleanedNotes != null) {
-            "Arriving at $cleanedDest. $cleanedNotes."
+    fun formatPinApproachSpokenText(
+        safeTitle: String,
+        safeNote: String?,
+    ): String {
+        val cleanTitle = PinContentFilter.sanitizeForDisplayOrNull(safeTitle) ?: return ""
+        val cleanNote = safeNote?.let { PinContentFilter.sanitizeForDisplayOrNull(it) }
+        if (!safeNote.isNullOrBlank() && cleanNote == null) return ""
+
+        val cleanedDest = expandSpeechAbbreviations(cleanTitle)
+        val expandedNotes = cleanNote?.let { expandSpeechAbbreviations(it) }
+        val raw = if (expandedNotes != null) {
+            "Arriving at $cleanedDest. $expandedNotes."
         } else {
             "Arriving at $cleanedDest. Exact doorstep pin saved."
         }

@@ -15,6 +15,7 @@ import app.thegigcompanion.android.location.ShiftLaunchPromptNotifier
 import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.capture.overlay.CapturedNodeEntry
 import app.thegigcompanion.capture.overlay.FloatingOfferOverlayManager
+import app.thegigcompanion.capture.overlay.FloatingPinApproachOverlayManager
 import app.thegigcompanion.capture.overlay.FloatingQuickMenuManager
 import app.thegigcompanion.capture.overlay.OfferOverlayMapper
 import app.thegigcompanion.capture.overlay.OverlayBugReportHelper
@@ -227,6 +228,7 @@ class GigScreenReaderService : AccessibilityService() {
         val shiftSnapshot = ShiftStateStore.read(this)
         if (!shiftSnapshot.isActive) {
             FloatingOfferOverlayManager.dismiss()
+            FloatingPinApproachOverlayManager.dismiss()
             FloatingQuickMenuManager.dismiss()
             // Opt-in off-duty gig-app launch prompt: strictly TYPE_WINDOW_STATE_CHANGED only;
             // NEVER reads rootInActiveWindow / offer content and NEVER silently starts ShiftLocationService.
@@ -416,6 +418,7 @@ class GigScreenReaderService : AccessibilityService() {
 
     override fun onInterrupt() {
         FloatingOfferOverlayManager.dismiss()
+        FloatingPinApproachOverlayManager.dismiss()
         FloatingQuickMenuManager.dismiss()
     }
 
@@ -425,6 +428,7 @@ class GigScreenReaderService : AccessibilityService() {
         }
         AutoCaptureDiagnostics.setAccessibilityBound(false)
         FloatingOfferOverlayManager.dismiss()
+        FloatingPinApproachOverlayManager.dismiss()
         FloatingQuickMenuManager.dismiss()
         return super.onUnbind(intent)
     }
@@ -435,6 +439,7 @@ class GigScreenReaderService : AccessibilityService() {
         }
         AutoCaptureDiagnostics.setAccessibilityBound(false)
         FloatingOfferOverlayManager.dismiss()
+        FloatingPinApproachOverlayManager.dismiss()
         FloatingQuickMenuManager.dismiss()
         super.onDestroy()
     }

@@ -84,6 +84,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
     private lateinit var btnRerunInitialSetup: MaterialButton
     private lateinit var switchAdvancedDebug: MaterialSwitch
     private lateinit var switchPromptOnGigAppOpen: MaterialSwitch
+    private lateinit var switchPinApproachTts: MaterialSwitch
     private lateinit var etLocalDisplayName: EditText
     private lateinit var btnSaveDisplayName: MaterialButton
     private lateinit var rowPermLocation: View
@@ -171,6 +172,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
         btnRerunInitialSetup = findViewById(R.id.btnRerunInitialSetup)
         switchAdvancedDebug = findViewById(R.id.switchAdvancedDebug)
         switchPromptOnGigAppOpen = findViewById(R.id.switchPromptOnGigAppOpen)
+        switchPinApproachTts = findViewById(R.id.switchPinApproachTts)
         etLocalDisplayName = findViewById(R.id.etLocalDisplayName)
         btnSaveDisplayName = findViewById(R.id.btnSaveDisplayName)
         rowPermLocation = findViewById(R.id.rowPermLocation)
@@ -268,6 +270,18 @@ class CompanionSettingsActivity : AppCompatActivity() {
                 ShiftStateStore.setAdvancedDebugMode(this, isChecked)
                 renderDebugAndVoiceControls()
                 renderAutoCaptureDiagnostics()
+            }
+        }
+
+        switchPinApproachTts.setOnCheckedChangeListener { _, isChecked ->
+            if (ShiftStateStore.isPinApproachTtsEnabled(this) != isChecked) {
+                ShiftStateStore.setPinApproachTtsEnabled(this, isChecked)
+                if (!isChecked) CarTtsManager.stop()
+                Toast.makeText(
+                    this,
+                    if (isChecked) "Pin approach read-out enabled" else "Pin approach read-out off",
+                    Toast.LENGTH_SHORT,
+                ).show()
             }
         }
 
@@ -418,6 +432,10 @@ class CompanionSettingsActivity : AppCompatActivity() {
         val promptOnLaunch = ShiftStateStore.isPromptShiftOnGigAppOpenEnabled(this)
         if (switchPromptOnGigAppOpen.isChecked != promptOnLaunch) {
             switchPromptOnGigAppOpen.isChecked = promptOnLaunch
+        }
+        val pinApproachTts = ShiftStateStore.isPinApproachTtsEnabled(this)
+        if (switchPinApproachTts.isChecked != pinApproachTts) {
+            switchPinApproachTts.isChecked = pinApproachTts
         }
 
         val ttsEnabled = ShiftStateStore.isTtsEnabled(this)

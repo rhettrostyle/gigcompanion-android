@@ -19,6 +19,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import app.thegigcompanion.android.R
 import app.thegigcompanion.android.data.DoorstepPinRecord
+import app.thegigcompanion.android.data.PinContentFilter
 import app.thegigcompanion.android.location.ActiveOfferSnapshot
 import app.thegigcompanion.android.twa.GigCompanionBridge
 import app.thegigcompanion.android.twa.TwaLauncherActivity
@@ -104,12 +105,15 @@ object CarNotificationHelper {
     fun postDoorstepBanner(context: Context, pin: DoorstepPinRecord): Boolean {
         val colorKey = AutoCompanionHelper.resolvePinColorKey(pin)
         val carColor = AutoCompanionHelper.toCarColor(colorKey)
+        val safeLabel = PinContentFilter.sanitizeForDisplayOrNull(pin.label)
+        val safeAddress = PinContentFilter.sanitizeForDisplayOrNull(pin.addressKey) ?: "Saved Spot"
+        val safeNotes = PinContentFilter.sanitizeForDisplayOrNull(pin.notes)
         val title = AutoCompanionHelper.truncateForCar(
-            "Doorstep · ${pin.label?.takeIf { it.isNotBlank() } ?: pin.addressKey}",
+            "Doorstep · ${safeLabel ?: safeAddress}",
             44,
         )
         val text = AutoCompanionHelper.truncateForCar(
-            pin.notes?.takeIf { it.isNotBlank() } ?: "Exact doorstep GPS pin saved",
+            safeNotes ?: "Exact doorstep GPS pin saved",
             68,
         )
 
@@ -268,9 +272,14 @@ object CarAlertCoordinator {
         context: Context,
         pin: DoorstepPinRecord,
         forceSpeak: Boolean = false,
+        allowTts: Boolean = true,
     ): Pair<Boolean, Boolean> {
         val spokenText = CarTtsFormatter.formatDoorstepArrivalNote(pin)
-        val spoke = CarTtsManager.speak(context, spokenText, ignoreUserToggle = forceSpeak)
+        val spoke = if ((allowTts || forceSpeak) && spokenText.isNotEmpty()) {
+            CarTtsManager.speak(context, spokenText, ignoreUserToggle = forceSpeak)
+        } else {
+            false
+        }
         val posted = CarNotificationHelper.postDoorstepBanner(context, pin)
         return spoke to posted
     }

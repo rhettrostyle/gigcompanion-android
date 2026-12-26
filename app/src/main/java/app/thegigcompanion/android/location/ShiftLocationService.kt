@@ -25,6 +25,7 @@ import app.thegigcompanion.android.data.DoorstepPinStore
 import app.thegigcompanion.android.twa.GigCompanionBridge
 import app.thegigcompanion.android.twa.TwaLauncherActivity
 import app.thegigcompanion.capture.overlay.FloatingOfferOverlayManager
+import app.thegigcompanion.capture.overlay.FloatingPinApproachOverlayManager
 import app.thegigcompanion.capture.overlay.FloatingQuickMenuManager
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
@@ -72,7 +73,7 @@ class ShiftLocationService : Service() {
 
     private lateinit var fusedLocationClient: FusedLocationProviderClient
     private var locationUpdatesActive = false
-    private val announcedArrivalPinIds = mutableSetOf<String>()
+    private val pinApproachEvaluator = PinApproachEvaluator()
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val periodicCheckRunnable = object : Runnable {
@@ -110,7 +111,8 @@ class ShiftLocationService : Service() {
                 )
                 updateNotification(updated)
                 evaluateAndNotifyReminders(updated)
-                checkDoorstepArrivalGeofence(loc.latitude, loc.longitude)
+                val speedMph = if (loc.hasSpeed()) loc.speed * 2.236936 else null
+                checkDoorstepArrivalGeofence(loc.latitude, loc.longitude, speedMph)
             }
         }
     }
@@ -137,17 +139,34 @@ class ShiftLocationService : Service() {
         ShiftReminderNotifier.postReminder(this, decision)
     }
 
-    private fun checkDoorstepArrivalGeofence(lat: Double, lng: Double) {
+    private fun checkDoorstepArrivalGeofence(
+        lat: Double,
+        lng: Double,
+        speedMph: Double? = null,
+    ) {
         val savedPins = DoorstepPinStore.readSavedPins(this)
-        for (pin in savedPins) {
-            if (pin.id in announcedArrivalPinIds) continue
-            val distMiles = GeoMath.haversineMiles(lat, lng, pin.lat, pin.lng)
-            if (distMiles <= ARRIVAL_GEOFENCE_MILES) {
-                announcedArrivalPinIds.add(pin.id)
-                CarAlertCoordinator.announceDoorstepArrival(this, pin)
-                break
-            }
-        }
+        val alert = pinApproachEvaluator.evaluate(
+            lat = lat,
+            lng = lng,
+            savedPins = savedPins,
+            nowMs = System.currentTimeMillis(),
+            speedMph = speedMph,
+        ) ?: return
+
+        val shouldSpeak = ShiftStateStore.isTtsEnabled(this) &&
+            ShiftStateStore.isPinApproachTtsEnabled(this) &&
+            !alert.spokenText.isNullOrBlank()
+        FloatingPinApproachOverlayManager.show(
+            context = this,
+            alert = alert,
+            isShiftActive = true,
+            ttsWillSpeak = shouldSpeak,
+        )
+        CarAlertCoordinator.announceDoorstepArrival(
+            context = this,
+            pin = alert.pin,
+            allowTts = ShiftStateStore.isPinApproachTtsEnabled(this),
+        )
     }
 
     override fun onCreate() {
@@ -175,7 +194,7 @@ class ShiftLocationService : Service() {
                 return START_STICKY
             }
             ACTION_START_SHIFT, null -> {
-                announcedArrivalPinIds.clear()
+                pinApproachEvaluator.reset()
                 val platform = intent?.getStringExtra(EXTRA_PLATFORM) ?: "Multi-App"
                 val hasFine = ContextCompat.checkSelfPermission(
                     this,
@@ -285,7 +304,8 @@ class ShiftLocationService : Service() {
                             accuracyMeters = loc.accuracy,
                         )
                         updateNotification(updated)
-                        checkDoorstepArrivalGeofence(loc.latitude, loc.longitude)
+                        val initSpeedMph = if (loc.hasSpeed()) loc.speed * 2.236936 else null
+                        checkDoorstepArrivalGeofence(loc.latitude, loc.longitude, initSpeedMph)
                     }
                 }
             fusedLocationClient.requestLocationUpdates(
@@ -311,6 +331,7 @@ class ShiftLocationService : Service() {
         stopLocationUpdates()
         ShiftReminderNotifier.cancel(this)
         FloatingOfferOverlayManager.dismiss()
+        FloatingPinApproachOverlayManager.dismiss()
         FloatingQuickMenuManager.dismiss()
         ShiftStateStore.stopShift(this)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -404,8 +425,6 @@ class ShiftLocationService : Service() {
         const val ACTION_DISMISS_REMINDER = "app.thegigcompanion.android.action.DISMISS_REMINDER"
         const val EXTRA_PLATFORM = "extra_platform"
         private const val PERIODIC_CHECK_INTERVAL_MS = 60_000L
-        // ~100 meters (0.062 mi) arrival geofence for spoken doorstep gate-note readouts
-        private const val ARRIVAL_GEOFENCE_MILES = 0.062
 
         fun start(context: Context, platform: String = "Multi-App"): Boolean {
             if (!NativeLocationHelper.hasLocationPermission(context)) {
@@ -452,6 +471,7 @@ class ShiftLocationService : Service() {
             isTrackingActive = false
             ShiftReminderNotifier.cancel(context)
             FloatingOfferOverlayManager.dismiss()
+            FloatingPinApproachOverlayManager.dismiss()
             FloatingQuickMenuManager.dismiss()
             ShiftStateStore.stopShift(context)
             val intent = Intent(context, ShiftLocationService::class.java).apply {

@@ -127,11 +127,13 @@ object DoorstepPinStore {
         val normKey = normalizeAddressKey(resolvedRaw)
         val existing = readSavedPins(context)
         val matched = existing.firstOrNull { it.addressKey == normKey }
+        val safeLabel = PinContentFilter.sanitizeForDisplayOrNull(label)?.take(80)
+        val safeNotes = PinContentFilter.sanitizeForDisplayOrNull(notes)?.take(500)
         val record = DoorstepPinRecord(
             id = matched?.id ?: "pin_${UUID.randomUUID().toString().replace("-", "").take(16)}",
             addressKey = normKey,
-            label = label?.trim()?.take(80)?.ifEmpty { null },
-            notes = notes?.trim()?.take(500)?.ifEmpty { null },
+            label = safeLabel,
+            notes = safeNotes,
             lat = lat,
             lng = lng,
             platform = platform?.trim()?.take(64)?.ifEmpty { null } ?: matched?.platform,
@@ -162,9 +164,11 @@ object DoorstepPinStore {
         val current = existing[idx]
         val nextLat = if (lat != null && lng != null && isValidCoordinate(lat, lng)) lat else current.lat
         val nextLng = if (lat != null && lng != null && isValidCoordinate(lat, lng)) lng else current.lng
+        val safeLabel = label?.let { PinContentFilter.sanitizeForDisplayOrNull(it)?.take(80) }
+        val safeNotes = notes?.let { PinContentFilter.sanitizeForDisplayOrNull(it)?.take(500) }
         val updated = current.copy(
-            label = label?.trim()?.take(80)?.ifEmpty { null } ?: current.label,
-            notes = notes?.trim()?.take(500)?.ifEmpty { null } ?: current.notes,
+            label = safeLabel ?: current.label,
+            notes = safeNotes ?: current.notes,
             lat = nextLat,
             lng = nextLng,
             updatedAt = System.currentTimeMillis().toString(),

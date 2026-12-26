@@ -32,6 +32,7 @@ import app.thegigcompanion.android.MainActivity
 import app.thegigcompanion.android.R
 import app.thegigcompanion.android.data.DoorstepPinRecord
 import app.thegigcompanion.android.data.DoorstepPinStore
+import app.thegigcompanion.android.data.PinContentFilter
 import app.thegigcompanion.android.feedback.FeedbackAttachment
 import app.thegigcompanion.android.feedback.FeedbackClient
 import app.thegigcompanion.android.feedback.FeedbackMetadata
@@ -1008,6 +1009,7 @@ object FloatingQuickMenuManager {
         dismissInlineModalInternal()
         iconView?.visibility = View.INVISIBLE
         FloatingOfferOverlayManager.setTemporarilyHidden(true)
+        FloatingPinApproachOverlayManager.setTemporarilyHidden(true)
 
         val runCaptureAfterFrame = Runnable {
             val service = GigScreenReaderService.getActiveInstance()
@@ -1054,6 +1056,7 @@ object FloatingQuickMenuManager {
         isCapturingBugReport = false
         iconView?.visibility = View.VISIBLE
         FloatingOfferOverlayManager.setTemporarilyHidden(false)
+        FloatingPinApproachOverlayManager.setTemporarilyHidden(false)
     }
 
     /**
@@ -1138,6 +1141,18 @@ object FloatingQuickMenuManager {
         }
         inlineModalInput = noteInput
         card.addView(noteInput)
+
+        val errorTv = TextView(context).apply {
+            textSize = 11f
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(0xFFFDA4AF.toInt())
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = (6f * density).toInt() }
+        }
+        card.addView(errorTv)
 
         val buttonRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1453,6 +1468,18 @@ object FloatingQuickMenuManager {
         inlineModalInput = noteInput
         card.addView(noteInput)
 
+        val errorTv = TextView(context).apply {
+            textSize = 11f
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(0xFFFDA4AF.toInt())
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = (6f * density).toInt() }
+        }
+        card.addView(errorTv)
+
         val buttonRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
@@ -1505,6 +1532,18 @@ object FloatingQuickMenuManager {
             )
             setOnClickListener {
                 val noteText = noteInput.text?.toString()?.trim().orEmpty()
+                val validation = PinContentFilter.validate(noteText)
+                if (!validation.allowed) {
+                    errorTv.text = validation.errorMessage ?: PinContentFilter.REJECTION_MESSAGE
+                    errorTv.visibility = View.VISIBLE
+                    Toast.makeText(
+                        context,
+                        validation.errorMessage ?: PinContentFilter.REJECTION_MESSAGE,
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    return@setOnClickListener
+                }
+                errorTv.visibility = View.GONE
                 if (noteText.isNotEmpty()) {
                     DoorstepPinStore.updatePin(
                         context = context,
