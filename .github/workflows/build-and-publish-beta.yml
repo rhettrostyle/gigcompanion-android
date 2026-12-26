@@ -152,9 +152,10 @@ jobs:
           raw_notes = (os.environ.get("INPUT_RELEASE_NOTES") or "").strip()
           notes = raw_notes if raw_notes else f"GigCompanion Android v{version_name} (Build {build_num})"
           released_at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+          beta_ver = version_name if "-beta." in version_name else f"{version_name}-beta.{build_num}"
           payload = {
               "build": build_num,
-              "versionName": f"{version_name}-beta.{build_num}",
+              "versionName": beta_ver,
               "apkUrl": "https://thegigcompanion.app/download",
               "releasedAt": released_at,
               "notes": notes,
@@ -176,6 +177,8 @@ jobs:
         if: success()
         run: |
           LIVE_JSON=$(curl -fsSL "https://thegigcompanion.app/api/android/latest-beta" || echo "unavailable")
+          COMPACT_JSON=$(printf '%s' "$LIVE_JSON" | tr -d '\n\r')
+          echo "::notice title=Latest Beta JSON::${COMPACT_JSON}"
           {
             echo "### GigCompanion Android Beta Published"
             echo "- **Build:** v${{ steps.version.outputs.version_name }} (Build ${{ steps.version.outputs.version_code }})"
