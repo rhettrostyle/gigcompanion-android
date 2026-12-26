@@ -407,11 +407,15 @@ class FloatingShortcutAndBugReportTest {
         assertTrue(clampedBottom < 2400)
         assertTrue(clampedBottom > defaultY)
 
-        // Per-app preference keys stay distinct across Uber Eats, Instacart, and Dasher
+        // Per-app preference keys stay distinct across Uber Eats, Instacart, Dasher, and Google Maps
         val dasherKey = app.thegigcompanion.android.location.ShiftStateStore.floatingBubbleYPrefKey("com.dd.driver")
+        val dasherPlayKey = app.thegigcompanion.android.location.ShiftStateStore.floatingBubbleYPrefKey("com.doordash.driverapp")
+        val mapsKey = app.thegigcompanion.android.location.ShiftStateStore.floatingBubbleYPrefKey("com.google.android.apps.maps")
         val uberKey = app.thegigcompanion.android.location.ShiftStateStore.floatingBubbleYPrefKey("com.ubercab.driver")
         val instacartKey = app.thegigcompanion.android.location.ShiftStateStore.floatingBubbleYPrefKey("com.instacart.shopper")
         assertTrue(dasherKey != uberKey)
+        assertTrue(dasherPlayKey != mapsKey)
+        assertTrue(mapsKey != uberKey)
         assertTrue(uberKey != instacartKey)
         assertTrue(dasherKey != instacartKey)
 
@@ -421,6 +425,94 @@ class FloatingShortcutAndBugReportTest {
         assertEquals("app.thegigcompanion.android", toggle.resolveEffectivePositionPackage("com.android.chrome"))
         toggle.onForegroundPackageChanged("com.ubercab.driver", isWindowStateChanged = true)
         assertEquals("com.ubercab.driver", toggle.resolveEffectivePositionPackage("com.ubercab.driver"))
+        toggle.onForegroundPackageChanged("com.google.android.apps.maps", isWindowStateChanged = true)
+        assertEquals("com.google.android.apps.maps", toggle.resolveEffectivePositionPackage("com.google.android.apps.maps"))
+    }
+
+    @Test
+    fun floatingBubblePositionPolicy_defaultsTo52PercentForDoorDashAndGoogleMapsOnly() {
+        val screenHeightPx = 2400
+        val density = 3.0f
+        val expectedMapOverlayY = (screenHeightPx * 0.52f).toInt()
+        val expectedStandardY = (screenHeightPx * 0.43f).toInt()
+
+        // DoorDash Dasher (all supported package IDs) & standalone Google Maps default cleanly below compass/layers (52%)
+        val lowerOffsetPackages = listOf(
+            "com.doordash.driverapp",
+            "com.dd.driver",
+            "com.dasher.driver",
+            "com.google.android.apps.maps",
+            " COM.DOORDASH.DRIVERAPP ",
+            "COM.GOOGLE.ANDROID.APPS.MAPS",
+        )
+        for (pkg in lowerOffsetPackages) {
+            assertEquals(
+                "Expected 0.52f default Y ratio for $pkg",
+                0.52f,
+                FloatingBubblePositionPolicy.resolveDefaultYRatio(pkg),
+                0.0001f,
+            )
+            assertEquals(
+                "Expected 52% default Y px for $pkg",
+                expectedMapOverlayY,
+                FloatingBubblePositionPolicy.resolveBubbleYOffsetPx(
+                    savedYPx = null,
+                    screenHeightPx = screenHeightPx,
+                    density = density,
+                    packageName = pkg,
+                ),
+            )
+        }
+
+        // Other gig apps & GigCompanion remain at existing 43% default to avoid crowding lower offer sheets
+        val standardOffsetPackages = listOf(
+            "com.ubercab.driver",
+            "com.instacart.shopper",
+            "com.instacart.client.shopper",
+            "com.grubhub.driver",
+            "com.walmart.sparkdriver",
+            "app.thegigcompanion.android",
+            null,
+        )
+        for (pkg in standardOffsetPackages) {
+            assertEquals(
+                "Expected 0.43f default Y ratio for $pkg",
+                0.43f,
+                FloatingBubblePositionPolicy.resolveDefaultYRatio(pkg),
+                0.0001f,
+            )
+            assertEquals(
+                "Expected 43% default Y px for $pkg",
+                expectedStandardY,
+                FloatingBubblePositionPolicy.resolveBubbleYOffsetPx(
+                    savedYPx = null,
+                    screenHeightPx = screenHeightPx,
+                    density = density,
+                    packageName = pkg,
+                ),
+            )
+        }
+
+        // Explicit user-dragged saved Y still overrides per-package default while staying clamped
+        val customSavedY = 780
+        assertEquals(
+            customSavedY,
+            FloatingBubblePositionPolicy.resolveBubbleYOffsetPx(
+                savedYPx = customSavedY,
+                screenHeightPx = screenHeightPx,
+                density = density,
+                packageName = "com.doordash.driverapp",
+            ),
+        )
+        assertEquals(
+            customSavedY,
+            FloatingBubblePositionPolicy.resolveBubbleYOffsetPx(
+                savedYPx = customSavedY,
+                screenHeightPx = screenHeightPx,
+                density = density,
+                packageName = "com.google.android.apps.maps",
+            ),
+        )
     }
 
     @Test
@@ -443,6 +535,7 @@ class FloatingShortcutAndBugReportTest {
         assertTrue(quickMenuSrc.contains("Intent.FLAG_ACTIVITY_REORDER_TO_FRONT"))
         assertTrue(quickMenuSrc.contains("DoubleTapAppToggleController.NO_PREVIOUS_GIG_APP_TOAST"))
         assertTrue(quickMenuSrc.contains("FloatingBubblePositionPolicy.RIGHT_EDGE_X_PX"))
+        assertTrue(quickMenuSrc.contains("packageName = positionPkg"))
         assertTrue(quickMenuSrc.contains("ShiftStateStore.setFloatingBubbleYOffsetPx"))
         assertTrue(quickMenuSrc.contains("ShiftStateStore.getFloatingBubbleYOffsetPx"))
         assertEquals("No previous gig app found", DoubleTapAppToggleController.NO_PREVIOUS_GIG_APP_TOAST)

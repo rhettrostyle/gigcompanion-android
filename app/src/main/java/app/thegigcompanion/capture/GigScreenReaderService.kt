@@ -200,17 +200,21 @@ class GigScreenReaderService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
-        val pkg = event.packageName?.toString() ?: return
+        val pkg = event.packageName?.toString()?.takeIf { it.isNotBlank() }
         val isWindowTransition = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
         val activeWindowPkg = getCurrentForegroundPackage()
-        if (isWindowTransition || activeWindowPkg == null || activeWindowPkg == pkg) {
-            FloatingQuickMenuManager.onForegroundPackageChanged(
-                packageName = activeWindowPkg ?: pkg,
-                isWindowStateChanged = isWindowTransition,
-                context = this,
-            )
+        if (isWindowTransition || (pkg != null && (activeWindowPkg == null || activeWindowPkg == pkg))) {
+            val foregroundPkg = activeWindowPkg ?: pkg
+            if (!foregroundPkg.isNullOrBlank()) {
+                FloatingQuickMenuManager.onForegroundPackageChanged(
+                    packageName = foregroundPkg,
+                    isWindowStateChanged = isWindowTransition,
+                    context = this,
+                )
+            }
         }
+        if (pkg == null) return
         val platform = GigPlatform.fromPackage(pkg)
         if (platform == null) {
             AutoCaptureDiagnostics.recordNonAllowlistedDrop()

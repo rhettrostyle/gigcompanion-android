@@ -220,6 +220,7 @@ object FloatingQuickMenuManager {
             screenHeightPx = dm.heightPixels,
             density = dm.density,
             bubbleSizePx = params.height,
+            packageName = positionPkg,
         )
         val targetX = FloatingBubblePositionPolicy.RIGHT_EDGE_X_PX
         if (params.x != targetX || params.y != targetY) {
@@ -462,6 +463,7 @@ object FloatingQuickMenuManager {
                 screenHeightPx = dm.heightPixels,
                 density = density,
                 bubbleSizePx = sizePx,
+                packageName = positionPkg,
             )
 
             val bubble = buildFloatingIconBubble(context, density)
@@ -700,10 +702,13 @@ object FloatingQuickMenuManager {
             ).apply {
                 gravity = Gravity.TOP or Gravity.END
                 x = (12f * density).toInt()
+                val liveFg = GigScreenReaderService.getActiveInstance()?.getCurrentForegroundPackage()
+                val positionPkg = doubleTapToggleController.resolveEffectivePositionPackage(liveFg)
                 val defaultBubbleY = FloatingBubblePositionPolicy.resolveBubbleYOffsetPx(
                     savedYPx = null,
                     screenHeightPx = ctx.resources.displayMetrics.heightPixels,
                     density = density,
+                    packageName = positionPkg,
                 )
                 val iconY = iconParams?.y ?: defaultBubbleY
                 y = (iconY + (58f * density).toInt()).coerceAtMost(

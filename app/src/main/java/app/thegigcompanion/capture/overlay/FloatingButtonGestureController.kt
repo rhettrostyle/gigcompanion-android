@@ -34,17 +34,31 @@ private enum class ToggleDirection {
 /**
  * Pure, unit-testable layout policy for the floating shortcut bubble:
  * - Anchored to the **right edge** (`Gravity.TOP or Gravity.END`, `x = 0`).
- * - Defaults to ~43% of screen height (`0.43f * screenHeight`) so it sits cleanly below
- *   Google Maps' Compass, Mute, and Layers buttons in the Dasher navigation view.
+ * - Defaults to ~52% of screen height (`0.52f * screenHeight`) in DoorDash Dasher
+ *   (`com.doordash.driverapp`, `com.dd.driver`, `com.dasher.driver`) and standalone Google Maps
+ *   (`com.google.android.apps.maps`) so it sits cleanly below the upper-right compass and
+ *   map-layers controls (~35%–48% from top).
+ * - Defaults to ~43% of screen height (`0.43f * screenHeight`) on other gig apps (Uber Driver /
+ *   Uber Eats, Instacart Shopper, Grubhub, Walmart Spark) and GigCompanion so it stays clear
+ *   of lower offer sheets.
  * - Persists dragged Y-offsets per foreground app package without shifting other apps.
  */
 object FloatingBubblePositionPolicy {
     const val DEFAULT_Y_RATIO = 0.43f
+    const val MAP_OVERLAY_DEFAULT_Y_RATIO = 0.52f
     const val RIGHT_EDGE_X_PX = 0
     const val BUBBLE_SIZE_DP = 52f
     const val MIN_TOP_MARGIN_DP = 36f
     const val MIN_BOTTOM_MARGIN_DP = 72f
     const val DEFAULT_PACKAGE_KEY = "default"
+    const val GOOGLE_MAPS_PACKAGE = "com.google.android.apps.maps"
+
+    val PER_PACKAGE_DEFAULT_Y_RATIOS: Map<String, Float> = mapOf(
+        DoubleTapAppToggleController.DOORDASH_PLAY_PACKAGE to MAP_OVERLAY_DEFAULT_Y_RATIO,
+        DoubleTapAppToggleController.DEFAULT_FALLBACK_GIG_APP_PACKAGE to MAP_OVERLAY_DEFAULT_Y_RATIO,
+        DoubleTapAppToggleController.DOORDASH_DASHER_ALIAS_PACKAGE to MAP_OVERLAY_DEFAULT_Y_RATIO,
+        GOOGLE_MAPS_PACKAGE to MAP_OVERLAY_DEFAULT_Y_RATIO,
+    )
 
     fun normalizePositionPackageKey(packageName: String?): String {
         val cleaned = packageName?.trim()?.lowercase(Locale.US)?.ifEmpty { null }
@@ -53,11 +67,17 @@ object FloatingBubblePositionPolicy {
         return sanitized.ifEmpty { DEFAULT_PACKAGE_KEY }
     }
 
+    fun resolveDefaultYRatio(packageName: String?): Float {
+        val normalized = normalizePositionPackageKey(packageName)
+        return PER_PACKAGE_DEFAULT_Y_RATIOS[normalized] ?: DEFAULT_Y_RATIO
+    }
+
     fun resolveBubbleYOffsetPx(
         savedYPx: Int?,
         screenHeightPx: Int,
         density: Float,
         bubbleSizePx: Int = (BUBBLE_SIZE_DP * if (density.isFinite() && density > 0f) density else 1f).toInt(),
+        packageName: String? = null,
     ): Int {
         val safeDensity = if (density.isFinite() && density > 0f) density else 1f
         val safeScreenHeight = screenHeightPx.coerceAtLeast((480f * safeDensity).toInt())
@@ -65,7 +85,7 @@ object FloatingBubblePositionPolicy {
         val minY = (MIN_TOP_MARGIN_DP * safeDensity).toInt()
         val maxY = (safeScreenHeight - safeBubbleSize - (MIN_BOTTOM_MARGIN_DP * safeDensity).toInt())
             .coerceAtLeast(minY)
-        val defaultY = (safeScreenHeight * DEFAULT_Y_RATIO).toInt()
+        val defaultY = (safeScreenHeight * resolveDefaultYRatio(packageName)).toInt()
         val candidate = savedYPx ?: defaultY
         return candidate.coerceIn(minY, maxY)
     }
