@@ -39,7 +39,7 @@ android {
         // Versioning Policy:
         // - Increment `versionCode` by +1 on every APK/AAB build (required for sideload upgrades & Google Play).
         // - Keep `versionName` aligned with SemVer / release milestones (e.g. "1.1.0", "1.1.1", "1.1.2").
-        versionCode = 19
+        versionCode = 20
         versionName = "1.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -60,6 +60,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            buildConfigField("boolean", "ENABLE_BETA_UPDATER", "false")
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
@@ -71,6 +72,7 @@ android {
         debug {
             applicationIdSuffix = ""
             isMinifyEnabled = false
+            buildConfigField("boolean", "ENABLE_BETA_UPDATER", "true")
         }
     }
 

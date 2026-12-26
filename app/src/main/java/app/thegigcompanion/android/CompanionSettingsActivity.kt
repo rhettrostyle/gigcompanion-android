@@ -42,6 +42,11 @@ import app.thegigcompanion.android.location.ShiftLocationService
 import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.android.location.SimpleVehiclePreset
 import app.thegigcompanion.android.twa.GigCompanionBridge
+import app.thegigcompanion.android.update.BetaApkDownloadResult
+import app.thegigcompanion.android.update.BetaManifestFetchResult
+import app.thegigcompanion.android.update.BetaReleaseManifest
+import app.thegigcompanion.android.update.BetaUpdateClient
+import app.thegigcompanion.android.update.BetaUpdateStatus
 import app.thegigcompanion.capture.AutoCaptureConsentManager
 import app.thegigcompanion.capture.AutoCaptureDiagnostics
 import app.thegigcompanion.capture.BrokenHealthGate
@@ -99,14 +104,22 @@ class CompanionSettingsActivity : AppCompatActivity() {
     private lateinit var autoCaptureDiagnosticsContainer: View
     private lateinit var tvAutoCaptureDiagnosticsToggle: TextView
     private lateinit var tvAutoCaptureDiagnosticsBody: TextView
+    private lateinit var cardBetaUpdates: View
+    private lateinit var tvBetaUpdateStatus: TextView
+    private lateinit var tvBetaUpdateNotes: TextView
+    private lateinit var btnBetaUpdateAction: MaterialButton
 
     private var diagnosticsExpanded = false
     private var activeSetupSession: PermissionSetupSession? = null
     private var awaitingSettingsReturnForSetup = false
     private var awaitingDirectGateReturn = false
     private var pendingReturnUrl: String? = null
+    private var availableBetaManifest: BetaReleaseManifest? = null
+    private var pendingInstallAfterPermission: BetaReleaseManifest? = null
+    private var betaUpdateBusy = false
 
     private val feedbackExecutor = Executors.newSingleThreadExecutor()
+    private val betaUpdateExecutor = Executors.newSingleThreadExecutor()
     private var activeFeedbackAttachment: FeedbackAttachment? = null
     private var activeFeedbackAttachmentCallback: ((AttachmentReadResult?) -> Unit)? = null
 
@@ -187,6 +200,27 @@ class CompanionSettingsActivity : AppCompatActivity() {
         autoCaptureDiagnosticsContainer = findViewById(R.id.autoCaptureDiagnosticsContainer)
         tvAutoCaptureDiagnosticsToggle = findViewById(R.id.tvAutoCaptureDiagnosticsToggle)
         tvAutoCaptureDiagnosticsBody = findViewById(R.id.tvAutoCaptureDiagnosticsBody)
+        cardBetaUpdates = findViewById(R.id.cardBetaUpdates)
+        tvBetaUpdateStatus = findViewById(R.id.tvBetaUpdateStatus)
+        tvBetaUpdateNotes = findViewById(R.id.tvBetaUpdateNotes)
+        btnBetaUpdateAction = findViewById(R.id.btnBetaUpdateAction)
+
+        if (BuildConfig.ENABLE_BETA_UPDATER) {
+            cardBetaUpdates.visibility = View.VISIBLE
+            tvBetaUpdateStatus.text =
+                "Installed: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})"
+            btnBetaUpdateAction.setOnClickListener {
+                if (betaUpdateBusy) return@setOnClickListener
+                val manifest = availableBetaManifest
+                if (manifest != null && manifest.build > BuildConfig.VERSION_CODE) {
+                    startBetaApkDownloadAndInstall(manifest)
+                } else {
+                    checkForBetaUpdate()
+                }
+            }
+        } else {
+            cardBetaUpdates.visibility = View.GONE
+        }
 
         CarTtsManager.init(this)
         CarNotificationHelper.ensureAlertChannel(this)
@@ -328,6 +362,143 @@ class CompanionSettingsActivity : AppCompatActivity() {
         } else if (awaitingDirectGateReturn) {
             awaitingDirectGateReturn = false
             returnToTwaWithFreshHealthIfPending()
+        } else if (BuildConfig.ENABLE_BETA_UPDATER && pendingInstallAfterPermission != null) {
+            val pending = pendingInstallAfterPermission
+            pendingInstallAfterPermission = null
+            if (pending != null &&
+                (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls())
+            ) {
+                startBetaApkDownloadAndInstall(pending)
+            }
+        }
+    }
+
+    private fun checkForBetaUpdate() {
+        if (!BuildConfig.ENABLE_BETA_UPDATER || betaUpdateBusy) return
+        betaUpdateBusy = true
+        btnBetaUpdateAction.isEnabled = false
+        btnBetaUpdateAction.text = getString(R.string.beta_update_checking)
+        tvBetaUpdateStatus.text = getString(R.string.beta_update_checking)
+        tvBetaUpdateNotes.visibility = View.GONE
+
+        betaUpdateExecutor.execute {
+            val fetchResult = BetaUpdateClient.fetchLatestManifest()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                betaUpdateBusy = false
+                btnBetaUpdateAction.isEnabled = true
+
+                when (fetchResult) {
+                    is BetaManifestFetchResult.Success -> {
+                        val manifest = fetchResult.manifest
+                        when (BetaUpdateClient.evaluateUpdateStatus(manifest, BuildConfig.VERSION_CODE)) {
+                            is BetaUpdateStatus.UpToDate -> {
+                                availableBetaManifest = null
+                                tvBetaUpdateStatus.text = "Up to date (Build ${BuildConfig.VERSION_CODE})"
+                                tvBetaUpdateNotes.visibility = View.GONE
+                                btnBetaUpdateAction.text = getString(R.string.cta_check_beta_update)
+                            }
+                            is BetaUpdateStatus.UpdateAvailable -> {
+                                availableBetaManifest = manifest
+                                tvBetaUpdateStatus.text =
+                                    "Update available: ${manifest.versionName} (Installed: Build ${BuildConfig.VERSION_CODE})"
+                                if (manifest.notes.isNotBlank()) {
+                                    tvBetaUpdateNotes.text = manifest.notes
+                                    tvBetaUpdateNotes.visibility = View.VISIBLE
+                                } else {
+                                    tvBetaUpdateNotes.visibility = View.GONE
+                                }
+                                btnBetaUpdateAction.text = "Download & Install Build ${manifest.build}"
+                            }
+                        }
+                    }
+                    is BetaManifestFetchResult.Error -> {
+                        availableBetaManifest = null
+                        tvBetaUpdateStatus.text = fetchResult.message
+                        tvBetaUpdateNotes.visibility = View.GONE
+                        btnBetaUpdateAction.text = getString(R.string.cta_check_beta_update)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun startBetaApkDownloadAndInstall(manifest: BetaReleaseManifest) {
+        if (!BuildConfig.ENABLE_BETA_UPDATER || betaUpdateBusy) return
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            pendingInstallAfterPermission = manifest
+            Toast.makeText(
+                this,
+                getString(R.string.beta_update_allow_unknown_sources),
+                Toast.LENGTH_LONG,
+            ).show()
+            try {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName"),
+                    ),
+                )
+            } catch (_: Exception) {
+                pendingInstallAfterPermission = null
+                openBetaDownloadFallbackInBrowser(manifest.apkUrl)
+            }
+            return
+        }
+
+        betaUpdateBusy = true
+        btnBetaUpdateAction.isEnabled = false
+        btnBetaUpdateAction.text = "Downloading Build ${manifest.build}..."
+        tvBetaUpdateStatus.text = "Downloading ${manifest.versionName}..."
+
+        betaUpdateExecutor.execute {
+            val downloadResult = BetaUpdateClient.downloadApkToCache(
+                context = applicationContext,
+                manifest = manifest,
+                onProgress = { pct ->
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            btnBetaUpdateAction.text = "Downloading Build ${manifest.build}... $pct%"
+                        }
+                    }
+                },
+            )
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                betaUpdateBusy = false
+                btnBetaUpdateAction.isEnabled = true
+
+                when (downloadResult) {
+                    is BetaApkDownloadResult.Success -> {
+                        tvBetaUpdateStatus.text = "Opening installer for Build ${manifest.build}..."
+                        btnBetaUpdateAction.text = "Download & Install Build ${manifest.build}"
+                        try {
+                            val installIntent = BetaUpdateClient.buildInstallIntent(
+                                context = this,
+                                apkFile = downloadResult.apkFile,
+                            )
+                            startActivity(installIntent)
+                        } catch (_: Exception) {
+                            tvBetaUpdateStatus.text = "Could not launch installer — opening /download in browser."
+                            openBetaDownloadFallbackInBrowser(manifest.apkUrl)
+                        }
+                    }
+                    is BetaApkDownloadResult.Error -> {
+                        tvBetaUpdateStatus.text = downloadResult.message
+                        btnBetaUpdateAction.text = "Download & Install Build ${manifest.build}"
+                        Toast.makeText(this, downloadResult.message, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun openBetaDownloadFallbackInBrowser(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: Exception) {
+            Toast.makeText(this, "Open $url in your browser to update.", Toast.LENGTH_LONG).show()
         }
     }
 

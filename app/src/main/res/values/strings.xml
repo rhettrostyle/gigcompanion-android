@@ -48,6 +48,12 @@
     <string name="cta_tts_on">Voice Alerts: On</string>
     <string name="cta_tts_off">Voice Alerts: Muted</string>
     <string name="switch_pin_approach_tts">Read pinned-location notes aloud on approach</string>
+    <string name="card_beta_update_title">Beta App Updates</string>
+    <string name="beta_update_badge">BETA</string>
+    <string name="beta_update_idle_status">Check for the latest sideload beta build.</string>
+    <string name="cta_check_beta_update">Check for Beta Update</string>
+    <string name="beta_update_checking">Checking for updates...</string>
+    <string name="beta_update_allow_unknown_sources">Allow installs from GigCompanion, then return to finish installing.</string>
     <string name="cta_send_feedback">Send Feedback / Report Issue</string>
     <string name="feedback_dialog_title">Send Feedback / Report Issue</string>
     <string name="feedback_dialog_subtitle">Spot a bug or rough screen? Tell us and optionally attach a screenshot.</string>
