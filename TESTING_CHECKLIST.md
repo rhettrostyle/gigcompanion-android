@@ -13,7 +13,7 @@ under **Shift → Shift Offer Log**. Crop out customer names, addresses, and pho
 - [ ] Note your DoorDash Completion Rate.
 - [ ] Start a shift.
 
-## Test now (Build 28)
+## Test now (Build 29)
 
 - [ ] **Normal order:** accept one and deliver it. It shows once, with the right store and pay.
 - [ ] **Declined offer:** shows as `Declined` and adds no pay.
@@ -27,7 +27,7 @@ under **Shift → Shift Offer Log**. Crop out customer names, addresses, and pho
 - [ ] **Long shift:** after 2 or more hours with the screen off at times, the miles and shift are still there.
 - [ ] **End the shift:** total pay matches DoorDash, apart from late tips.
 
-## Test after the next build (half pay)
+## Half pay on canceled orders (Build 29)
 
 - [ ] **Canceled order with a dollar amount shown:** that exact amount is added, and the order shows `Canceled`.
 - [ ] **Canceled order that only says "half pay":** half the offer is added and marked `(estimate)`.
