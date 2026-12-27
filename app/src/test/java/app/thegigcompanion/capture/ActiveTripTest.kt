@@ -17,7 +17,6 @@ class ActiveTripTest {
         platform = GigPlatform.DOORDASH,
         acceptedStoreNames = stores,
         includeCustomerDetails = details,
-        findSavedPinId = { if (it == "100 Sample Canyon Drive") "pin_1" else null },
     )
 
     private val dropOff = arrayOf(
@@ -49,14 +48,37 @@ class ActiveTripTest {
         ActiveTripStore.update(parse("Delivery for", "Alex", "9 Other St", details = false, at = 2_000L)!!)
         val next = ActiveTripStore.current(2_000L)!!
         assertNull(next.gateCode)
-        assertNull(next.savedPinId)
+        assertEquals("9 other st", next.addressKey)
     }
 
     @Test
-    fun findsSavedPinWithoutKeepingTheAddress() {
-        val trip = parse(*dropOff, details = false)!!
-        assertEquals("pin_1", trip.savedPinId)
+    fun readsTheUnitAndDueTime_andKeepsTheNameOutOfNotes() {
+        val trip = parse(
+            "Deliver to Sam T", "by 12:32 PM", "100 Sample Ct", "Testville, LA 70000", "Apt/Suite", "204",
+            "Hand it to customer", "\"Gate is on the left. Ask for Sam at the front desk\"", "Handed order to customer",
+            details = false,
+        )!!
+        assertEquals(TripStage.DROPOFF, trip.stage)
+        assertEquals("100 sample ct apt 204", trip.addressKey)
+        assertEquals("Deliver by 12:32 PM", trip.dueBy)
         assertNull(trip.address)
+        assertEquals("Gate is on the left. Ask for customer at the front desk", DropOffPinDraft.noteFor(trip))
+        // Customers type anything into the unit box
+        assertEquals("100 sample ct", parse("Deliver to Sam T", "100 Sample Ct", "Apt/Suite", "APT")!!.addressKey)
+        assertNull(DropOffPinDraft.noteFor(parse("Deliver to Sam T", "100 Sample Ct", "Apt/Suite", "APT", "Hand it to customer")!!))
+    }
+
+    @Test
+    fun sharedCopyOfADropOffPinNeverHasTheGateCode() {
+        val note = DropOffPinDraft.noteFor(parse(*dropOff)!!)
+        assertEquals("Gate code #4421", note)
+        val pin = app.thegigcompanion.android.data.DoorstepPinRecord(
+            id = "p1", addressKey = "100 sample canyon drive", label = null, notes = null, lat = 1.0, lng = 1.0,
+            platform = null, updatedAt = "", privateNote = note, privateOnly = true,
+        )
+        assertNull(pin.forOtherDriver().privateNote)
+        assertNull(pin.forOtherDriver().effectiveSharedTip())
+        assertEquals(note, pin.effectivePrivateNote())
     }
 
     @Test

@@ -1,5 +1,6 @@
 package app.thegigcompanion.capture
 
+import app.thegigcompanion.android.data.DropOffAddress
 import app.thegigcompanion.capture.parsers.ParserUtils
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArraySet
@@ -20,11 +21,12 @@ data class ActiveTrip(
     /** Pay for every order in progress, and how many there are. */
     val payUsd: Double? = null,
     val orderCount: Int = 1,
-    /** The driver's own saved pin at this drop-off. */
-    val savedPinId: String? = null,
-    /** Tell one customer from the next without keeping their name or address. */
-    val addressHash: Int? = null,
+    /** The drop-off address, used only to match and save the driver's own pins. Shown only with [address]. */
+    val addressKey: String? = null,
+    /** Tells one customer from the next without keeping their name. */
     val nameHash: Int? = null,
+    /** When this stop was first on screen. */
+    val stopSinceMs: Long = 0L,
     val updatedAtMs: Long = 0L,
     /** Stays the same from pickup to drop-off, and changes with each new trip. */
     val tripId: Long = 0L,
@@ -37,6 +39,8 @@ data class ActiveTrip(
 object TripScreenParser {
     private val DUE_BY_REGEX =
         Regex("""\b(deliver|drop[ -]?off|pick[ -]?up)\s+by\s+(\d{1,2}:\d{2}(?:\s*[ap]\.?m\b)?)""", RegexOption.IGNORE_CASE)
+    private val BY_TIME_LINE_REGEX = Regex("""^by\s+(\d{1,2}:\d{2}(?:\s*[ap]\.?m\.?)?)$""", RegexOption.IGNORE_CASE)
+    private val UNIT_LABELS = setOf("apt/suite", "apt / suite", "apartment/suite", "apt", "unit", "suite")
     private const val LEAVE_AT_DOOR = "Leave it at the door"
     private const val OTHER_TASK_CUE = "jump to this task"
     private val PICKUP_CUES = listOf(
@@ -57,22 +61,26 @@ object TripScreenParser {
 
     /**
      * @param includeCustomerDetails the driver's own opt-in. When false, the customer's name and
-     * drop-off address are never kept.
+     * drop-off address are never shown.
      */
     fun parse(
         context: ScreenReadContext,
         platform: GigPlatform,
         acceptedStoreNames: List<String?>,
         includeCustomerDetails: Boolean,
-        findSavedPinId: (address: String) -> String? = { null },
     ): ActiveTrip? {
         val lines = ParserUtils.collectLines(context)
         val joined = lines.joinToString(" ").lowercase(Locale.US)
         if (joined.contains(OTHER_TASK_CUE)) return null
+        val unitLabel = lines.indexOfFirst { it.trim().lowercase(Locale.US) in UNIT_LABELS }
+        val unit = if (unitLabel < 0) null else lines.getOrNull(unitLabel + 1)
         val stage = when {
             PICKUP_CUES.any { joined.contains(it) } -> TripStage.PICKUP
             DROPOFF_CUES.any { joined.contains(it) } -> TripStage.DROPOFF
             else -> return null
+        }
+        val noteLines = lines.filterIndexed { i, line ->
+            !ParserUtils.isStreetAddress(line) && (unitLabel < 0 || (i != unitLabel && i != unitLabel + 1))
         }
         val address = lines.firstOrNull { ParserUtils.isStreetAddress(it) }?.take(80)
         val customerName = findCustomerName(lines)
@@ -83,14 +91,23 @@ object TripScreenParser {
             address = address?.takeIf { stage == TripStage.PICKUP || includeCustomerDetails },
             customerName = customerName?.takeIf { includeCustomerDetails },
             dueBy = findDueBy(lines, stage),
-            savedPinId = address?.takeIf { stage == TripStage.DROPOFF }?.let(findSavedPinId),
-            addressHash = address?.lowercase(Locale.US)?.hashCode(),
+            addressKey = address?.takeIf { stage == TripStage.DROPOFF }?.let { DropOffAddress.key(it, unit) },
             nameHash = customerName?.lowercase(Locale.US)?.hashCode(),
-            notes = ParserUtils.extractDeliveryNotes(lines.filterNot { ParserUtils.isStreetAddress(it) })
+            notes = ParserUtils.extractDeliveryNotes(noteLines)
+                ?.let { withoutName(it, customerName) }
                 ?: LEAVE_AT_DOOR.takeIf { joined.contains(it.lowercase(Locale.US)) },
             gateCode = ParserUtils.extractGateCode(lines),
             updatedAtMs = context.capturedAtMs,
+            stopSinceMs = context.capturedAtMs,
         )
+    }
+
+    /** Notes can be saved with a pin, and the customer's name never is. */
+    internal fun withoutName(notes: String, customerName: String?): String {
+        val first = customerName?.trim()?.substringBefore(' ')?.takeIf { it.length >= 2 } ?: return notes
+        return listOf(customerName.trim(), first).fold(notes) { text, name ->
+            text.replace(Regex("""(?<!\p{L})${Regex.escape(name)}(?!\p{L})""", RegexOption.IGNORE_CASE), "customer")
+        }
     }
 
     /** With several orders in progress, only a store named on this screen is certain. */
@@ -105,7 +122,10 @@ object TripScreenParser {
                 if (match.groupValues[1].startsWith("pick", ignoreCase = true)) TripStage.PICKUP else TripStage.DROPOFF
             dueStage to match.groupValues[2].uppercase(Locale.US)
         }
-        val (dueStage, time) = due.firstOrNull { it.first == stage } ?: due.firstOrNull() ?: return null
+        val (dueStage, time) = due.firstOrNull { it.first == stage } ?: due.firstOrNull()
+            ?: lines.firstNotNullOfOrNull { BY_TIME_LINE_REGEX.find(it.trim()) }
+                ?.let { stage to it.groupValues[1].uppercase(Locale.US) }
+            ?: return null
         return if (dueStage == TripStage.PICKUP) "Pick up by $time" else "Deliver by $time"
     }
 
@@ -153,6 +173,10 @@ object ActiveTripStore {
         if (previous?.copy(updatedAtMs = 0L) != next.copy(updatedAtMs = 0L)) notifyListeners(next)
     }
 
+    /** The delivery the driver is on right now, when its address is known. */
+    fun currentDropOff(nowMs: Long = System.currentTimeMillis()): ActiveTrip? =
+        current(nowMs)?.takeIf { it.stage == TripStage.DROPOFF && it.addressKey != null }
+
     /** Clears the trip. With [platform], only if the trip belongs to that app. */
     @Synchronized
     fun clear(platform: GigPlatform? = null) {
@@ -169,7 +193,7 @@ object ActiveTripStore {
             !differs(previous.address, seen.address) &&
             !differs(previous.customerName, seen.customerName) &&
             !differs(previous.storeName, seen.storeName) &&
-            !differs(previous.addressHash, seen.addressHash) &&
+            sameAddress(previous.addressKey, seen.addressKey) &&
             !differs(previous.nameHash, seen.nameHash)
         if (!sameStop) return seen
         return seen.copy(
@@ -180,14 +204,21 @@ object ActiveTripStore {
             gateCode = seen.gateCode ?: previous.gateCode,
             dueBy = seen.dueBy ?: previous.dueBy,
             payUsd = seen.payUsd ?: previous.payUsd,
-            savedPinId = seen.savedPinId ?: previous.savedPinId,
-            addressHash = seen.addressHash ?: previous.addressHash,
+            addressKey = moreExact(previous.addressKey, seen.addressKey),
             nameHash = seen.nameHash ?: previous.nameHash,
+            stopSinceMs = previous.stopSinceMs,
         )
     }
 
     private fun differs(a: String?, b: String?): Boolean =
         a != null && b != null && !a.equals(b, ignoreCase = true)
+
+    private fun sameAddress(a: String?, b: String?): Boolean =
+        a == null || b == null || DropOffAddress.matches(a, b) || DropOffAddress.matches(b, a)
+
+    /** Later screens may leave out the unit. */
+    private fun moreExact(a: String?, b: String?): String? =
+        listOfNotNull(b, a).maxByOrNull { it.length }
 
     private fun differs(a: Int?, b: Int?): Boolean = a != null && b != null && a != b
 

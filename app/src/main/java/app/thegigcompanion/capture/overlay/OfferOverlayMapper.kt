@@ -2,8 +2,8 @@ package app.thegigcompanion.capture.overlay
 
 import app.thegigcompanion.android.auto.AutoCompanionHelper
 import app.thegigcompanion.android.auto.TierColorKey
+import app.thegigcompanion.android.auto.TripContent
 import app.thegigcompanion.android.data.DoorstepPinRecord
-import app.thegigcompanion.android.data.DoorstepPinStore
 import app.thegigcompanion.android.data.PinContentFilter
 import app.thegigcompanion.capture.OfferEvaluation
 import app.thegigcompanion.capture.OfferSnapshot
@@ -92,25 +92,11 @@ object OfferOverlayMapper {
         return (offerTimeoutSec * 1_000L).coerceIn(MIN_AUTO_DISMISS_MS, MAX_AUTO_DISMISS_MS)
     }
 
+    /** Only the drop-off address counts. A store name would match every offer from that store. */
     fun findMatchingDoorstepPin(
         offer: OfferSnapshot,
         savedPins: List<DoorstepPinRecord>,
-    ): DoorstepPinRecord? {
-        if (savedPins.isEmpty()) return null
-        val candidates = listOfNotNull(offer.dropoffHint, offer.merchantName)
-            .map { DoorstepPinStore.normalizeAddressKey(it) }
-            .filter { it.length >= 4 }
-        if (candidates.isEmpty()) return null
-
-        return savedPins.firstOrNull { pin ->
-            val pinKey = DoorstepPinStore.normalizeAddressKey(pin.addressKey)
-            val pinLabel = pin.label?.let { DoorstepPinStore.normalizeAddressKey(it) }.orEmpty()
-            candidates.any { candidate ->
-                (pinKey.length >= 4 && (candidate.contains(pinKey) || pinKey.contains(candidate))) ||
-                    (pinLabel.length >= 4 && (candidate.contains(pinLabel) || pinLabel.contains(candidate)))
-            }
-        }
-    }
+    ): DoorstepPinRecord? = offer.dropoffHint?.let { TripContent.pinAtAddress(it, savedPins) }
 
     fun buildDoorstepNoteLine(
         offer: OfferSnapshot,

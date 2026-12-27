@@ -7,6 +7,17 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 ### Changed
 - **One Place for IRS Mileage Rates (`MileageRateConfig.kt`):** Offer grades, Settings, and Android Auto now read the rate from one table keyed by country and tax year. The current `$0.76/mi` rate and offer grades do not change. No published 2027 rate was found as of Dec 27, 2026, so the app keeps using the 2026 rate until one is added. Settings now shows which year the rate is for.
 
+## [1.3.0-beta.34] (Build 34) — 2026-12-27
+
+### Changed
+- **Build 34 (`versionCode = 34`, `versionName = "1.3.0"`):** Address-based drop-off pins.
+- **Drop-off Pins Save the Address and Notes (`DropOffAddress.kt`, `PassiveDropOffPinEvaluator.kt`, `ActiveTrip.kt`):** A pin saved during a delivery now keeps the address, unit, gate code, and useful notes, on the phone only. The customer's name is removed, and shared copies never include the gate code.
+- **Pin Alerts Only for the Right Delivery (`ShiftLocationService.kt`, `CarScreenContent.kt`):** A pin shows or speaks only when its address matches the delivery on screen. Being nearby is no longer enough.
+
+### Fixed
+- **No More Restaurant Pins (`GigScreenReaderService.kt`):** "Complete delivery steps" and "Handed order to customer" are buttons that show before you arrive, so seeing them no longer counts as a finished drop-off. Tapping "Handed order to customer" does, the same as taking a photo. Spots where an order was picked up are skipped.
+- **Offer Card Pins (`OfferOverlayMapper.kt`):** A saved pin no longer shows on every offer from the same store.
+
 ## [1.3.0-beta.33] (Build 33) — 2026-12-27
 
 ### Added

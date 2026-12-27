@@ -76,6 +76,19 @@ class CarScreenContentTest {
         assertEquals(match, TripContent.matchingPin(trip(), listOf(pin("9 Other St"), match)))
         assertNull(TripContent.matchingPin(trip(), listOf(pin("100 Sample Canyon Drive", sample = true))))
         assertNull(TripContent.matchingPin(trip(TripStage.PICKUP), listOf(match)))
+        assertNull(TripContent.matchingPin(null, listOf(match)))
+        // Older pins with no address can't be checked, so they stay quiet
+        assertNull(TripContent.matchingPin(trip(), listOf(pin("pinned spot 31 3000 -92 4000"))))
         assertEquals("Gate code 4421 · Leave at door · Your pin: Side stairs", TripContent.notesText(trip(), match))
+    }
+
+    @Test
+    fun savedPin_isOnlyForItsOwnUnit() {
+        val at204 = trip().copy(addressKey = "100 sample canyon dr apt 204")
+        val building = pin("100 Sample Canyon Drive")
+        val unit = pin("100 Sample Canyon Drive #204")
+        assertEquals(unit, TripContent.matchingPin(at204, listOf(building, unit)))
+        assertEquals(building, TripContent.matchingPin(at204, listOf(building, pin("100 sample canyon drive unit 310"))))
+        assertNull(TripContent.matchingPin(trip(), listOf(unit)))
     }
 }
