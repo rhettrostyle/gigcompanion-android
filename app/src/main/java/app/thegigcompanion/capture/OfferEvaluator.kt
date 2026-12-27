@@ -121,7 +121,8 @@ object OfferEvaluator {
                 OfferVerdict.ACCEPT_STRONG to grade
             }
             else -> {
-                if (netPerHour >= 17.5) OfferVerdict.ACCEPT_GOOD to "B" else OfferVerdict.BORDERLINE_CAUTION to "C"
+                val meetsMinDpm = grossPerMile == null || grossPerMile >= safeMinDpm
+                if (netPerHour >= 17.5 && meetsMinDpm) OfferVerdict.ACCEPT_GOOD to "B" else OfferVerdict.BORDERLINE_CAUTION to "C"
             }
         }
 

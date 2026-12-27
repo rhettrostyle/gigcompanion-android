@@ -22,7 +22,7 @@
 - [x] **Stacked orders and new screenshots:** Unassigning an added order keeps the first one. Uber Eats `Confirm` offers, Grubhub delivery codes, and Instacart inactivity cancels are read. Customer addresses are never saved as store names. No schema or flag changes.
 - [ ] **Remaining reader gaps:** Two orders in one offer, Uber Eats `I have the order`, and the Grubhub reassigned notice. See `SCREEN_WORDING_INDEX.md`.
 - [x] **One $/hr estimate with the web app:** `StoreTimes.kt` matches `worker/storeTimes.ts` and shares its test cases. Learns store waits and shopping speed on the phone. New local store `gc_offer_grading`; no database or flag changes.
-- [x] **Four offer colors:** Rainbow (S, A), green (B), yellow (C), red (D, F). No schema or flag changes.
+- [x] **Four offer colors:** Rainbow (S, A), green (B), yellow (C), red (D, F). Green also needs the driver's minimum per mile. No schema or flag changes.
 - [x] **Half pay on canceled orders (Build 29):** DoorDash half pay is added to earnings, using the amount shown or half the offer as an estimate. No schema or flag changes.
 - [ ] **Confirm half pay on a real cancellation:** DoorDash does not publish how it is calculated.
 - [x] **Native Setup walkthrough (Build 30):** `NativeSetupFlow` explains in-app settings and continues in the web app; `Rerun phone setup` and `Rerun native setup` sit together. No schema change.

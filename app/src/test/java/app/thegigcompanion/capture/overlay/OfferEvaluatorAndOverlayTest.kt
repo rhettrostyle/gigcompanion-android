@@ -84,6 +84,11 @@ class OfferEvaluatorAndOverlayTest {
         assertEquals(OverlayTint.GREEN, goodOverlay.tint)
         assertEquals("ACCEPT · B", goodOverlay.verdictBadgeText)
 
+        // Good hourly pay, but only $1 a mile: YELLOW unless the driver's minimum is that low
+        val farOffer = borderlineOffer.copy(payoutUsd = 10.0, miles = 10.0, estimatedMinutes = 20)
+        assertEquals("C", OfferEvaluator.evaluate(farOffer)!!.gradeLetter)
+        assertEquals("B", OfferEvaluator.evaluate(farOffer, minDollarsPerMile = 1.0)!!.gradeLetter)
+
         // 3. RED (Decline / Weak): $3.25 for 8.5 mi, 25 min (sub-IRS)
         val weakOffer = OfferSnapshot(
             platform = GigPlatform.GRUBHUB,
