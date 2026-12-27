@@ -4,6 +4,10 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 
 ## [Unreleased]
 
+### Fixed
+- **Blank Screen After Double-Tap (`TwaLauncherActivity.kt`, `TwaLaunchRecovery.kt`):** The launcher screen now closes once Chrome opens, and a new request always starts a clean one. If Chrome does not open in 4 seconds it retries once, then opens a normal tab.
+- **Menu No Longer Covers the Floating Button (`FloatingButtonGestureController.kt`, `FloatingQuickMenuManager.kt`):** The menu opens beside the button, and the button still works while it is open.
+
 ## [1.3.0-beta.30] (Build 30) — 2026-12-27
 
 ### Added
