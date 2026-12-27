@@ -4,6 +4,11 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 
 ## [Unreleased]
 
+## [1.3.0-beta.28] (Build 28) — 2026-12-27
+
+### Changed
+- **Build 28 (`versionCode = 28`, `versionName = "1.3.0"`):** Cancellation, stacked-order, and screen-reading fixes.
+
 ### Fixed
 - **Added Orders Tracked Separately (`OfferStateTracker.kt`):** Unassigning or finishing one order in a stack no longer loses the other, and a leftover order is never logged as paid.
 - **Customer Addresses Never Saved as Store Names (`ParserUtils.kt`, `DoorDashParser.kt`):** Street addresses are rejected as store names, and details of another stacked order are ignored.
