@@ -35,6 +35,11 @@ listings and help pages is mostly iOS; the Android app can differ.
 | Safety unassign | `You were unassigned from the order to keep you safe from verbal abuse in chat` · `You'll receive half pay, which is $14.00.` | Seen [7] |
 | Canceled (safety) | `This order was canceled` · `Half pay` · `Ratings` `None impacted` | Seen, driver |
 | Canceled (customer issue) | `This order is being canceled due to a customer issue` · `You will receive half pay for this order.` | Seen, driver |
+| After each delivery | `This dash so far` · `$22.15` · `Total online time` `23 min` · `Offers accepted` `1 out of 2` · `This offer` · `DoorDash pay` (heading) · `Base pay` · `Customer tips` · `Continue dashing` | Seen, driver [36] |
+| Another stacked order | Address · `Deliver at 1:47 PM` · `Instructions` · `Order Details` · `Call Store` · `Jump to this task` | Seen, driver [36] |
+| Photo task | `Order food and take photos` · `Est 27 min · 0.69 mi` · `Task instructions` · `Continue to task` · `Directions` | Seen, driver [36] |
+| Dash recap (newer) | `Dash summary` · `$101.67` · `Total online time` · `Offers accepted` `8 out of 36` · `Earnings this week` · `See your Driving Insights` · `Schedule next dash` | Seen, driver [36] |
+| Week detail | `Mar 16–22` · `$1,677.35` · `Active time in California` · `Dash time` · `Completed deliveries` · `Dashes` · `Monday, Mar 16` `$79.75` | Seen, 3 drivers [36] |
 | Dash recap | `Dash Summary` · `$53.00` · `Weekly goal` · `Total online time` `1 hr 2 min` · `Offers accepted` `3 out of 3` · `Done` | Seen [8] |
 | Weekly summary | `Earnings` · `This week` `$82.60` · `Active 9 hrs 46 min` · `Dashed 10 hrs 4 min` · `Earnings history` | Seen [8] |
 | Ratings | `Acceptance rate` · `Completion rate` · `Customer rating` · `On time or early` · `Deliveries last 30 days` · `Lifetime deliveries` | Seen [3] |
@@ -49,6 +54,7 @@ Rule: if a customer or merchant cancels, "it will not affect your completion rat
 | Screen | Wording | Status |
 |---|---|---|
 | Offer | `Delivery` · `Exclusive` · `$12.34` · `Expected tip included` / `Includes expected tip` · `4 min (2.2 mi) total` · store · area · `Accept` | Seen [10] |
+| Offer (`Confirm` button) | `Delivery (2)` · pay · `1 hr 12 min (11.5 mi) total` · store · area · `Confirm` · `X` to close | Seen, UK driver, Android [36] |
 | Navigation | `1.2 miles` street · `4 min` `1.3 mi` · `Pickup Pizza Shop` | Seen [10] |
 | Weekly earnings | `Earnings` · date range · `$645.99` · `Online` `23h 32m` · `Trips` · `Points` · `See details` · `Balance:` · `Cash out` | Seen [10] |
 | Badges | `Exclusive` (with `Accept`) · `Guaranteed` (tip protected) | Guide [23] |
@@ -68,6 +74,8 @@ Rule: if a customer or merchant cancels, "it will not affect your completion rat
 | Batch list | `12 available batches` | Seen [11] |
 | Shopping | `To-Do` · `In Review` · `Done` | Seen [11] |
 | Weekly earnings | `Current balance` · `Batch earnings` · `Batch pay` · `Final tips` · `Pending tips` · `Weekly earnings` · `Current week` | Seen [11][12] |
+| Canceled for inactivity | `Batch canceled due to inactivity` · `This time it won't affect your cancellation rate.` · `Close` · `Find more batches` | Seen, driver, Android [36] |
+| Batch list card | `1 available batch` · `$21.37` · `2 shop and deliver` · `4.3 mi` · `36 items (67 units)` · store · address | Seen, driver, Android [36] |
 | Added order, drop-off, cancel batch, customer canceled, batch summary, ratings | | **Needed** |
 
 ## Grubhub (Grubhub for Drivers)
@@ -83,6 +91,8 @@ Rule: if a customer or merchant cancels, "it will not affect your completion rat
 | Unassign | `There's a problem` > `What's the problem?` > `I can't deliver this order` > `Why can't you deliver this order?` > reason | Guide, screenshot [27] |
 | Canceled | Partial pay may apply before pickup; full offer after pickup. Screen wording unknown | **Needed**; rule [29] |
 | Earnings | `Delivery pay` · `Tips` · `GH contribution` · `Adjustment pay` · `Mission pay` · `Acceptance rate` | Guide, screenshot [27] |
+| Drop-off code | `Delivery code` · `Contact customer` · `ask them for their 2-digit delivery code` · `Can't find the customer?` · `Text` · `Call` · `Enter delivery code` · `There's a problem` | Seen, driver [36] |
+| Violation | `Violation Details` · `Current violations` · `High number of reassignments` · `A significant number of your orders were unassigned in the driver app in the past 7 days.` · `I understand` | Seen, 2 drivers, 2024 [36] |
 | Shopping | `Shopping list` · `To Do` `Pending` `Done` · `Done shopping` · `There's a problem` | Seen [13] |
 | Ratings | Offer Commitment Rate · On-time Arrival at Merchant Rate · Schedule Commitment Rate; levels Partner, Pro, Premier | Text [14] |
 | Added order, drop-off, after an unassign, delivery recap | | **Needed** |
@@ -106,7 +116,6 @@ Rule: if a customer or merchant cancels, "it will not affect your completion rat
 
 A second wording sheet (compiled by Gemini from public reports, without links or dates) was compared
 with this index. Its strings are treated as leads, so a string is CONFIRMED only when an official page or real screenshot also shows it.
-No reader code was changed for this section.
 
 ### Added
 
@@ -116,9 +125,10 @@ No reader code was changed for this section.
 | DoorDash | `Unassign from an order` (before pickup) · `Cancel an order` (after pickup) · `Report customer` | CONFIRMED | [7] |
 | DoorDash | `Contract Violation` entries in the Ratings tab | CONFIRMED | [31] |
 | DoorDash | `Arrived at Store` | PROVISIONAL | Sheet only; the reader already uses it |
-| DoorDash | `This dash so far` recap after a delivery | PROVISIONAL | Sheet only; the reader already uses it with `Continue dashing` |
-| DoorDash | `Jump to this task` before dropping one stacked order | PROVISIONAL | Sheet only |
-| DoorDash | Weekly summary: `DoorDash pay` · `DoorDash tips` · `Other pay` · `Active time` · `Dash time` · `Completed deliveries` · `Dashes` | PROVISIONAL | Sheet only |
+| DoorDash | `This dash so far` recap after a delivery | CONFIRMED | Driver screenshot [36] |
+| DoorDash | `Jump to this task` on another stacked order | CONFIRMED | Driver screenshot [36]. That it is required before unassigning is still PROVISIONAL |
+| DoorDash | Week detail: `Active time` · `Dash time` · `Completed deliveries` · `Dashes` | CONFIRMED | 3 driver screenshots [36] |
+| DoorDash | Week detail, expanded: `DoorDash pay` · `DoorDash tips` · `Other pay` | PROVISIONAL | Sheet, plus a ProductLab picture marked "not an actual DoorDash screen" that says `Customer tips` |
 | Uber Eats | `I have the order` (swipe at pickup) | PROVISIONAL | Official page [32] refuses automated reading; seen only in a search summary |
 | Uber Eats | Traffic cone icon for hazards | PROVISIONAL | Sheet only; Uber confirms hazard reports, not the icon |
 | Uber Eats | Contact: slide up, then phone or chat icon | PROVISIONAL | Sheet only |
@@ -129,6 +139,7 @@ No reader code was changed for this section.
 | Instacart | `Batch Details` title · `Cancel Order` · `Get Help` > `Help with batch` · `Forgot shopper card` | PROVISIONAL | Sheet only |
 | Instacart | `Shopper Arriving` · `Delivery Completed` · `big and bulky` | PROVISIONAL | Sheet only; may be customer-side wording |
 | Grubhub | `your order has been reassigned` | PROVISIONAL | Sheet only |
+| Grubhub | `Enter delivery code` · `There's a problem` at drop-off | CONFIRMED | Driver screenshot [36] |
 | Grubhub | `can't get code` · `customer can't find code` · `can't contact customer` · 3-minute timer | PROVISIONAL | Sheet only |
 | Spark | `Settings` > `Offer Modification Fee Disclosure` | CONFIRMED | [20] |
 
@@ -152,18 +163,31 @@ No reader code was changed for this section.
 | 2 | The sheet says `Guaranteed pay`. Real offer screens show `Guaranteed` or `Guaranteed (incl. tips)`. | `Guaranteed pay` is help-page wording. Keep the screen wording. |
 | 3 | Pickup: `Arrived at Store` (sheet) or `Slide upon arrival` [4]. | Keep both until a screenshot settles it. |
 | 4 | Recap: `This dash so far` (after a delivery) or `Dash Summary` (end of dash) [8]. | Different screens. Keep separate. |
-| 5 | Weekly: `Active time` / `Dash time` (sheet) or `Active 9 hrs 46 min` / `Dashed 10 hrs 4 min` [8]. | Likely the detail view and the overview. Reject both as offers. |
+| 5 | Weekly: `Active time` / `Dash time` (sheet) or `Active 9 hrs 46 min` / `Dashed 10 hrs 4 min` [8]. | Settled: the first is the week detail, the second is the overview. Both are rejected as offers. |
 | 6 | `On-Time Rate` (sheet) or `On time or early` [3]. | Both are real. DoorDash is moving to the new name in pilot areas [35]. |
 | 7 | Grubhub unassign affects Acceptance Rate / Program Level (sheet) or Offer Commitment Rate [14]. | The official FAQ names Offer Commitment Rate; Acceptance rate also shows on the Earnings screen [27]. Do not map either to DoorDash Completion Rate. |
 | 8 | Uber `Star Rating` (sheet) or satisfaction rate (driver guide). | Needs a screenshot. |
 | 9 | Instacart accept control: `Accept` [12] or `Slide to accept` [11]. | Both are supported. |
+| 10 | Grubhub calls an unassign a `reassignment`; too many in 7 days is a violation, and 3 current violations suspend the account. | Warning screen only. It never unassigns an order in the app. |
 
-### Reader gaps this found (not fixed yet)
+### Reader gaps
 
-- **Stacked orders:** the app tracks one accepted offer per platform, so dropping one order of a stack can remove the whole stack.
+Fixed:
+
+- **Added orders:** unassigning or finishing one keeps the other order tracked.
+- **Uber Eats:** offers with a `Confirm` button are read.
+- **Grubhub:** the delivery code screen counts as an active trip.
+- **DoorDash:** another stacked order's address, items, and notes are ignored. A street address is never saved as a store name. Base pay is read under the `DoorDash pay` heading.
+- **Instacart:** `Batch canceled due to inactivity` removes the batch without a penalty.
+- **Offer Check (web):** earnings summaries are rejected instead of graded.
+
+Still open:
+
+- **Two orders in one offer:** they share one pay amount, so unassigning one still removes both. Needs a screenshot from after the unassign.
 - **Uber Eats:** `I have the order` is not read as an active trip.
 - **Grubhub:** `your order has been reassigned` is not read as an unassign.
-- **Offer Check (web):** weekly earnings text can still be graded as an offer. It needs a guard using the weekly summary wording above.
+- **Instacart:** "This time" suggests a later inactivity cancel does count. That wording is unknown.
+- **Uber Eats outside the US:** pay in `£` is not read; only `$` is.
 
 ## Not wired up yet
 
@@ -182,6 +206,7 @@ No reader code was changed for this section.
 | Store listings [10][11][13][16] | Live now, but the pictures can be older (Instacart's shows 2021) |
 | Driver guides | [25] 2021, [24] 2023, [23][26] late 2026 (app vendor blog), [27] undated |
 | DoorDash help articles, Instacart [12][33] | No date shown |
+| Driver screenshots [36] | Grubhub violations 2024. The week details' weekdays fit 2026 (also 2020). Others show no year |
 
 ## Sources
 
@@ -222,3 +247,4 @@ Uber's delivery help pages and Grubhub's support center refuse automated reading
 33. https://company.instacart.com/shoppers/access-batches
 34. https://company.instacart.com/shopper-community/new-updates-and-support-for-the-shopper-community
 35. https://help.doordash.com/en-us/dashers/article/dasher-ratings-explained
+36. Public driver screenshots collected by the project owner, December 27, 2026. Original links not recorded. Names and addresses removed.

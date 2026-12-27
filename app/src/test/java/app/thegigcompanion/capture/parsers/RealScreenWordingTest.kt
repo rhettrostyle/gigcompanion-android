@@ -26,6 +26,103 @@ class RealScreenWordingTest {
     private val spark = SparkParser()
 
     @Test
+    fun doorDash_anotherStackedOrdersDetailsAreIgnored() {
+        val ctx = screen(
+            DD, "100 Sample Canyon Drive", "Deliver at 1:47 PM", "Instructions", "Leave at my door: ring the bell",
+            "Order Details", "Call Store", "Edamame", "Jump to this task",
+        )
+        assertEquals(ScreenState.ACTIVE_TRIP, doorDash.detectScreenState(ctx))
+        assertNull(doorDash.parseScreen(ctx))
+    }
+
+    @Test
+    fun streetAddressesAreNeverStoreNames() {
+        listOf("100 Sample Canyon Drive", "1640 Sample Pkwy, Springfield", "12 Main St NW", "12 Main St. Apt 4").forEach {
+            assertNull(it, ParserUtils.sanitizeMerchantName(it))
+        }
+        listOf("54th Street Grill", "99 Ranch Market", "7 Brew Coffee", "Market 32", "5 Guys", "100 Main Street Cafe").forEach {
+            assertEquals(it, ParserUtils.sanitizeMerchantName(it))
+        }
+    }
+
+    @Test
+    fun doorDash_photoTaskKeepsStoreName() {
+        val ctx = screen(
+            DD, "Order food and take photos", "Est 27 min · 0.69 mi", "Sample Cuisine LLC", "100 S State St, Springfield",
+            "Task instructions", "Order food and take clear photos of the food.", "Continue to task", "Directions",
+        )
+        assertEquals(ScreenState.ACTIVE_TRIP, doorDash.detectScreenState(ctx))
+        assertEquals("Sample Cuisine LLC", doorDash.parseScreen(ctx)?.merchantName)
+    }
+
+    @Test
+    fun doorDash_thisDashSoFarReadsBasePayUnderItsHeading() {
+        val summary = DoorDashCompletionSummaryParser().parse(
+            screen(
+                DD, "\$22.15", "This dash", "This dash so far", "\$22.15", "Total online time", "23 min",
+                "Offers accepted", "1 out of 2", "This offer", "\$22.15", "DoorDash pay", "Base pay", "\$2.15",
+                "Customer tips", "Sample Store", "\$20.00", "Continue dashing",
+            ),
+            isShiftActive = true,
+        )
+        assertEquals(22.15, summary?.offerPayout)
+        assertEquals(2.15, summary?.basePay)
+        assertEquals(20.0, summary?.customerTip)
+    }
+
+    @Test
+    fun doorDash_summariesAreNotOffersOrTrips() {
+        listOf(
+            screen(
+                DD, "Mar 16-22", "\$1,677.35", "Active time in California", "44h 50m", "Dash time", "65h 5m",
+                "Completed deliveries", "150", "Dashes", "Monday, Mar 16", "\$79.75",
+            ),
+            screen(
+                DD, "Dash summary", "\$101.67", "Total online time", "4 hr 11 min", "Offers accepted", "8 out of 36",
+                "Earnings this week", "\$156.25", "See your Driving Insights", "Schedule next dash", "Usually busy",
+            ),
+        ).forEach { assertEquals(ScreenState.OTHER, doorDash.detectScreenState(it)) }
+    }
+
+    @Test
+    fun uberEats_confirmButtonOffer() {
+        val ctx = screen(
+            "com.ubercab.driver", "Delivery (2)", "\$14.03", "1 hr 12 min (11.5 mi) total", "Burrito Bar", "Springfield", "Confirm",
+        )
+        assertEquals(ScreenState.OFFER_CARD, uberEats.detectScreenState(ctx))
+        val offer = uberEats.parseScreen(ctx)
+        assertEquals(14.03, offer?.payoutUsd)
+        assertEquals(72, offer?.estimatedMinutes)
+        assertEquals(2, offer?.stopCount)
+        assertEquals("Burrito Bar", offer?.merchantName)
+        assertEquals(
+            ScreenState.OTHER,
+            uberEats.detectScreenState(screen("com.ubercab.driver", "Cash out \$50.00", "Arrives in 5 min", "Confirm")),
+        )
+    }
+
+    @Test
+    fun grubhub_deliveryCodeIsActiveTripAndViolationsAreIgnored() {
+        val code = screen(
+            GH, "Delivery code", "Contact customer",
+            "Text or call the customer, and ask them for their 2-digit delivery code.", "Text", "Call",
+            "Enter delivery code", "There's a problem",
+        )
+        assertEquals(ScreenState.ACTIVE_TRIP, grubhub.detectScreenState(code))
+        assertNull(grubhub.parseScreen(code))
+        assertEquals(
+            ScreenState.OTHER,
+            grubhub.detectScreenState(
+                screen(
+                    GH, "Violation Details", "Current violations", "High number of reassignments",
+                    "A significant number of your orders were unassigned in the driver app in the past 7 days.",
+                    "I understand", "Back to violations",
+                ),
+            ),
+        )
+    }
+
+    @Test
     fun doorDash_batchedOffer() {
         val ctx = screen(
             DD, "Decline", "High pay order!", "Your high ratings gave you priority for this order.",

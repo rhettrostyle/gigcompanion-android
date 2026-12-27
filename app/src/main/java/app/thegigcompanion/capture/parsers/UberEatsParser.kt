@@ -84,7 +84,9 @@ class UberEatsParser(
         val hasAccept = lines.any { it.equals("accept", ignoreCase = true) || it.equals("match", ignoreCase = true) } ||
             joined.contains("tap to accept") ||
             joined.contains("accept delivery") ||
-            joined.contains("add a delivery")
+            joined.contains("add a delivery") ||
+            // Some offer cards use "Confirm"; require the trip total so other dialogs do not match.
+            (lines.any { it.equals("confirm", ignoreCase = true) } && lines.any { TRIP_TOTAL_REGEX.containsMatchIn(it) })
         val hasOfferHint = joined.contains("incl. expected tip") ||
             joined.contains("includes expected tip") ||
             joined.contains("delivery (") ||
@@ -218,6 +220,7 @@ class UberEatsParser(
 
     companion object {
         private val DELIVERY_PAREN_COUNT_REGEX = Regex("""delivery\s*\(\s*(\d{1,2})\s*\)""", RegexOption.IGNORE_CASE)
+        private val TRIP_TOTAL_REGEX = Regex("""min\s*\([\d.]+\s*(?:mi|km)\)\s*total""", RegexOption.IGNORE_CASE)
         private val MILES_TIME_ONLY_REGEX = Regex(
             """^(?:\(?[\d.]+\s*(?:mi|miles?|min|mins|s|sec|stops?|deliveries)\)?\s*[·•()+-]?\s*)+$""",
             RegexOption.IGNORE_CASE,
@@ -225,6 +228,7 @@ class UberEatsParser(
         private val BOILERPLATE_LABELS = setOf(
             "accept",
             "match",
+            "confirm",
             "decline",
             "exclusive",
             "delivery",

@@ -114,6 +114,8 @@ class DoorDashParser(
         }
 
         val hasActiveTripCue = joined.contains("arrived at store") ||
+            joined.contains(OTHER_TASK_CUE) ||
+            joined.contains("continue to task") ||
             joined.contains("confirm pickup") ||
             joined.contains("complete delivery") ||
             joined.contains("start shopping") ||
@@ -167,6 +169,9 @@ class DoorDashParser(
 
         val lines = ParserUtils.collectLines(context)
         val joinedLower = lines.joinToString(" ").lowercase(Locale.US)
+
+        // Details of a different stacked order: its address, items, and notes are not the current order's.
+        if (state == ScreenState.ACTIVE_TRIP && joinedLower.contains(OTHER_TASK_CUE)) return null
 
         val payoutUsd = ParserUtils.extractPayoutUsd(lines)
         val miles = ParserUtils.extractMiles(lines)
@@ -270,6 +275,7 @@ class DoorDashParser(
     }
 
     companion object {
+        private const val OTHER_TASK_CUE = "jump to this task"
         private val NEW_ORDER_MERCHANT_REGEX = Regex(
             """(?i)(?:new\s+order\s*[:\-]\s*|go\s+to\s+|pickup\s+at\s+|add\s+to\s+(?:your\s+)?route\s*[:·\-]\s*)([^|\n$]+?)(?:\s+for\s+\$|\s*·|\s*\(|$)""",
         )
@@ -304,11 +310,17 @@ class DoorDashParser(
             "store pickup",
             "customer dropoff",
             "customer drop-off",
+            "instructions",
+            "order details",
+            "task instructions",
+            "continue to task",
+            "order food and take photos",
         )
         private val BOILERPLATE_PREFIXES = listOf(
             "guaranteed",
             "total ",
             "deliver by",
+            "deliver at",
             "pick up by",
             "pickup by",
             "est.",

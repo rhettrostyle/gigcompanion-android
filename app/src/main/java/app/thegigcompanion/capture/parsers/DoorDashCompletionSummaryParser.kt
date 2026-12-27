@@ -136,12 +136,13 @@ class DoorDashCompletionSummaryParser {
         labelRegex: Regex,
         excludeRegex: Regex?,
     ): Double? {
-        val anchorIdx = lines.indexOfFirst { line ->
-            labelRegex.containsMatchIn(line) &&
-                (excludeRegex == null || !excludeRegex.containsMatchIn(line))
-        }
-        if (anchorIdx < 0) return null
-        return extractAssociatedCurrency(lines, anchorIdx, allowPreceding = false)
+        // "DoorDash pay" can be a heading with no amount above the real "Base pay" row, so try each match.
+        return lines.indices
+            .filter { i ->
+                labelRegex.containsMatchIn(lines[i]) &&
+                    (excludeRegex == null || !excludeRegex.containsMatchIn(lines[i]))
+            }
+            .firstNotNullOfOrNull { extractAssociatedCurrency(lines, it, allowPreceding = false) }
     }
 
     private fun extractAssociatedCurrency(

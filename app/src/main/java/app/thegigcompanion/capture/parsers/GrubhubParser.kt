@@ -87,6 +87,7 @@ class GrubhubParser(
         }
 
         val hasActiveTripCue = joined.contains("got order") ||
+            joined.contains(DELIVERY_CODE_CUE) ||
             joined.contains("arrived at restaurant") ||
             joined.contains("arrived at diner") ||
             joined.contains("leaving") ||
@@ -120,6 +121,9 @@ class GrubhubParser(
 
         val lines = ParserUtils.joinSplitUnits(ParserUtils.collectLines(context))
         val joinedLower = lines.joinToString(" ").lowercase(Locale.US)
+
+        // The customer's delivery code screen has no store or drop-off notes to save.
+        if (state == ScreenState.ACTIVE_TRIP && joinedLower.contains(DELIVERY_CODE_CUE)) return null
 
         val payoutUsd = ParserUtils.extractPayoutUsd(lines)
         val miles = ParserUtils.extractMiles(lines)
@@ -182,6 +186,7 @@ class GrubhubParser(
     }
 
     companion object {
+        private const val DELIVERY_CODE_CUE = "enter delivery code"
         private val MILES_TIME_ONLY_REGEX = Regex(
             """^(?:\(?[\d.]+\s*(?:mi|miles?|min|mins|s|sec|stops?|orders?)\)?\s*[·•()+-]?\s*)+$""",
             RegexOption.IGNORE_CASE,

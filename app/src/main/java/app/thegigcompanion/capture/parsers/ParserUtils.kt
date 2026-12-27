@@ -83,10 +83,19 @@ internal object ParserUtils {
         return trimmed.lowercase(Locale.US) in BARE_ANDROID_VIEW_CLASSES
     }
 
+    // A line that is only a street address. Customer addresses must never be saved as a store name.
+    private val STREET_ADDRESS_REGEX = Regex(
+        """^\d{1,6}\s+.*\b(?:st|street|ave|avenue|rd|road|dr|drive|ln|lane|blvd|boulevard|ct|court|pkwy|parkway|""" +
+            """hwy(?:\s+\d+)?|highway(?:\s+\d+)?|way|pl|place|cir|circle|ter|terrace|trl|trail|loop)\.?""" +
+            """(?:\s+[nsew]{1,2})?(?:\s*(?:,|#|\b(?:apt|unit|ste|suite)\b).*)?$""",
+        RegexOption.IGNORE_CASE,
+    )
+
     fun sanitizeMerchantName(raw: String?): String? {
         val trimmed = raw?.trim()?.replace(Regex("""\s+"""), " ").orEmpty()
         if (trimmed.length < 2) return null
         if (isAndroidClassOrPackageName(trimmed)) return null
+        if (STREET_ADDRESS_REGEX.matches(trimmed)) return null
         return trimmed.take(64)
     }
 
