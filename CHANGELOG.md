@@ -7,6 +7,21 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 ### Changed
 - **One Place for IRS Mileage Rates (`MileageRateConfig.kt`):** Offer grades, Settings, and Android Auto now read the rate from one table keyed by country and tax year. The current `$0.76/mi` rate and offer grades do not change. No published 2027 rate was found as of Dec 27, 2026, so the app keeps using the 2026 rate until one is added. Settings now shows which year the rate is for.
 
+## [1.3.0-beta.37] (Build 37) — 2026-12-27
+
+### Changed
+- **Build 37 (`versionCode = 37`, `versionName = "1.3.0"`):** Four offer colors, matching $/hr, learned store times, and better DoorDash store names.
+- **Four Offer Colors (`OfferEvaluator.kt`, `OfferOverlayMapper.kt`, `FloatingOfferOverlayManager.kt`, `AutoCompanionHelper.kt`):** Rainbow for S and A offers, green for B, yellow for C, and red for D and F. B offers now say ACCEPT instead of CAUTION, and must pay at least your minimum per mile. Offers below it are yellow, even when the hourly pay is good. Android Auto shows rainbow offers in green, because car screens allow one color.
+
+### Fixed
+- **Same $/hr as Offer Check (`StoreTimes.kt`, `OfferEvaluator.kt`, `OfferGradingStore.kt`):** The offer card now uses your pace, shopping speed, MPG, gas price, wear, and offer minimums from the web app. It used to assume a fixed pace, 28 MPG, $3.35 gas, and $0.10 per mile wear. Wear is now 0 unless you turn it on.
+- **Shopping Orders Looked Too Good (`StoreTimes.kt`):** Shopping time now counts toward $/hr.
+- **DoorDash Store Names Missing or Wrong (`DoorDashParser.kt`, `ParserUtils.kt`):** The store is now read from under the pickup label, or from between the miles and the Accept button. Text above the offer, such as "This dash", "Help", or "High pay for Platinum", is no longer saved as the store. If the store has not loaded yet, it is filled in on the next read.
+- **Customer Names (`DoorDashParser.kt`):** DoorDash drop-off screens are no longer used to guess a missing store name, so a customer's name cannot be saved as one.
+
+### Added
+- **Your Own Store Waits and Shopping Speed (`OfferGradingStore.kt`):** The offer card learns from finished orders: your usual wait after 2 orders at a store, and your seconds per item after 2 shops at a store or 3 anywhere. Item counts are now sent to the web app with finished orders.
+
 ## [1.3.0-beta.36] (Build 36) — 2026-12-27
 
 ### Fixed

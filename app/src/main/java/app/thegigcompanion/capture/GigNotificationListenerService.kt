@@ -4,6 +4,7 @@ import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import app.thegigcompanion.android.data.DoorstepPinStore
+import app.thegigcompanion.android.location.OfferGradingStore
 import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.capture.overlay.FloatingOfferOverlayManager
 import app.thegigcompanion.capture.overlay.OfferOverlayMapper
@@ -73,11 +74,7 @@ class GigNotificationListenerService : NotificationListenerService() {
             return
         }
         val parseReason = AutoCaptureDiagnostics.formatOfferParseReason(offer)
-        val evaluation = OfferEvaluator.evaluate(
-            offer = offer,
-            vehiclePreset = shiftSnapshot.vehiclePreset,
-            wearRatePerMileUsd = ShiftStateStore.getWearRatePerMileUsd(this),
-        )
+        val evaluation = OfferGradingStore.evaluate(this, offer, shiftSnapshot.vehiclePreset)
         if (evaluation == null) {
             AutoCaptureDiagnostics.recordAllowlistedEvent(pkg, "notif", parseReason)
             return

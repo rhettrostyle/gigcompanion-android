@@ -59,6 +59,8 @@ data class BridgedOrderCompletionAction(
     val estimatedMinutes: Int? = null,
     val merchantName: String? = null,
     val storeDwellSec: Int? = null,
+    /** Items on a shopping order. */
+    val itemCount: Int? = null,
     /** Ids of the accepted offers this order replaces, so the web app never counts them as well. */
     val offerIds: List<String> = emptyList(),
 )
@@ -416,6 +418,7 @@ object ShiftPendingActionsStore {
                 estimatedMinutes = incoming.estimatedMinutes ?: prev.estimatedMinutes,
                 merchantName = incoming.merchantName ?: prev.merchantName,
                 storeDwellSec = incoming.storeDwellSec ?: prev.storeDwellSec,
+                itemCount = incoming.itemCount ?: prev.itemCount,
                 offerIds = (prev.offerIds + incoming.offerIds).distinct(),
             )
             list[matchIdx] = merged
@@ -447,6 +450,7 @@ object ShiftPendingActionsStore {
                     if (entry.estimatedMinutes != null && entry.estimatedMinutes > 0) put("estimatedMinutes", entry.estimatedMinutes)
                     if (!entry.merchantName.isNullOrBlank()) put("merchantName", entry.merchantName.take(64))
                     if (entry.storeDwellSec != null && entry.storeDwellSec >= 0) put("storeDwellSec", entry.storeDwellSec)
+                    if (entry.itemCount != null) put("itemCount", entry.itemCount)
                     put("orderCount", entry.orderCount.coerceAtLeast(1))
                     if (entry.offerIds.isNotEmpty()) put("offerIds", JSONArray(entry.offerIds))
                     put("completedAt", entry.completedAt)
@@ -516,6 +520,7 @@ object ShiftPendingActionsStore {
                             estimatedMinutes = estimatedMinutes,
                             merchantName = merchantName,
                             storeDwellSec = storeDwellSec,
+                            itemCount = obj.optInt("itemCount").takeIf { it > 0 },
                             offerIds = obj.optJSONArray("offerIds")?.let { ids ->
                                 (0 until ids.length()).mapNotNull { ids.optString(it).ifBlank { null } }
                             }.orEmpty(),

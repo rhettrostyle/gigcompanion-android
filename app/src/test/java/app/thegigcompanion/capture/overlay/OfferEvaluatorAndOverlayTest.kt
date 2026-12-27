@@ -20,7 +20,7 @@ class OfferEvaluatorAndOverlayTest {
 
     @Test
     fun mapsStrongBorderlineAndWeakEvaluatorVerdictsDirectlyToOverlayTints() {
-        // 1. GREEN (Accept / Strong): $18.00 for 4.0 mi, 20 min
+        // 1. RAINBOW (Accept / Strong): $18.00 for 4.0 mi, 20 min
         val strongOffer = OfferSnapshot(
             platform = GigPlatform.DOORDASH,
             captureSource = CaptureSource.ACCESSIBILITY_TREE,
@@ -38,10 +38,10 @@ class OfferEvaluatorAndOverlayTest {
         )
         assertNotNull(strongEval)
         assertEquals(OfferVerdict.ACCEPT_STRONG, strongEval!!.verdict)
-        assertEquals(TierColorKey.GREEN, strongEval.tierColorKey)
+        assertEquals(TierColorKey.RAINBOW, strongEval.tierColorKey)
 
         val strongOverlay = OfferOverlayMapper.toOverlayState(strongOffer, strongEval)
-        assertEquals(OverlayTint.GREEN, strongOverlay.tint)
+        assertEquals(OverlayTint.RAINBOW, strongOverlay.tint)
         assertTrue(strongOverlay.verdictBadgeText.startsWith("ACCEPT · "))
         assertEquals("$18.00", strongOverlay.payoutText)
         assertEquals("4.0 mi", strongOverlay.milesText)
@@ -50,14 +50,14 @@ class OfferEvaluatorAndOverlayTest {
         assertTrue(strongOverlay.netPerHourText.endsWith("/hr"))
         assertEquals(38_000L, strongOverlay.autoDismissMs)
 
-        // 2. YELLOW (Borderline / Caution): $9.50 for 5.2 mi, 32 min
+        // 2. YELLOW (Borderline / Caution): $9.50 for 5.2 mi, 45 min
         val borderlineOffer = OfferSnapshot(
             platform = GigPlatform.UBER_EATS,
             captureSource = CaptureSource.ACCESSIBILITY_TREE,
             capturedAtMs = 2_000L,
             payoutUsd = 9.50,
             miles = 5.2,
-            estimatedMinutes = 32,
+            estimatedMinutes = 45,
             merchantName = "Panda Express",
         )
         val borderlineEval = OfferEvaluator.evaluate(
@@ -73,6 +73,21 @@ class OfferEvaluatorAndOverlayTest {
         assertEquals(OverlayTint.YELLOW, borderlineOverlay.tint)
         assertTrue(borderlineOverlay.verdictBadgeText.startsWith("CAUTION · "))
         assertEquals(OfferOverlayMapper.DEFAULT_AUTO_DISMISS_MS, borderlineOverlay.autoDismissMs)
+
+        // The same offer in 32 minutes is a good one: GREEN
+        val goodOffer = borderlineOffer.copy(estimatedMinutes = 32)
+        val goodEval = OfferEvaluator.evaluate(goodOffer)!!
+        assertEquals("B", goodEval.gradeLetter)
+        assertEquals(OfferVerdict.ACCEPT_GOOD, goodEval.verdict)
+        assertEquals(OverlayTint.GREEN, OfferOverlayMapper.mapTierColorToTint(goodEval.tierColorKey))
+        val goodOverlay = OfferOverlayMapper.toOverlayState(goodOffer, goodEval)
+        assertEquals(OverlayTint.GREEN, goodOverlay.tint)
+        assertEquals("ACCEPT · B", goodOverlay.verdictBadgeText)
+
+        // Good hourly pay, but only $1 a mile: YELLOW unless the driver's minimum is that low
+        val farOffer = borderlineOffer.copy(payoutUsd = 10.0, miles = 10.0, estimatedMinutes = 20)
+        assertEquals("C", OfferEvaluator.evaluate(farOffer)!!.gradeLetter)
+        assertEquals("B", OfferEvaluator.evaluate(farOffer, minDollarsPerMile = 1.0)!!.gradeLetter)
 
         // 3. RED (Decline / Weak): $3.25 for 8.5 mi, 25 min (sub-IRS)
         val weakOffer = OfferSnapshot(
@@ -101,7 +116,8 @@ class OfferEvaluatorAndOverlayTest {
 
     @Test
     fun exhaustiveVerdictAndTierColorMappingsStayInLockstep() {
-        assertEquals(OverlayTint.GREEN, OfferOverlayMapper.mapVerdictToTint(OfferVerdict.ACCEPT_STRONG))
+        assertEquals(OverlayTint.RAINBOW, OfferOverlayMapper.mapVerdictToTint(OfferVerdict.ACCEPT_STRONG))
+        assertEquals(OverlayTint.GREEN, OfferOverlayMapper.mapVerdictToTint(OfferVerdict.ACCEPT_GOOD))
         assertEquals(OverlayTint.YELLOW, OfferOverlayMapper.mapVerdictToTint(OfferVerdict.BORDERLINE_CAUTION))
         assertEquals(OverlayTint.RED, OfferOverlayMapper.mapVerdictToTint(OfferVerdict.DECLINE_WEAK))
 
@@ -111,8 +127,8 @@ class OfferEvaluatorAndOverlayTest {
 
         // Every tint resolves to a distinct visual palette
         val styles = OverlayTint.entries.map { FloatingOfferOverlayManager.resolveTintStyle(it) }
-        assertEquals(3, styles.map { it.borderColorArgb }.toSet().size)
-        assertEquals(3, styles.map { it.fillColorArgb }.toSet().size)
+        assertEquals(4, styles.map { it.borderColorArgb }.toSet().size)
+        assertEquals(4, styles.map { it.fillColorArgb }.toSet().size)
     }
 
     @Test

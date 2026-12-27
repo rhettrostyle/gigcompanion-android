@@ -27,13 +27,13 @@ class AutoCompanionHelpersTest {
 
     @Test
     fun resolveTierColorKey_mapsGradesAndHourlyFallback() {
-        assertEquals(TierColorKey.GREEN, AutoCompanionHelper.resolveTierColorKey("S", 35.0))
-        assertEquals(TierColorKey.GREEN, AutoCompanionHelper.resolveTierColorKey("A", 24.0))
-        assertEquals(TierColorKey.YELLOW, AutoCompanionHelper.resolveTierColorKey("B", 18.0))
+        assertEquals(TierColorKey.RAINBOW, AutoCompanionHelper.resolveTierColorKey("S", 35.0))
+        assertEquals(TierColorKey.RAINBOW, AutoCompanionHelper.resolveTierColorKey("A", 24.0))
+        assertEquals(TierColorKey.GREEN, AutoCompanionHelper.resolveTierColorKey("B", 18.0))
         assertEquals(TierColorKey.YELLOW, AutoCompanionHelper.resolveTierColorKey("C", 16.0))
         assertEquals(TierColorKey.RED, AutoCompanionHelper.resolveTierColorKey("D", 11.0))
         assertEquals(TierColorKey.RED, AutoCompanionHelper.resolveTierColorKey("F", 6.0))
-        assertEquals(TierColorKey.GREEN, AutoCompanionHelper.resolveTierColorKey(null, 28.0))
+        assertEquals(TierColorKey.RAINBOW, AutoCompanionHelper.resolveTierColorKey(null, 28.0))
         assertEquals(TierColorKey.RED, AutoCompanionHelper.resolveTierColorKey(null, 10.0))
     }
 

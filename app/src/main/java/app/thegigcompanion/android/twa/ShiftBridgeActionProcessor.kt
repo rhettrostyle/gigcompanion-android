@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.core.content.ContextCompat
 import app.thegigcompanion.android.location.NativeGpsFix
 import app.thegigcompanion.android.location.NativeLocationHelper
+import app.thegigcompanion.android.location.OfferGradingStore
 import app.thegigcompanion.android.location.ShiftLocationService
 import app.thegigcompanion.android.location.ShiftPendingActionsStore
 import app.thegigcompanion.android.location.ShiftStateStore
@@ -32,6 +33,7 @@ object ShiftBridgeActionProcessor {
                 quickAction = null,
             )
         }
+        OfferGradingStore.saveFromWeb(context, uri)
         val returnUrl = GigCompanionBridge.resolveSafeReturnUrl(
             uri.getQueryParameter("return_url"),
         )
@@ -111,6 +113,7 @@ object ShiftBridgeActionProcessor {
 
     fun handleNavSettingsUri(context: Context, uri: Uri?): String {
         if (uri == null) return GigCompanionBridge.PWA_APP_URL
+        OfferGradingStore.saveFromWeb(context, uri)
         val returnUrl = GigCompanionBridge.resolveSafeReturnUrl(
             uri.getQueryParameter("return_url"),
         )
