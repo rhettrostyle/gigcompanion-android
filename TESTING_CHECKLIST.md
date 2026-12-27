@@ -43,6 +43,7 @@ under **Shift → Shift Offer Log**. Crop out customer names, addresses, and pho
 - [ ] **On a phone call:** nothing is spoken.
 - [ ] **Read new offers aloud off:** offers are silent, and pin notes still speak.
 - [ ] **Rerun native setup:** go through it, then skip it. Your settings, pins, and shifts are unchanged.
+- [ ] **Android Auto:** does GigCompanion show in your car? Note whether you installed it from the website or Google Play.
 - [ ] **Continue in app (last step):** opens the rest of the walkthrough in GigCompanion.
 
 ## Screenshots we need

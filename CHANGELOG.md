@@ -6,7 +6,7 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 
 ### Added
 - **New Offers Read Aloud (`CapturedOfferAnnouncer.kt`, `CarTtsFormatter.kt`, `ShiftStateStore.kt`):** During a shift, each captured offer is spoken once: app, pay, miles, and grade. On by default, with its own **Read new offers aloud** switch. Stays quiet during phone calls and never reads store or customer details.
-- **Native Setup Walkthrough (`NativeSetupFlow.kt`, `CompanionSettingsActivity.kt`):** Short, skippable steps explain auto-capture, the floating button, the offer card, private pins, and voice, then continue in the main app. Reopen it any time with **Rerun native setup**. Nothing is reset.
+- **Native Setup Walkthrough (`NativeSetupFlow.kt`, `CompanionSettingsActivity.kt`):** Short, skippable steps explain auto-capture, the floating button, the offer card, private pins, voice, and Google Maps with Android Auto, then continue in the main app. Reopen it any time with **Rerun native setup**. Nothing is reset.
 
 ### Changed
 - **Clearer Setup Buttons (`activity_companion_settings.xml`):** "Rerun Initial Setup" is now **Rerun phone setup**, next to **Rerun native setup**.

@@ -18,6 +18,7 @@ enum class NativeSetupStep(
     OFFER_CARD(R.string.native_setup_offer_title, R.string.native_setup_offer_body),
     PRIVATE_PINS(R.string.native_setup_pins_title, R.string.native_setup_pins_body),
     VOICE_ALERTS(R.string.native_setup_voice_title, R.string.native_setup_voice_body),
+    MAPS_AND_AUTO(R.string.native_setup_maps_title, R.string.native_setup_maps_body),
     APP_SETTINGS(R.string.native_setup_app_title, R.string.native_setup_app_body),
 }
 

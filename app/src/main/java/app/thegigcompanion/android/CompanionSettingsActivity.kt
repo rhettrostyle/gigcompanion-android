@@ -1392,6 +1392,9 @@ class CompanionSettingsActivity : AppCompatActivity() {
                     ShiftStateStore.isPinApproachTtsEnabled(this),
                 ) { switchPinApproachTts.isChecked = it }
             }
+            NativeSetupStep.MAPS_AND_AUTO -> if (AndroidOnboardingFlow.isSideloadedBuild(this)) {
+                addText(getString(R.string.native_setup_maps_beta))
+            }
             NativeSetupStep.APP_SETTINGS -> Unit
         }
         return ScrollView(this).apply { addView(container) }

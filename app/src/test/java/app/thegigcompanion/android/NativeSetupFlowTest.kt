@@ -47,6 +47,15 @@ class NativeSetupFlowTest {
     }
 
     @Test
+    fun androidAutoStepWarnsBetaInstallsWithoutSendingThemToUnknownSources() {
+        assertTrue(NativeSetupStep.MAPS_AND_AUTO in NativeSetupStep.entries)
+        val strings = moduleFile("src/main/res/values/strings.xml").readText()
+        assertTrue(strings.contains("native_setup_maps_beta"))
+        // Google: the "Unknown sources" option does not apply to Car App Library apps
+        assertFalse(strings.contains("Unknown sources", ignoreCase = true))
+    }
+
+    @Test
     fun startingNativeSetupNeverClearsSavedState() {
         val activity = moduleFile(
             "src/main/java/app/thegigcompanion/android/CompanionSettingsActivity.kt",

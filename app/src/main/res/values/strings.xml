@@ -104,6 +104,9 @@
     <string name="native_setup_voice_title">Voice and notifications</string>
     <string name="native_setup_voice_body">Reads each new offer once: pay, miles, and grade. Also reads your pin notes as you get close. Switch off Voice alerts to stop all speech.\n\nOffer Notifications is different: it lets GigCompanion read alerts from your gig apps.</string>
     <string name="native_setup_voice_switch">Voice alerts</string>
+    <string name="native_setup_maps_title">Maps and Android Auto</string>
+    <string name="native_setup_maps_body">Set your gig apps to use Google Maps for directions. Look for Navigation in each app\'s settings.\n\nIn the car, Android Auto shows your shift and saved pins. Tap a pin for Google Maps directions.</string>
+    <string name="native_setup_maps_beta">You have the beta from our website. Android Auto may only show GigCompanion once you install it from Google Play. Google Maps still works in your car.</string>
     <string name="native_setup_app_title">Offers, gas, and ratings</string>
     <string name="native_setup_app_body">Your offer minimums, gas costs, and Status Cushion are in the main app. Continue there to finish.</string>
     <string name="perm_status_on">ON</string>
