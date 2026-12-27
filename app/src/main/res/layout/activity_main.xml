@@ -21,7 +21,7 @@
         android:scaleType="centerInside"
         android:src="@drawable/ic_settings_gear" />
 
-    <!-- Centered Minimal Welcome Screen: Logo + Greeting + Single Start Driving CTA -->
+    <!-- Centered Minimal Welcome Screen: Logo + Greeting + Start Driving CTA + Discord link -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -75,6 +75,20 @@
             android:textStyle="bold"
             app:backgroundTint="@color/gc_emerald"
             app:cornerRadius="14dp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnJoinDiscord"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:minHeight="48dp"
+            android:text="@string/cta_join_discord"
+            android:textAllCaps="false"
+            android:textColor="@color/gc_text_primary"
+            android:textSize="14sp"
+            app:cornerRadius="14dp"
+            app:strokeColor="@color/gc_surface_border" />
 
         <TextView
             android:id="@+id/tvNoGigAppLoginNote"
