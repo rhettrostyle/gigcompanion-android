@@ -247,7 +247,7 @@ class StoreDwellAndUnassignTest {
             stableKey = "dd_wingstop",
             storeDwellSec = 660,
         )
-        val fragment = GigCompanionBridge.buildShiftFragment(
+        val fragment = GigCompanionBridge.buildNativeShiftFragmentString(
             snapshot = ShiftSnapshot(
                 isActive = true,
                 shiftId = "shift_1",
@@ -267,6 +267,7 @@ class StoreDwellAndUnassignTest {
                 vehiclePreset = SimpleVehiclePreset.GAS_CAR,
                 activeOffer = null,
             ),
+            backgroundGpsRunning = true,
             pendingAcceptedOffers = listOf(unassignOffer),
             pendingCompletedOrders = listOf(completion),
         )
