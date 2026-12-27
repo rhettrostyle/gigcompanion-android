@@ -4,7 +4,7 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 
 ## [Unreleased]
 
-## [1.3.0-beta.27] (Build 27) — Unpublished
+## [1.3.0-beta.27] (Build 27) — 2026-12-27
 
 ### Changed
 - **Build 27 (`versionCode = 27`, `versionName = "1.3.0"`):** First build to include store wait-time and unassign detection.
