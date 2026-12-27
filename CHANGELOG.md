@@ -7,6 +7,7 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 ### Fixed
 - **Canceled Orders No Longer Lower Completion Rate (`OfferStateTracker.kt`):** Orders canceled by the customer, store, or app are removed without a penalty, including DoorDash's "is being canceled due to a customer issue" screen.
 - **Worry-Free & Missed Unassigns (`OfferStateTracker.kt`):** Recognizes DoorDash's long-wait "Worry-free unassign with no pay" option. Returning to the searching screen within a minute of "Confirm your unassign" now logs an unassign instead of a paid delivery.
+- **Offer Reading Matched to Real Screens (`capture/parsers`):** DoorDash priority offers keep the real store name instead of "High pay order!". Instacart "Slide to accept" batches are read. Grubhub miles and minutes are read when shown on separate lines. Uber Eats "Expected tip included" is no longer taken as a store name. More Spark and DoorDash drop-off steps count as an active trip.
 
 ## [1.3.0-beta.27] (Build 27) — 2026-12-27
 

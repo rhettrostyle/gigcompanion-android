@@ -70,8 +70,10 @@ class InstacartParser(
 
         val hasAccept = lines.any { it.equals("accept", ignoreCase = true) } ||
             joined.contains("accept batch") ||
+            joined.contains("slide to accept") ||
             joined.contains("hide batch")
         val hasBatchOfferCue = joined.contains("batch pay") ||
+            joined.contains("batch earnings") ||
             joined.contains("available batches") ||
             joined.contains("heavy pay") ||
             joined.contains("shop and deliver") ||
@@ -218,6 +220,7 @@ class InstacartParser(
                 lower !in BOILERPLATE_LABELS &&
                 BOILERPLATE_PREFIXES.none { lower.startsWith(it) } &&
                 !STATS_ONLY_REGEX.matches(trimmed) &&
+                !lower.contains("full service order") &&
                 ParserUtils.extractGateCode(listOf(trimmed)) == null &&
                 trimmed.any { it.isLetter() }
         }?.let { ParserUtils.sanitizeMerchantName(it) }
@@ -236,6 +239,8 @@ class InstacartParser(
         private val BOILERPLATE_LABELS = setOf(
             "accept",
             "accept batch",
+            "slide to accept",
+            "earnings estimate",
             "hide batch",
             "instacart",
             "available batches",

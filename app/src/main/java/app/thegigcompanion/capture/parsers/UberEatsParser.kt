@@ -244,6 +244,7 @@ class UberEatsParser(
         private val BOILERPLATE_PREFIXES = listOf(
             "incl",
             "includes ",
+            "expected tip",
             "delivery (",
             "tap to ",
             "total ",

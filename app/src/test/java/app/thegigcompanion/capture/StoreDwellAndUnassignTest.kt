@@ -483,6 +483,37 @@ class StoreDwellAndUnassignTest {
         assertEquals(OfferOutcome.COMPLETED, event?.outcome)
     }
 
+    @Test
+    fun offerStateTracker_doorDashNoPayUnassignThatProtectsRatingIsNotPenalized() {
+        val tracker = newTracker()
+        acceptWingstop(tracker)
+        assertNull(
+            readDoorDash(
+                tracker, 2_600_000L,
+                "Order has long wait time", "Resolution options", "Select from the options below",
+                "Unassign with no pay", "Your Completion Rate will not be affected.",
+                "You won\u2019t receive merchant delay pay", "Unassign order",
+            ),
+        )
+        val event = readDoorDash(tracker, 2_610_000L, "Looking for offers")
+        assertEquals(OfferOutcome.UNASSIGNED, event?.outcome)
+        assertEquals(false, event?.unassignPenalized)
+    }
+
+    @Test
+    fun offerStateTracker_safetyUnassignIsNotPenalized() {
+        val tracker = newTracker()
+        acceptWingstop(tracker)
+        val event = readDoorDash(
+            tracker, 2_600_000L,
+            "SafeDash", "You were unassigned from the order to keep you safe from verbal abuse in chat",
+            "Your Dasher ratings, such as completion rate, will not be impacted.",
+            "Your pay", "You\u2019ll receive half pay, which is $14.00.", "Got it",
+        )
+        assertEquals(OfferOutcome.UNASSIGNED, event?.outcome)
+        assertEquals(false, event?.unassignPenalized)
+    }
+
     private companion object {
         val CONFIRM_UNASSIGN_SCREEN = arrayOf(
             "Confirm your unassign", "You would be unassigning from:", "3 items",

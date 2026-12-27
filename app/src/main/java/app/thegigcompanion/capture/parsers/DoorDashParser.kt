@@ -89,6 +89,9 @@ class DoorDashParser(
             return ScreenState.IDLE_WAITING
         }
 
+        // "Earn by time" explainer: shows "Accept" and dollar amounts but is not an offer.
+        if (joined.contains("guaranteed active hourly rate")) return ScreenState.OTHER
+
         val hasAccept = lines.any { it.equals("accept", ignoreCase = true) } ||
             joined.contains("accept order") ||
             joined.contains("accept offer") ||
@@ -124,6 +127,9 @@ class DoorDashParser(
             joined.contains("delivery instructions") ||
             joined.contains("leave at my door") ||
             joined.contains("leave at door") ||
+            joined.contains("leave it at the door") ||
+            joined.contains("no-contact delivery") ||
+            joined.contains("handed order directly to customer") ||
             joined.contains("hand it to me") ||
             (joined.contains("directions") && !hasAccept && !hasDecline)
 
@@ -293,6 +299,11 @@ class DoorDashParser(
             "red card required",
             "looking for orders",
             "looking for offers",
+            "pickup",
+            "restaurant pickup",
+            "store pickup",
+            "customer dropoff",
+            "customer drop-off",
         )
         private val BOILERPLATE_PREFIXES = listOf(
             "guaranteed",
@@ -307,6 +318,9 @@ class DoorDashParser(
             "add to ",
             "on your route",
             "high-paying",
+            "high paying order",
+            "high pay order",
+            "additional ",
             "platinum",
             "gold ",
             "silver ",

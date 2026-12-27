@@ -899,7 +899,9 @@ class OfferStateTracker(
     }
 
     private fun hasUnassignConfirmScreen(context: ScreenReadContext): Boolean =
-        ParserUtils.collectLines(context).any { it.equals("confirm your unassign", ignoreCase = true) }
+        ParserUtils.collectLines(context).any {
+            it.equals("confirm your unassign", ignoreCase = true) || it.equals("unassign order", ignoreCase = true)
+        }
 
     /** True only when a line states that the order was, or is being, canceled. */
     private fun hasCancellationConfirmation(context: ScreenReadContext): Boolean =
@@ -979,7 +981,7 @@ class OfferStateTracker(
         // DoorDash renders "Worry-free" with different dash characters across screens.
         private val WORRY_FREE_CUE_REGEX = Regex(
             "worry[-\u2010-\u2015\\s]free unassign|" +
-                "completion rate (?:will not|won['\u2019]t) be affected",
+                "(?:completion rate|ratings),? (?:will not|won['\u2019]t) be (?:affected|impacted)",
             RegexOption.IGNORE_CASE,
         )
 
@@ -1011,7 +1013,7 @@ class OfferStateTracker(
             ),
             Regex(
                 "(?:you(?:['\u2019]ve| have| were| are)(?: been)? )?(?:successfully )?unassigned" +
-                    "(?: from (?:this|the|your) (?:order|delivery))?(?:[.!].*)?",
+                    "(?: from (?:this|the|your) (?:order|delivery))?(?: to keep you safe [^?]+)?(?:[.!].*)?",
                 RegexOption.IGNORE_CASE,
             ),
         )

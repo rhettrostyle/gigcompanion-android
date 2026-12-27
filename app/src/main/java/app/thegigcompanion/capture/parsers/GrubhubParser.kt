@@ -118,7 +118,7 @@ class GrubhubParser(
         val state = detectScreenState(context)
         if (state != ScreenState.OFFER_CARD && state != ScreenState.ACTIVE_TRIP) return null
 
-        val lines = ParserUtils.collectLines(context)
+        val lines = ParserUtils.joinSplitUnits(ParserUtils.collectLines(context))
         val joinedLower = lines.joinToString(" ").lowercase(Locale.US)
 
         val payoutUsd = ParserUtils.extractPayoutUsd(lines)
@@ -193,6 +193,8 @@ class GrubhubParser(
             "reject offer",
             "decline",
             "grubhub",
+            "food delivery",
+            "tasks",
             "grubhub driver",
             "new offer",
             "offer commitment",

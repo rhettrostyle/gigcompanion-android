@@ -17,6 +17,8 @@
 - [x] **Auto-Detected Unassigns Update Completion Rate (Build 27):** Penalized unassigns lower it and worry-free ones never do; the calculation runs in the web cockpit (`applyNativeUnassignsToTierMap`).
 
 - [x] **Cancellation & Unassign Accuracy (needs next build):** Canceled orders never lower Completion Rate; DoorDash worry-free and confirm-unassign screens are recognized.
+- [x] **Screen Wording Index:** Real app wording by platform, with sources and missing screens, in `SCREEN_WORDING_INDEX.md`; covered by `RealScreenWordingTest.kt`.
+- [ ] **Driver screenshots needed:** See the **Needed** rows in `SCREEN_WORDING_INDEX.md` (mainly Uber Eats, Grubhub, and Instacart).
 - [ ] **Half pay on canceled orders:** Canceled orders are logged with $0; DoorDash can still pay half.
 
 ## Upcoming Milestones (v1.4+)

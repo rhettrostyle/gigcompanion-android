@@ -97,6 +97,12 @@ class SparkParser(
             joined.contains("confirm pickup") ||
             joined.contains("start delivery") ||
             joined.contains("complete delivery") ||
+            joined.contains("at drop-off location") ||
+            joined.contains("confirm drop-off") ||
+            joined.contains("complete drop-off") ||
+            joined.contains("start scanning") ||
+            joined.contains("done shopping") ||
+            joined.contains("left the store") ||
             joined.contains("scan barcode") ||
             joined.contains("parking bay") ||
             joined.contains("bay #") ||
