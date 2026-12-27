@@ -3,7 +3,7 @@
 > **Sync Policy:** Kept in sync with `gigcompanion/ROADMAP.md` and `GEMINI.md` on every engineering milestone.
 
 ## Live System Snapshot
-- **Package & Target:** `app.thegigcompanion.android` · API 36 (Android 16) / Min SDK 26 · `v1.3.0` (Build 35).
+- **Package & Target:** `app.thegigcompanion.android` · API 36 (Android 16) / Min SDK 26 · `v1.3.0` (Build 36).
 - **Onboarding & Navigation Parity:** 4-step `AndroidOnboardingFlow` (`RESTRICTED_SETTINGS` [sideloaded Android 13+ only] → `OVERLAY_AND_ACCESSIBILITY` → `LOCATION_AND_BATTERY` → `IN_APP_SETTINGS_HANDOFF`) wired to `CompanionSettingsActivity`, `ShiftStateStore`, `GigCompanionBridge`, and the floating bubble Google Maps double-tap toggle (`com.google.android.apps.maps` in `<queries>`).
 - **Single Source of Truth Permissions:** All permission-requiring features register in `FeaturePermissionRegistry.DEFAULT_SPECS` so in-app Settings (`gigcompanion://gc-permissions`) and **Rerun phone setup** (`gigcompanion://gc-rerun-setup`) stay in sync.
 - **Future-Proofing, Internationalization & B2B Data Rules (Permanent):** All new native features, parsers, storage models, and UI screens must stay i18n-ready (no hardcoded `$`/`mi`/`mpg`/`USD`, canonical metric or unit-paired storage, centralized Android string resources), keep read-only offer parsers modular and keyed by `platform_id` and tax/mileage rules keyed by `country_code`, strictly separate PII from k-anonymous operational telemetry (supporting one-click Export/Delete for GDPR/CCPA), preserve nullable `org_id`/`fleet_id` hooks and server-driven tier/regional flags (`free`/`pro`/`fleet`), keep active-driving & double-tap navigation toggles free of intrusive ads, and maintain Web + Android onboarding parity (see `GEMINI.md`).
@@ -33,7 +33,7 @@
 - [ ] **Drop-off wording for other apps:** Only DoorDash screens have been seen. Others may show no stop until we have screenshots.
 - [x] **Discord link on the Welcome screen:** Next build. No schema change.
 - [x] **Address-based drop-off pins (Build 34):** Saves address, unit, gate code, and notes on the phone. Alerts need an address match. No schema change. Older pins with no address stay saved but quiet.
-- [x] **Quiet pins and earnings fix (next build):** Pins save silently and alert only on an address match. Each delivery is paid once, and declined add-ons stay declined. No schema or flag changes.
+- [x] **Quiet pins and earnings fix (Build 36):** Pins save silently and alert only on an address match. Each delivery is paid once, and declined add-ons stay declined. No schema or flag changes.
 - [ ] **Check earnings on a real dash:** Compare the shift total with DoorDash's "This dash" after a dash with a declined add-on.
 - [ ] **Try drop-off pins on real deliveries:** Confirm no restaurant pins, one pin per address, and an alert on a repeat delivery.
 - [x] **Recordable offer speech (Build 33):** New local setting `recordable_offer_tts_enabled`, off by default. No schema change. Needs an on-phone test with a screen recorder.
