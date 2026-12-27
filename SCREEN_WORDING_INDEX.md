@@ -5,6 +5,7 @@ match real wording. Last checked: **December 27, 2026**.
 
 - **Seen** = transcribed from a screenshot (help page, store listing, or a driver).
 - **Text** = named in the app's own help page; the full screen was not shown.
+- **Guide** = from a driver blog; may be older than the current app.
 - **Needed** = no reliable source yet. Do not guess; get a driver screenshot.
 
 Never add customer names, addresses, or phone numbers here. Seen and Text wording from store
@@ -33,6 +34,8 @@ listings and help pages is mostly iOS; the Android app can differ.
 | After `Confirm Unassign` | | **Needed** |
 | Store-canceled order | | **Needed** |
 
+Rule: if a customer or merchant cancels, "it will not affect your completion rate" [30].
+
 ## Uber Eats (Uber Driver)
 
 | Screen | Wording | Status |
@@ -40,7 +43,13 @@ listings and help pages is mostly iOS; the Android app can differ.
 | Offer | `Delivery` · `Exclusive` · `$12.34` · `Expected tip included` / `Includes expected tip` · `4 min (2.2 mi) total` · store · area · `Accept` | Seen [10] |
 | Navigation | `1.2 miles` street · `4 min` `1.3 mi` · `Pickup Pizza Shop` | Seen [10] |
 | Weekly earnings | `Earnings` · date range · `$645.99` · `Online` `23h 32m` · `Trips` · `Points` · `See details` · `Balance:` · `Cash out` | Seen [10] |
-| Added order, Trip Radar, pickup, drop-off, cancel, canceled by customer or store, trip recap, Uber Eats Pro ratings | | **Needed** |
+| Badges | `Exclusive` (with `Accept`) · `Guaranteed` (tip protected) | Guide [23] |
+| Trip Radar | `Trip Radar` · `New Offers` · `Radar` · `$4.05` · `includes expected tip` · `33 min (5.0 mi) total` · `All caught up`; button `Match` | Guide, 2023 screenshot [24], [23] |
+| Pickup / drop-off | `Navigate` · `Start Trip` · `Complete Trip` (swipe) | Guide, 2021 [25] |
+| Cancel reason | `Excessive wait time` | Guide [26] |
+| Canceled by customer or store | A pop-up appears; exact wording unknown | **Needed** |
+| Ratings | Acceptance rate and cancellation rate, last 100 requests; Trip Radar does not count toward acceptance | Guide [23] |
+| Added order, drop-off steps, trip recap | | **Needed** |
 
 ## Instacart (Shopper)
 
@@ -59,9 +68,16 @@ listings and help pages is mostly iOS; the Android app can differ.
 |---|---|---|
 | Offer | `Reject` · `Food delivery` · store · `$18.78` · `$13.58 + $5.20 tip` · `2.1` `miles` · `34` `minutes` · `$8.94` `per mile` · `Accept` `:57` | Seen [13] |
 | Waiting | `Tasks` · `Taking offers` · `No upcoming tasks` | Seen [13] |
+| Offer (other layout) | `New offer` · store · address · `8 mi total` `$9.68` · `Accept offer` · `Reject offer` | Guide, screenshot [27] |
+| Reject reasons | `Offer is just too low` · `Offer too low for distance` · `Delivery address too far` · `I'm on another job` | Guide, screenshot [27] |
+| Go online / offline | `Ready to deliver?` · `Done for now?` · `Unavailable` · `Taking offers` | Guide, screenshot [27] |
+| Pickup | `Arrived` · `Get order` · `Leaving` · `There's a problem` | Text [28]; Guide, screenshot [27] |
+| Unassign | `There's a problem` > `What's the problem?` > `I can't deliver this order` > `Why can't you deliver this order?` > reason | Guide, screenshot [27] |
+| Canceled | Partial pay may apply before pickup; full offer after pickup. Screen wording unknown | **Needed**; rule [29] |
+| Earnings | `Delivery pay` · `Tips` · `GH contribution` · `Adjustment pay` · `Mission pay` · `Acceptance rate` | Guide, screenshot [27] |
 | Shopping | `Shopping list` · `To Do` `Pending` `Done` · `Done shopping` · `There's a problem` | Seen [13] |
 | Ratings | Offer Commitment Rate · On-time Arrival at Merchant Rate · Schedule Commitment Rate; levels Partner, Pro, Premier | Text [14] |
-| Added order, pickup, drop-off, unassign, canceled, recap, weekly earnings | | **Needed** |
+| Added order, drop-off, after an unassign, delivery recap | | **Needed** |
 
 ## Walmart Spark
 
@@ -110,3 +126,11 @@ Uber's delivery help pages and Grubhub's support center refuse automated reading
 20. https://sparkdriverapp-walmart.helpdocs.io/l/en/article/vm7xk7sft5-canceling-trips-and-trip-updates
 21. https://sparkdriverapp-walmart.helpdocs.io/l/en/article/7umrkeyi67-returning-an-order
 22. https://sparkdriverapp-walmart.helpdocs.io/l/en/article/m42drex3qj-navigating-the-earnings-tab
+23. https://www.driverpal.app/blog/read-uber-eats-offer-card/
+24. https://financialpanther.com/uber-eats-trip-radar/
+25. https://www.courierhacker.com/food-delivery/complete-guide-on-how-to-deliver-with-uber-eats/
+26. https://www.driverpal.app/blog/paid-for-cancelled-delivery-order/
+27. https://www.yourgigeconomist.com/grubhub-drivers.html
+28. https://driver.grubhub.com/delivery-app/
+29. https://driver.grubhub.com/faq/
+30. https://help.doordash.com/en-us/dashers/article/time-earnings-mode

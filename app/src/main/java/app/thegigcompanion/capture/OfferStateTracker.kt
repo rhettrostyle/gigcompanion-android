@@ -900,7 +900,7 @@ class OfferStateTracker(
 
     private fun hasUnassignConfirmScreen(context: ScreenReadContext): Boolean =
         ParserUtils.collectLines(context).any {
-            it.equals("confirm your unassign", ignoreCase = true) || it.equals("unassign order", ignoreCase = true)
+            it.replace('\u2019', '\'').lowercase(Locale.US) in UNASSIGN_CONFIRM_SCREEN_LINES
         }
 
     /** True only when a line states that the order was, or is being, canceled. */
@@ -977,6 +977,13 @@ class OfferStateTracker(
         const val MIN_IDLE_COMPLETION_ELAPSED_MS = 120_000L
         const val MAX_STORE_DWELL_SEC = 7_200
         const val UNASSIGN_TO_IDLE_WINDOW_MS = 60_000L
+
+        // Last screen before an unassign goes through: DoorDash (two versions), then Grubhub.
+        private val UNASSIGN_CONFIRM_SCREEN_LINES = setOf(
+            "confirm your unassign",
+            "unassign order",
+            "why can't you deliver this order?",
+        )
 
         // DoorDash renders "Worry-free" with different dash characters across screens.
         private val WORRY_FREE_CUE_REGEX = Regex(

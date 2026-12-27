@@ -514,6 +514,29 @@ class StoreDwellAndUnassignTest {
         assertEquals(false, event?.unassignPenalized)
     }
 
+    @Test
+    fun offerStateTracker_grubhubCannotDeliverThenTasksIsUnassignedNotCompleted() {
+        val tracker = newTracker()
+        fun read(atMs: Long, vararg texts: String) = tracker.onScreenRead(
+            ScreenReadContext(
+                packageName = GigPlatform.GRUBHUB.packageName,
+                capturedAtMs = atMs,
+                visibleTexts = texts.toList(),
+            ),
+            isShiftActive = true,
+        )
+        read(2_000_000L, "New offer", "Corner Cafe", "8 mi total", "$9.68", "Accept offer", "Reject offer")
+        assertEquals(
+            OfferOutcome.ACCEPTED,
+            read(2_005_000L, "Restaurant", "Order", "Get order", "Leaving", "There's a problem")?.outcome,
+        )
+        assertNull(read(2_300_000L, "Why can't you deliver this order?", "Distance is too far", "My block has ended"))
+        assertEquals(
+            OfferOutcome.UNASSIGNED,
+            read(2_310_000L, "Tasks", "Taking offers", "No upcoming tasks")?.outcome,
+        )
+    }
+
     private companion object {
         val CONFIRM_UNASSIGN_SCREEN = arrayOf(
             "Confirm your unassign", "You would be unassigning from:", "3 items",

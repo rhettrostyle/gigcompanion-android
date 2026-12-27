@@ -136,6 +136,26 @@ class RealScreenWordingTest {
     }
 
     @Test
+    fun uberEats_guaranteedBadgeIsNotTheStore() {
+        val ctx = screen(
+            UE, "Delivery", "Exclusive", "Guaranteed", "$9.00", "22 min (5.4 mi) total", "Pizza Shop", "Accept",
+        )
+        assertEquals("Pizza Shop", uberEats.parseScreen(ctx)?.merchantName)
+    }
+
+    @Test
+    fun uberEats_tripRadarMatchCard() {
+        val ctx = screen(
+            UE, "Trip Radar", "New Offers", "Delivery", "Radar", "$4.05", "includes expected tip",
+            "33 min (5.0 mi) total", "Corner Bar Room", "Match",
+        )
+        val offer = uberEats.parseScreen(ctx)
+        assertEquals(4.05, offer?.payoutUsd)
+        assertEquals(5.0, offer?.miles)
+        assertEquals("Corner Bar Room", offer?.merchantName)
+    }
+
+    @Test
     fun uberEats_weeklyEarningsIsNotAnOffer() {
         val ctx = screen(
             UE, "Earnings", "Feb 4 - Feb 10", "$645.99", "Online", "23h 32m", "Trips", "54", "Points", "73",
@@ -199,6 +219,28 @@ class RealScreenWordingTest {
         assertEquals(2.1, offer?.miles)
         assertEquals(34, offer?.estimatedMinutes)
         assertEquals("Mario's Uptown Pizza", offer?.merchantName)
+    }
+
+    @Test
+    fun grubhub_acceptOfferLayout() {
+        val ctx = screen(
+            GH, "New offer", "Corner Cafe", "12 Main St, Springfield", "8 mi total | $9.68",
+            "Accept offer", "Reject offer",
+        )
+        val offer = grubhub.parseScreen(ctx)
+        assertEquals(9.68, offer?.payoutUsd)
+        assertEquals(8.0, offer?.miles)
+        assertEquals("Corner Cafe", offer?.merchantName)
+    }
+
+    @Test
+    fun grubhub_earningsIsNotAnOfferOrCompletedOrder() {
+        val ctx = screen(
+            GH, "Earnings", "Delivery pay", "$2.00", "Tips", "$4.76", "GH contribution", "$0.00",
+            "Adjustment pay", "$0.00", "Mission pay", "$0.00", "Acceptance rate", "25%",
+        )
+        assertNull(grubhub.parseScreen(ctx))
+        assertNull(grubhub.parseCompletionSummary(ctx, true))
     }
 
     @Test
