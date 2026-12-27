@@ -5,8 +5,13 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 ## [Unreleased]
 
 ### Fixed
+- **Same $/hr as Offer Check (`StoreTimes.kt`, `OfferEvaluator.kt`, `OfferGradingStore.kt`):** The offer card now uses your pace, shopping speed, MPG, gas price, wear, and offer minimums from the web app. It used to assume a fixed pace, 28 MPG, $3.35 gas, and $0.10 per mile wear. Wear is now 0 unless you turn it on.
+- **Shopping Orders Looked Too Good (`StoreTimes.kt`):** Shopping time now counts toward $/hr.
 - **DoorDash Store Names Missing or Wrong (`DoorDashParser.kt`, `ParserUtils.kt`):** The store is now read from under the pickup label, or from between the miles and the Accept button. Text above the offer, such as "This dash", "Help", or "High pay for Platinum", is no longer saved as the store. If the store has not loaded yet, it is filled in on the next read.
 - **Customer Names (`DoorDashParser.kt`):** DoorDash drop-off screens are no longer used to guess a missing store name, so a customer's name cannot be saved as one.
+
+### Added
+- **Your Own Store Waits and Shopping Speed (`OfferGradingStore.kt`):** The offer card learns from finished orders: your usual wait after 2 orders at a store, and your seconds per item after 2 shops at a store or 3 anywhere. Item counts are now sent to the web app with finished orders.
 
 ## [1.3.0-beta.36] (Build 36) — 2026-12-27
 

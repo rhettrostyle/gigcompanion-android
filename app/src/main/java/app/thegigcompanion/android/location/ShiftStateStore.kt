@@ -159,7 +159,7 @@ object ShiftStateStore {
     private const val KEY_NAVIGATION_MODE = "navigation_mode_v1"
     private const val KEY_BUBBLE_MAPS_TOGGLE_ENABLED = "bubble_maps_toggle_enabled_v1"
     private const val KEY_LOCAL_DISPLAY_NAME = "local_display_name"
-    const val DEFAULT_WEAR_RATE_PER_MILE_USD = 0.10
+    const val DEFAULT_WEAR_RATE_PER_MILE_USD = 0.0
     private const val KEY_HAS_OFFER = "has_active_offer"
     private const val KEY_OFFER_TITLE = "offer_title"
     private const val KEY_OFFER_PLATFORM = "offer_platform"
@@ -350,6 +350,7 @@ object ShiftStateStore {
         prefs(context).edit()
             .putString(KEY_SIMPLE_VEHICLE_PRESET, preset.wireKey)
             .apply()
+        OfferGradingStore.onVehiclePickedOnPhone(context)
         return preset
     }
 
@@ -1295,6 +1296,7 @@ object ShiftStateStore {
         storeDwellSec: Int? = null,
         reconciledMiles: Double? = null,
         closedOffers: List<OfferSnapshot>? = null,
+        shopItems: Int? = null,
     ): ShiftSnapshot {
         val current = read(context)
         if (!current.isActive) return current
@@ -1386,7 +1388,12 @@ object ShiftStateStore {
                     estimatedMinutes = resolvedEstimatedMinutes,
                     merchantName = resolvedMerchant,
                     storeDwellSec = resolvedStoreDwellSec,
-                ),
+                    itemCount = shopItems,
+                ).also {
+                    OfferGradingStore.recordTrip(
+                        context, resolvedMerchant, it.distanceMiles, resolvedActualMinutes, shopItems, it.orderCount, it.completedAt,
+                    )
+                },
             )
         }
         return read(context)
@@ -1437,6 +1444,7 @@ object ShiftStateStore {
         merchantName: String? = null,
         storeDwellSec: Int? = null,
         closedOffers: List<OfferSnapshot>? = null,
+        shopItems: Int? = null,
     ): ShiftSnapshot {
         val current = read(context)
         if (!current.isActive) return current
@@ -1521,7 +1529,12 @@ object ShiftStateStore {
                     estimatedMinutes = resolvedEstimatedMinutes,
                     merchantName = resolvedMerchant,
                     storeDwellSec = resolvedStoreDwellSec,
-                ),
+                    itemCount = shopItems,
+                ).also {
+                    OfferGradingStore.recordTrip(
+                        context, resolvedMerchant, it.distanceMiles, resolvedActualMinutes, shopItems, it.orderCount, it.completedAt,
+                    )
+                },
             )
         }
         return read(context)
