@@ -19,6 +19,7 @@
 - [x] **Cancellation & Unassign Accuracy (needs next build):** Canceled orders never lower Completion Rate; DoorDash worry-free and confirm-unassign screens are recognized.
 - [x] **Screen Wording Index:** Real app wording by platform, with sources and missing screens, in `SCREEN_WORDING_INDEX.md`; covered by `RealScreenWordingTest.kt`.
 - [ ] **Driver screenshots needed:** See the **Needed** rows in `SCREEN_WORDING_INDEX.md` (mainly Uber Eats, Grubhub, and Instacart).
+- [ ] **Reader gaps from the second wording check:** Stacked-order unassigns, Uber Eats `I have the order`, Grubhub reassigned notice, and the Offer Check weekly-earnings guard. See `SCREEN_WORDING_INDEX.md`.
 - [ ] **Half pay on canceled orders:** Canceled orders are logged with $0; DoorDash can still pay half.
 
 ## Upcoming Milestones (v1.4+)

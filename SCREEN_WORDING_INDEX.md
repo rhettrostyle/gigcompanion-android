@@ -8,6 +8,14 @@ match real wording. Last checked: **December 27, 2026**.
 - **Guide** = from a driver blog; may be older than the current app.
 - **Needed** = no reliable source yet. Do not guess; get a driver screenshot.
 
+Confidence tags:
+
+- **CONFIRMED** = official help page or store listing, a real driver screenshot, or 2+ independent sources from the last 6 months. Seen and Text rows are CONFIRMED.
+- **PROVISIONAL** = single source, older than 6 months, or wording that varies. Guide rows are PROVISIONAL. Use only as a soft fallback until a real-device screenshot confirms it.
+
+Source rules: read the page or screenshot directly. AI-written articles, search summaries, and content
+farms never count as evidence. A list without links is a lead, not proof. Record the source date when shown.
+
 Never add customer names, addresses, or phone numbers here. Seen and Text wording from store
 listings and help pages is mostly iOS; the Android app can differ.
 
@@ -94,11 +102,86 @@ Rule: if a customer or merchant cancels, "it will not affect your completion rat
 | Earnings | `Confirmed Earnings` · week range · trip receipts | Text [22] |
 | Real offer card, after a cancel, store or customer cancel, My Metrics screen | | **Needed** |
 
+## Second-source cross-check (December 27, 2026)
+
+A second wording sheet (compiled by Gemini from public reports, without links or dates) was compared
+with this index. Its strings are treated as leads, so a string is CONFIRMED only when an official page or real screenshot also shows it.
+No reader code was changed for this section.
+
+### Added
+
+| App | String | Tag | Basis |
+|---|---|---|---|
+| DoorDash | `Red Card`, multiple-order, equipment, and alcohol indicators on offers | CONFIRMED | [1] |
+| DoorDash | `Unassign from an order` (before pickup) · `Cancel an order` (after pickup) · `Report customer` | CONFIRMED | [7] |
+| DoorDash | `Contract Violation` entries in the Ratings tab | CONFIRMED | [31] |
+| DoorDash | `Arrived at Store` | PROVISIONAL | Sheet only; the reader already uses it |
+| DoorDash | `This dash so far` recap after a delivery | PROVISIONAL | Sheet only; the reader already uses it with `Continue dashing` |
+| DoorDash | `Jump to this task` before dropping one stacked order | PROVISIONAL | Sheet only |
+| DoorDash | Weekly summary: `DoorDash pay` · `DoorDash tips` · `Other pay` · `Active time` · `Dash time` · `Completed deliveries` · `Dashes` | PROVISIONAL | Sheet only |
+| Uber Eats | `I have the order` (swipe at pickup) | PROVISIONAL | Official page [32] refuses automated reading; seen only in a search summary |
+| Uber Eats | Traffic cone icon for hazards | PROVISIONAL | Sheet only; Uber confirms hazard reports, not the icon |
+| Uber Eats | Contact: slide up, then phone or chat icon | PROVISIONAL | Sheet only |
+| Uber Eats | Photo, signature, or ID check at drop-off | PROVISIONAL | Sheet only |
+| Instacart | `Account` > `Batch eligibility` | CONFIRMED | [33] |
+| Instacart | `Cancel Batch` on the order screen | PROVISIONAL | Official, but from 2020 [34] |
+| Instacart | All items out of stock: no effect on cancellation rate | PROVISIONAL | Official, but from 2020 [34] |
+| Instacart | `Batch Details` title · `Cancel Order` · `Get Help` > `Help with batch` · `Forgot shopper card` | PROVISIONAL | Sheet only |
+| Instacart | `Shopper Arriving` · `Delivery Completed` · `big and bulky` | PROVISIONAL | Sheet only; may be customer-side wording |
+| Grubhub | `your order has been reassigned` | PROVISIONAL | Sheet only |
+| Grubhub | `can't get code` · `customer can't find code` · `can't contact customer` · 3-minute timer | PROVISIONAL | Sheet only |
+| Spark | `Settings` > `Offer Modification Fee Disclosure` | CONFIRMED | [20] |
+
+### Already here, now matched by the second sheet
+
+| App | String | Tag |
+|---|---|---|
+| DoorDash | `Add to route` · `Deliver by` · `Issue with store` · `I have an issue` · `Safety issues` · `Unassign with no pay` · `Unassign order` · `Worry-free unassign` | CONFIRMED |
+| DoorDash | `Acceptance rate` · `Completion rate` · `Customer rating` | CONFIRMED |
+| Uber Eats | `Exclusive` with `Accept` | CONFIRMED |
+| Uber Eats | `Trip Radar` with `Match` | PROVISIONAL: 2023 screenshot [24]; `Match` only from an app vendor's blog [23] |
+| Grubhub | `There's a problem` | CONFIRMED [13] |
+| Grubhub | `I can't deliver this order` | PROVISIONAL: undated guide screenshot [27] |
+| Spark | `Cancel trip` · `Cancel Current Trip` · `Continue` · `Trip Update` · `Trip receipts` · `Earnings History` · `Menu` > `Trips` | CONFIRMED |
+
+### Conflicts to settle before changing readers
+
+| # | Conflict | Handling |
+|---|---|---|
+| 1 | DoorDash `Unassign with no pay` appears on both penalized and protected unassigns. | Never decide from this label. Use the line `Your Completion Rate will not be affected.` |
+| 2 | The sheet says `Guaranteed pay`. Real offer screens show `Guaranteed` or `Guaranteed (incl. tips)`. | `Guaranteed pay` is help-page wording. Keep the screen wording. |
+| 3 | Pickup: `Arrived at Store` (sheet) or `Slide upon arrival` [4]. | Keep both until a screenshot settles it. |
+| 4 | Recap: `This dash so far` (after a delivery) or `Dash Summary` (end of dash) [8]. | Different screens. Keep separate. |
+| 5 | Weekly: `Active time` / `Dash time` (sheet) or `Active 9 hrs 46 min` / `Dashed 10 hrs 4 min` [8]. | Likely the detail view and the overview. Reject both as offers. |
+| 6 | `On-Time Rate` (sheet) or `On time or early` [3]. | Both are real. DoorDash is moving to the new name in pilot areas [35]. |
+| 7 | Grubhub unassign affects Acceptance Rate / Program Level (sheet) or Offer Commitment Rate [14]. | The official FAQ names Offer Commitment Rate; Acceptance rate also shows on the Earnings screen [27]. Do not map either to DoorDash Completion Rate. |
+| 8 | Uber `Star Rating` (sheet) or satisfaction rate (driver guide). | Needs a screenshot. |
+| 9 | Instacart accept control: `Accept` [12] or `Slide to accept` [11]. | Both are supported. |
+
+### Reader gaps this found (not fixed yet)
+
+- **Stacked orders:** the app tracks one accepted offer per platform, so dropping one order of a stack can remove the whole stack.
+- **Uber Eats:** `I have the order` is not read as an active trip.
+- **Grubhub:** `your order has been reassigned` is not read as an unassign.
+- **Offer Check (web):** weekly earnings text can still be graded as an offer. It needs a guard using the weekly summary wording above.
+
 ## Not wired up yet
 
 - Dash Summary, weekly earnings, and ratings screens are recognized as "not an offer" only. They are not imported.
 - Half pay on canceled orders is not recorded.
 - Spark trip updates do not change the logged offer.
+
+## Source dates
+
+| Source | Date |
+|---|---|
+| DoorDash blog pages [2][4][8] | June 12, November 18, and December 23, 2026 |
+| Grubhub driver pages [28][29] | October 30, 2025 and January 23, 2026 |
+| Spark help articles [15][17]-[22] | Updated between 3 weeks and 11 months ago |
+| Instacart Cancel Batch post [34] | Published 2020, edited 2021 |
+| Store listings [10][11][13][16] | Live now, but the pictures can be older (Instacart's shows 2021) |
+| Driver guides | [25] 2021, [24] 2023, [23][26] late 2026 (app vendor blog), [27] undated |
+| DoorDash help articles, Instacart [12][33] | No date shown |
 
 ## Sources
 
@@ -134,3 +217,8 @@ Uber's delivery help pages and Grubhub's support center refuse automated reading
 28. https://driver.grubhub.com/delivery-app/
 29. https://driver.grubhub.com/faq/
 30. https://help.doordash.com/en-us/dashers/article/time-earnings-mode
+31. https://help.doordash.com/en-us/dashers/article/dasher-contract-violations-faqs
+32. https://www.uber.com/drive/delivery/basics/how-to-deliver/
+33. https://company.instacart.com/shoppers/access-batches
+34. https://company.instacart.com/shopper-community/new-updates-and-support-for-the-shopper-community
+35. https://help.doordash.com/en-us/dashers/article/dasher-ratings-explained
