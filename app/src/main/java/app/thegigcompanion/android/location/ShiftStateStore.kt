@@ -138,6 +138,7 @@ object ShiftStateStore {
     private const val KEY_TTS_ENABLED = "tts_enabled"
     private const val KEY_PIN_APPROACH_TTS_ENABLED = "pin_approach_tts_enabled"
     private const val KEY_OFFER_TTS_ENABLED = "offer_tts_enabled"
+    private const val KEY_RECORDABLE_OFFER_TTS = "recordable_offer_tts_enabled"
     private const val KEY_MAPS_CARD_ENABLED = "maps_card_enabled"
     private const val KEY_MAPS_CARD_EXPANDED = "maps_card_expanded"
     private const val KEY_MAPS_CARD_BOTTOM_PX = "maps_card_bottom_px"
@@ -515,6 +516,13 @@ object ShiftStateStore {
         val next = !isTtsEnabled(context)
         return setTtsEnabled(context, next)
     }
+
+    /** Lets screen recorders capture offer speech. Off by default: navigation audio suits driving best. */
+    fun isRecordableOfferTtsEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_RECORDABLE_OFFER_TTS, false)
+
+    fun setRecordableOfferTtsEnabled(context: Context, enabled: Boolean) =
+        prefs(context).edit().putBoolean(KEY_RECORDABLE_OFFER_TTS, enabled).apply()
 
     fun isOfferTtsEnabled(context: Context): Boolean =
         prefs(context).getBoolean(KEY_OFFER_TTS_ENABLED, DEFAULT_OFFER_TTS_ENABLED)

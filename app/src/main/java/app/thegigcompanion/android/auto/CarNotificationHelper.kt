@@ -283,7 +283,7 @@ object CarAlertCoordinator {
         forceSpeak: Boolean = false,
     ): Pair<Boolean, Boolean> {
         val spokenText = CarTtsFormatter.formatOfferVerdict(offer)
-        val spoke = CarTtsManager.speak(context, spokenText, ignoreUserToggle = forceSpeak)
+        val spoke = CarTtsManager.speak(context, spokenText, ignoreUserToggle = forceSpeak, isOffer = true)
         val posted = CarNotificationHelper.postOfferBanner(context, offer)
         return spoke to posted
     }

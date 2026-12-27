@@ -705,6 +705,24 @@
                     android:textColor="@color/gc_text_primary"
                     android:textSize="13sp" />
 
+                <!-- Plays offer speech as media so screen recorders can capture it -->
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchRecordableOfferTts"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:minHeight="48dp"
+                    android:text="@string/switch_recordable_offer_tts"
+                    android:textColor="@color/gc_text_primary"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/recordable_offer_tts_note"
+                    android:textColor="@color/gc_text_muted"
+                    android:textSize="11sp" />
+
                 <!-- Optional Pin-Approach Spoken Note Read-Out (TTS) Toggle -->
                 <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/switchPinApproachTts"
