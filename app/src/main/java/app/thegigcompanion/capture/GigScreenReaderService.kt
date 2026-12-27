@@ -314,13 +314,19 @@ class GigScreenReaderService : AccessibilityService() {
             AutoCaptureDiagnostics.recordAllowlistedEvent(pkg, "a11y", "Declined logged: $payoutStr")
         } else if (resolvedEvent?.outcome == OfferOutcome.UNASSIGNED) {
             val penalized = resolvedEvent.unassignPenalized ?: true
-            ShiftStateStore.recordUnassignedOffer(
-                context = this,
-                offer = resolvedEvent.offer,
-                unassignedAtMs = resolvedEvent.resolvedAtMs,
-                penalized = penalized,
-                storeDwellSec = resolvedEvent.storeDwellSec,
-            )
+            val cancelPay = resolvedEvent.cancelPay
+            if (cancelPay != null && resolvedEvent.isLateCancelPay) {
+                ShiftStateStore.recordLateCancelPay(this, resolvedEvent.offer, cancelPay)
+            } else {
+                ShiftStateStore.recordUnassignedOffer(
+                    context = this,
+                    offer = resolvedEvent.offer,
+                    unassignedAtMs = resolvedEvent.resolvedAtMs,
+                    penalized = penalized,
+                    storeDwellSec = resolvedEvent.storeDwellSec,
+                    cancelPay = cancelPay,
+                )
+            }
             if (FloatingQuickMenuManager.isGigCompanionForegrounded()) {
                 FloatingQuickMenuManager.syncOverlayStateToTwa(this, force = true)
             }

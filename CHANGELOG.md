@@ -4,6 +4,10 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 
 ## [Unreleased]
 
+### Added
+- **Half Pay on Canceled Orders (`OfferStateTracker.kt`, `ShiftStateStore.kt`, `GigCompanionBridge.kt`):** When DoorDash says a canceled order gets half pay, that pay is added to shift earnings. Uses the dollar amount on screen, or half the offer marked as an estimate. Offers with two or more orders are not estimated. Needs the matching web update.
+- **Driver Testing Checklist (`TESTING_CHECKLIST.md`):** What to try on a real phone and which screenshots are still needed.
+
 ## [1.3.0-beta.28] (Build 28) — 2026-12-27
 
 ### Changed

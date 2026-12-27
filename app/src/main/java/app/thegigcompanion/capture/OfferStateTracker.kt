@@ -43,7 +43,13 @@ data class ResolvedOfferEvent(
     val estimatedMinutes: Int? = null,
     val storeDwellSec: Int? = null,
     val unassignPenalized: Boolean? = null,
+    val cancelPay: CancelPay? = null,
+    /** True when [cancelPay] was shown after the order was already removed. */
+    val isLateCancelPay: Boolean = false,
 )
+
+/** What the app still pays for a canceled order. [estimated] when the screen gave no dollar amount. */
+data class CancelPay(val amountUsd: Double, val estimated: Boolean)
 
 /**
  * Tracks per-platform pending offers, active accepted offers, and order-completion
@@ -77,6 +83,8 @@ class OfferStateTracker(
         val awaitingTripScreen: Boolean = false,
     )
 
+    private data class RemovedEntry(val event: ResolvedOfferEvent, val lastSeenAtMs: Long)
+
     private data class RecordedCompletionWindow(
         val dedupeKey: String,
         val platform: GigPlatform,
@@ -93,6 +101,7 @@ class OfferStateTracker(
     /** Orders accepted before an added order, oldest first. The newest order is in [activeAcceptedByPlatform]. */
     private val earlierAcceptedByPlatform = LinkedHashMap<GigPlatform, List<AcceptedEntry>>()
     private val lastUnassignMessageAtMs = LinkedHashMap<GigPlatform, Long>()
+    private val lastRemovedByPlatform = LinkedHashMap<GigPlatform, RemovedEntry>()
     private val seenCompletionKeys = LinkedHashSet<String>()
     private val recentCompletionWindows = ArrayList<RecordedCompletionWindow>()
     private val completedLedger = ArrayList<CompletedOrderLedgerEntry>()
@@ -147,6 +156,7 @@ class OfferStateTracker(
                         accepted = activeAccepted,
                         atMs = context.capturedAtMs,
                         penalized = !canceled && !worryFreeSeen,
+                        context = context,
                     )
                 }
 
@@ -175,6 +185,10 @@ class OfferStateTracker(
                     activeAcceptedByPlatform[platform] = updatedAccepted
                 }
             }
+        }
+
+        if (isShiftActive) {
+            resolveLateCancelPay(platform, context)?.let { return it }
         }
 
         val parser = registry.parserFor(platform) ?: return null
@@ -487,6 +501,8 @@ class OfferStateTracker(
         ) {
             return null
         }
+
+        if (isCanceledOrderSummary(summary)) return null
 
         val key = summary.dedupeKey
         val matchingWindow = findDuplicateCompletionWindow(
@@ -840,6 +856,7 @@ class OfferStateTracker(
         activeAcceptedByPlatform.clear()
         earlierAcceptedByPlatform.clear()
         lastUnassignMessageAtMs.clear()
+        lastRemovedByPlatform.clear()
         seenCompletionKeys.clear()
         recentCompletionWindows.clear()
         completedLedger.clear()
@@ -856,6 +873,7 @@ class OfferStateTracker(
             activeAcceptedByPlatform.remove(platform)
             earlierAcceptedByPlatform.remove(platform)
             lastUnassignMessageAtMs.remove(platform)
+            lastRemovedByPlatform.remove(platform)
         }
     }
 
@@ -951,12 +969,63 @@ class OfferStateTracker(
         accepted: AcceptedEntry,
         atMs: Long,
         penalized: Boolean,
+        context: ScreenReadContext? = null,
     ): ResolvedOfferEvent {
         val target = accepted.unassignTargetFingerprint?.let { key ->
             earlierAcceptedByPlatform[platform].orEmpty().lastOrNull { it.offer.fingerprint == key }
         } ?: accepted
         removeFromStack(platform, target)
-        return unassignedEvent(target, atMs, penalized)
+        val event = unassignedEvent(target, atMs, penalized)
+            .copy(cancelPay = context?.let { readCancelPay(platform, it, target.offer) })
+        lastRemovedByPlatform[platform] = RemovedEntry(event, atMs)
+        return event
+    }
+
+    /**
+     * Reads DoorDash's half pay message. Uses the dollar amount when shown. Otherwise estimates half
+     * the offer, except for multi-order offers, where one order's share is unknown.
+     */
+    private fun readCancelPay(platform: GigPlatform, context: ScreenReadContext, offer: OfferSnapshot): CancelPay? {
+        if (platform != GigPlatform.DOORDASH) return null
+        val lines = ParserUtils.collectLines(context)
+        val idx = lines.indexOfFirst { HALF_PAY_REGEX.matches(it.trim()) }
+        if (idx < 0) return null
+        val shown = HALF_PAY_REGEX.matchEntire(lines[idx].trim())?.groupValues?.get(1)?.toDoubleOrNull()
+            ?: lines.getOrNull(idx + 1)?.let { AMOUNT_ONLY_REGEX.matchEntire(it.trim()) }
+                ?.groupValues?.get(1)?.toDoubleOrNull()
+        if (shown != null && shown > 0.0) return CancelPay(shown, estimated = false)
+        val payout = offer.payoutUsd?.takeIf { it.isFinite() && it > 0.0 } ?: return null
+        if ((offer.stopCount ?: 1) >= 2) return null
+        return CancelPay(Math.round(payout * 50.0) / 100.0, estimated = true)
+    }
+
+    /** Half pay shown on a later screen than the cancellation, or an exact amount replacing an estimate. */
+    private fun resolveLateCancelPay(platform: GigPlatform, context: ScreenReadContext): ResolvedOfferEvent? {
+        val removed = lastRemovedByPlatform[platform] ?: return null
+        if (context.capturedAtMs - removed.lastSeenAtMs !in 0L..CANCEL_PAY_WINDOW_MS) return null
+        val pay = readCancelPay(platform, context, removed.event.offer) ?: return null
+        val known = removed.event.cancelPay
+        val event = if (known == null || (known.estimated && !pay.estimated)) {
+            removed.event.copy(cancelPay = pay, isLateCancelPay = true)
+        } else {
+            null
+        }
+        lastRemovedByPlatform[platform] = RemovedEntry(event ?: removed.event, context.capturedAtMs)
+        return event
+    }
+
+    /** DoorDash may show the usual pay summary for a canceled order; its half pay is already logged. */
+    private fun isCanceledOrderSummary(summary: DoorDashCompletionSummary): Boolean {
+        val platform = GigPlatform.DOORDASH
+        val removed = lastRemovedByPlatform[platform] ?: return false
+        val paid = removed.event.cancelPay?.amountUsd ?: return false
+        val shown = summary.offerPayout ?: return false
+        if (summary.capturedAtMs - removed.lastSeenAtMs !in 0L..CANCEL_PAY_WINDOW_MS) return false
+        if (kotlin.math.abs(paid - shown) >= 0.01) return false
+        val openOrders = earlierAcceptedByPlatform[platform].orEmpty() + listOfNotNull(activeAcceptedByPlatform[platform])
+        if (openOrders.any { it.offer.payoutUsd?.let { pay -> kotlin.math.abs(pay - shown) < 0.01 } == true }) return false
+        lastRemovedByPlatform[platform] = removed.copy(lastSeenAtMs = summary.capturedAtMs)
+        return true
     }
 
     private fun unassignedEvent(accepted: AcceptedEntry, atMs: Long, penalized: Boolean): ResolvedOfferEvent {
@@ -1076,6 +1145,15 @@ class OfferStateTracker(
         const val MAX_STORE_DWELL_SEC = 7_200
         const val UNASSIGN_TO_IDLE_WINDOW_MS = 60_000L
         const val UNASSIGN_MESSAGE_REPEAT_MS = 15_000L
+        const val CANCEL_PAY_WINDOW_MS = 120_000L
+
+        // Whole line only, so help text such as "You may receive half pay if..." never counts.
+        private val HALF_PAY_REGEX = Regex(
+            "(?:you(?:['\u2019]ll| will)(?: still)? (?:receive|get|earn) )?half pay(?: for this (?:order|delivery))?" +
+                "(?:(?:,? which is|:)? \\$(\\d{1,3}(?:\\.\\d{2})?))?[.!]?",
+            RegexOption.IGNORE_CASE,
+        )
+        private val AMOUNT_ONLY_REGEX = Regex("\\$(\\d{1,3}\\.\\d{2})")
 
         // Last screen before an unassign goes through: DoorDash (two versions), then Grubhub.
         private val UNASSIGN_CONFIRM_SCREEN_LINES = setOf(

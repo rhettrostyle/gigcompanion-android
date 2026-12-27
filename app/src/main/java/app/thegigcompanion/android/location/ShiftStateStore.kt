@@ -2,6 +2,7 @@ package app.thegigcompanion.android.location
 
 import android.content.Context
 import android.content.SharedPreferences
+import app.thegigcompanion.capture.CancelPay
 import app.thegigcompanion.capture.DoorDashCompletionSummary
 import app.thegigcompanion.capture.OfferSnapshot
 import app.thegigcompanion.capture.OrderCompletionSummary
@@ -943,6 +944,7 @@ object ShiftStateStore {
         unassignedAtMs: Long = System.currentTimeMillis(),
         penalized: Boolean = true,
         storeDwellSec: Int? = null,
+        cancelPay: CancelPay? = null,
     ): ShiftSnapshot {
         val current = read(context)
         if (!current.isActive) return current
@@ -954,9 +956,11 @@ object ShiftStateStore {
             platform = offer.platform.displayName,
             payoutUsd = payout.takeIf { it > 0.0 },
         )
-        if (consumedAccepted != null) {
-            val adjustedEarnings = (current.earningsUsd - consumedAccepted.payoutUsd).coerceAtLeast(0.0)
-            val adjustedAccepted = (current.acceptedOrders - 1).coerceAtLeast(0)
+        if (consumedAccepted != null || cancelPay != null) {
+            val adjustedEarnings =
+                (current.earningsUsd - (consumedAccepted?.payoutUsd ?: 0.0)).coerceAtLeast(0.0) +
+                    (cancelPay?.amountUsd ?: 0.0)
+            val adjustedAccepted = (current.acceptedOrders - (if (consumedAccepted != null) 1 else 0)).coerceAtLeast(0)
             val elapsedHours = ((unassignedAtMs - current.startedAtMs).coerceAtLeast(60_000L)) / 3_600_000.0
             val adjustedNetHr = if (elapsedHours > 0.0 && adjustedEarnings > 0.0) {
                 adjustedEarnings / elapsedHours
@@ -981,7 +985,31 @@ object ShiftStateStore {
                 penalized = penalized,
                 storeDwellSec = storeDwellSec,
                 consumedAccepted = consumedAccepted,
+                cancelPay = cancelPay,
             ),
+        )
+        return read(context)
+    }
+
+    /** Adds half pay that DoorDash showed after the canceled order was already logged. */
+    @Synchronized
+    fun recordLateCancelPay(context: Context, offer: OfferSnapshot, cancelPay: CancelPay): ShiftSnapshot {
+        val current = read(context)
+        if (!current.isActive) return current
+        val stableKey = OfferOverlayMapper.buildStableOfferKey(offer)
+        val logged = ShiftPendingActionsStore.readShiftOffersForShift(context, current.shiftId)
+            .lastOrNull { it.stableKey == stableKey && it.status.startsWith("unassigned") }
+            ?: return current
+        val change = cancelPay.amountUsd - (logged.cancelPayUsd ?: 0.0)
+        val earnings = (current.earningsUsd + change).coerceAtLeast(0.0)
+        val hours = (System.currentTimeMillis() - current.startedAtMs).coerceAtLeast(60_000L) / 3_600_000.0
+        prefs(context).edit()
+            .putLong(KEY_EARNINGS_BITS, earnings.toRawBits())
+            .putLong(KEY_NET_PER_HR_BITS, (earnings / hours).toRawBits())
+            .apply()
+        ShiftPendingActionsStore.upsertShiftOffer(
+            context,
+            logged.copy(cancelPayUsd = cancelPay.amountUsd, cancelPayEstimated = cancelPay.estimated),
         )
         return read(context)
     }
@@ -997,6 +1025,7 @@ object ShiftStateStore {
         penalized: Boolean,
         storeDwellSec: Int?,
         consumedAccepted: PendingAcceptedOfferAction? = null,
+        cancelPay: CancelPay? = null,
     ): PendingAcceptedOfferAction {
         val stableKey = OfferOverlayMapper.buildStableOfferKey(offer)
         return PendingAcceptedOfferAction(
@@ -1014,6 +1043,8 @@ object ShiftStateStore {
             status = if (penalized) "unassigned" else "unassigned_worry_free",
             stableKey = stableKey,
             storeDwellSec = storeDwellSec?.coerceIn(0, 7_200),
+            cancelPayUsd = cancelPay?.amountUsd,
+            cancelPayEstimated = cancelPay?.estimated == true,
         )
     }
 
