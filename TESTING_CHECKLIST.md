@@ -42,6 +42,9 @@ under **Shift → Shift Offer Log**. Crop out customer names, addresses, and pho
 - [ ] **Music or Google Maps playing:** the sound dips, then comes back.
 - [ ] **On a phone call:** nothing is spoken.
 - [ ] **Read new offers aloud off:** offers are silent, and pin notes still speak.
+- [ ] **Double-tap with Google Maps on:** goes gig app, Google Maps, GigCompanion, then your gig app. The icon always shows the next one.
+- [ ] **Double-tap with Google Maps off:** goes between your gig app and GigCompanion.
+- [ ] **Open each app yourself** (home screen or recent apps): the icon updates within about a second.
 - [ ] **Rerun native setup:** go through it, then skip it. Your settings, pins, and shifts are unchanged.
 - [ ] **Android Auto:** does GigCompanion show in your car? Note whether you installed it from the website or Google Play.
 - [ ] **Continue in app (last step):** opens the rest of the walkthrough in GigCompanion.

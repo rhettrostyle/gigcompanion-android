@@ -514,7 +514,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Toggle to Google Maps while navigating"
+                            android:text="@string/bubble_maps_title"
                             android:textColor="@color/gc_text_primary"
                             android:textSize="13sp"
                             android:textStyle="bold" />
@@ -522,7 +522,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Double-tap the floating bubble or tap Maps in Quick Actions to jump back to Google Maps"
+                            android:text="@string/bubble_maps_note"
                             android:textColor="@color/gc_text_muted"
                             android:textSize="11sp" />
                     </LinearLayout>

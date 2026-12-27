@@ -95,7 +95,10 @@
     <string name="native_setup_capture_on">Screen Reader is on.</string>
     <string name="native_setup_capture_off">Screen Reader is off, so the offer card may miss offers and the reminder won\'t work. Turn it on with Rerun phone setup.</string>
     <string name="native_setup_bubble_title">Floating button</string>
-    <string name="native_setup_bubble_body">Tap once for quick actions. Double-tap to switch between GigCompanion and your gig app. With this on, double-tap can also take you back to Google Maps.</string>
+    <string name="native_setup_bubble_body">Tap once for quick actions. Double-tap to open the next app. The icon shows which app that is.\n\nGoogle Maps on: gig app, Google Maps, GigCompanion.\nGoogle Maps off: gig app, GigCompanion.</string>
+    <string name="native_setup_bubble_reader_off">Screen Reader is off, so the icon only follows double-taps, not apps you open yourself. Turn it on with Rerun phone setup.</string>
+    <string name="bubble_maps_title">Include Google Maps in double-tap</string>
+    <string name="bubble_maps_note">Double-tap goes from your gig app to Google Maps, then GigCompanion. The icon shows what opens next.</string>
     <string name="native_setup_bubble_switch">Include Google Maps</string>
     <string name="native_setup_offer_title">Offer card</string>
     <string name="native_setup_offer_body">The card over your gig app is green, yellow, or red. It grades by your vehicle\'s running costs, so pick what you drive.</string>

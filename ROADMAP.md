@@ -25,6 +25,7 @@
 - [ ] **Confirm half pay on a real cancellation:** DoorDash does not publish how it is calculated.
 - [x] **Native Setup walkthrough (needs next build):** `NativeSetupFlow` explains in-app settings and continues in the web app; `Rerun phone setup` and `Rerun native setup` sit together. No schema change.
 - [x] **New offers read aloud (needs next build):** Each captured offer is spoken once during a shift. New local setting `offer_tts_enabled`, on by default.
+- [x] **Three-app double-tap with matching icon (needs next build):** Gig app → Google Maps (if on) → GigCompanion → gig app.
 - [ ] **Check spoken offers and Native Setup on a real phone:** See `TESTING_CHECKLIST.md`.
 - [ ] **Android Auto in a real car:** Needs a Google Play install (Internal Testing). Website APKs may not appear there, and "Unknown sources" does not apply to this kind of app.
 - [ ] **Driver testing:** Work through `TESTING_CHECKLIST.md`.

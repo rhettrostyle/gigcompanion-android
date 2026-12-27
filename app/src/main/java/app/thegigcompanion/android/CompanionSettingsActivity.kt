@@ -1349,10 +1349,15 @@ class CompanionSettingsActivity : AppCompatActivity() {
                     ShiftStateStore.isPromptShiftOnGigAppOpenEnabled(this),
                 ) { switchPromptOnGigAppOpen.isChecked = it }
             }
-            NativeSetupStep.FLOATING_BUTTON -> addSwitch(
-                R.string.native_setup_bubble_switch,
-                ShiftStateStore.isBubbleMapsToggleEnabled(this),
-            ) { switchBubbleMapsToggle.isChecked = it }
+            NativeSetupStep.FLOATING_BUTTON -> {
+                addSwitch(
+                    R.string.native_setup_bubble_switch,
+                    ShiftStateStore.isBubbleMapsToggleEnabled(this),
+                ) { switchBubbleMapsToggle.isChecked = it }
+                if (!AutoCaptureConsentManager.isAccessibilityServiceEnabled(this)) {
+                    addText(getString(R.string.native_setup_bubble_reader_off))
+                }
+            }
             NativeSetupStep.OFFER_CARD -> {
                 val saved = ShiftStateStore.getVehiclePreset(this)
                 val group = RadioGroup(this)
