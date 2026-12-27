@@ -163,6 +163,44 @@ class RealScreenWordingTest {
     }
 
     @Test
+    fun doorDash_textAboveTheOfferIsNotTheStore() {
+        val above = listOf(
+            listOf("\$0.00", "This dash"),
+            listOf("Help", "\$5.00", "this order", "\$3.00", "this dash"),
+            listOf("High pay for Platinum"),
+            listOf("Some new badge"),
+        )
+        val below = listOf(
+            listOf("Restaurant pickup", "Wingstop", "Customer dropoff"),
+            listOf("Restaurant pickup (2 orders)", "Wingstop", "Customer dropoff"),
+            listOf("2 stops", "Wingstop"),
+        )
+        for (top in above) for (bottom in below) {
+            val texts = top + listOf("Decline", "\$8.50", "Guaranteed (incl. tips)", "3.5 mi", "Deliver by 4:20 PM") +
+                bottom + listOf("Accept", "42")
+            assertEquals(texts.toString(), "Wingstop", doorDash.parseScreen(screen(DD, *texts.toTypedArray()))?.merchantName)
+        }
+    }
+
+    @Test
+    fun doorDash_storeStillLoadingIsLeftBlank() {
+        val offer = doorDash.parseScreen(
+            screen(DD, "Some new badge", "Decline", "\$8.50", "3.5 mi", "Pickup", "Customer dropoff", "Accept"),
+        )
+        assertEquals(8.5, offer?.payoutUsd)
+        assertNull(offer?.merchantName)
+    }
+
+    @Test
+    fun doorDash_customerNameIsNeverTheStore() {
+        val ctx = screen(
+            DD, "Deliver by 1:50 PM", "Help", "\$5.00", "this order", "\$0.00", "this dash",
+            "Delivery for", "Sample C.", "Leave it at the door", "Complete delivery steps",
+        )
+        assertNull(doorDash.parseScreen(ctx)?.merchantName)
+    }
+
+    @Test
     fun doorDash_dropOffStepsAreActiveTrip() {
         assertEquals(
             ScreenState.ACTIVE_TRIP,

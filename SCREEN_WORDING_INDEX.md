@@ -25,6 +25,7 @@ listings and help pages is mostly iOS; the Android app can differ.
 |---|---|---|
 | Offer | `Decline` · `$11.00` `Guaranteed` or `Guaranteed (incl. tips)` · `2.9 mi` · `Deliver by 8:22 PM` · `Pickup` / `Restaurant pickup` · store · `Customer dropoff` · `Accept` + countdown | Seen [1][2] |
 | Priority offer | `High pay order!` / `High paying order!` · `Your Platinum level gave you priority for this order.` | Seen [2][3] |
+| Text read above an offer | `This dash` · `Help` · `High pay for Platinum` (full layout not shown) | Driver's offer log, Dec 27, 2026 |
 | Added order | `+$7.75` `Guaranteed` · `Additional 2.8 mi` · `Add to route` | Seen [2] |
 | Arrive / navigate | `Slide upon arrival` | Text [4] |
 | Drop-off | `Delivery for` · `Leave it at the door` · `Complete delivery steps` · `$5.00 this order` · `$0.00 this dash` | Seen [5] |

@@ -34,6 +34,8 @@
 - [x] **Discord link on the Welcome screen:** Next build. No schema change.
 - [x] **Address-based drop-off pins (Build 34):** Saves address, unit, gate code, and notes on the phone. Alerts need an address match. No schema change. Older pins with no address stay saved but quiet.
 - [x] **Quiet pins and earnings fix (Build 36):** Pins save silently and alert only on an address match. Each delivery is paid once, and declined add-ons stay declined. No schema or flag changes.
+- [x] **DoorDash store names:** Read from the store's place on the offer card instead of the first text on screen. No schema or flag changes.
+- [ ] **Check store names on a real dash:** Any offer still logged without its store needs a screenshot of the offer card.
 - [ ] **Check earnings on a real dash:** Compare the shift total with DoorDash's "This dash" after a dash with a declined add-on.
 - [ ] **Try drop-off pins on real deliveries:** Confirm no restaurant pins, one pin per address, and an alert on a repeat delivery.
 - [x] **Recordable offer speech (Build 33):** New local setting `recordable_offer_tts_enabled`, off by default. No schema change. Needs an on-phone test with a screen recorder.

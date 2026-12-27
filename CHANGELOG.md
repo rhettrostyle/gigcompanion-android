@@ -4,6 +4,10 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 
 ## [Unreleased]
 
+### Fixed
+- **DoorDash Store Names Missing or Wrong (`DoorDashParser.kt`, `ParserUtils.kt`):** The store is now read from under the pickup label, or from between the miles and the Accept button. Text above the offer, such as "This dash", "Help", or "High pay for Platinum", is no longer saved as the store. If the store has not loaded yet, it is filled in on the next read.
+- **Customer Names (`DoorDashParser.kt`):** DoorDash drop-off screens are no longer used to guess a missing store name, so a customer's name cannot be saved as one.
+
 ## [1.3.0-beta.36] (Build 36) — 2026-12-27
 
 ### Fixed
