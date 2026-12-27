@@ -71,6 +71,7 @@ class OfferStateTracker(
         val arrivedAtStoreAtMs: Long? = null,
         val pickupConfirmedAtMs: Long? = null,
         val deliveryCompletedCueAtMs: Long? = null,
+        val worryFreeUnassignSeen: Boolean = false,
     )
 
     private data class RecordedCompletionWindow(
@@ -128,8 +129,8 @@ class OfferStateTracker(
         if (isShiftActive) {
             val activeAccepted = activeAcceptedByPlatform[platform]
             if (activeAccepted != null) {
-                val unassignMatch = detectUnassignCue(context)
-                if (unassignMatch != null) {
+                val worryFreeSeen = activeAccepted.worryFreeUnassignSeen || hasWorryFreeUnassignCue(context)
+                if (hasUnassignConfirmation(context)) {
                     activeAcceptedByPlatform.remove(platform)
                     val dwellSec = computeStoreDwellSec(
                         arrivedAtMs = activeAccepted.arrivedAtStoreAtMs,
@@ -144,11 +145,14 @@ class OfferStateTracker(
                         resolvedAtMs = context.capturedAtMs,
                         elapsedSinceSeenMs = (context.capturedAtMs - activeAccepted.acceptedAtMs).coerceAtLeast(0L),
                         storeDwellSec = dwellSec,
-                        unassignPenalized = unassignMatch,
+                        unassignPenalized = !worryFreeSeen,
                     )
                 }
 
                 var updatedAccepted = activeAccepted
+                if (worryFreeSeen && !updatedAccepted.worryFreeUnassignSeen) {
+                    updatedAccepted = updatedAccepted.copy(worryFreeUnassignSeen = true)
+                }
                 if (updatedAccepted.arrivedAtStoreAtMs == null && hasArrivalCue(context)) {
                     updatedAccepted = updatedAccepted.copy(arrivedAtStoreAtMs = context.capturedAtMs)
                 } else if (updatedAccepted.arrivedAtStoreAtMs != null &&
@@ -851,19 +855,18 @@ class OfferStateTracker(
     }
 
     /**
-     * Returns `false` for worry-free unassigns, `true` for penalized unassigns,
-     * or `null` when no explicit unassign cue is present on the screen.
+     * True only when a line states that the order was already unassigned or canceled. Help menus,
+     * buttons, and "are you sure" prompts that merely offer to unassign or cancel do not count.
      */
-    private fun detectUnassignCue(context: ScreenReadContext): Boolean? {
+    private fun hasUnassignConfirmation(context: ScreenReadContext): Boolean =
+        ParserUtils.collectLines(context).any { line ->
+            UNASSIGN_CONFIRMATION_REGEXES.any { it.matches(line) }
+        }
+
+    /** Only decides penalized vs. worry-free once an unassign is confirmed; never triggers one. */
+    private fun hasWorryFreeUnassignCue(context: ScreenReadContext): Boolean {
         val joined = ParserUtils.collectLines(context).joinToString(" ").lowercase(Locale.US)
-        if (joined.isEmpty()) return null
-        if (joined.contains("worry-free unassign") || joined.contains("worry free unassign")) {
-            return false
-        }
-        if (UNASSIGN_CUES.any { cue -> joined.contains(cue) }) {
-            return true
-        }
-        return null
+        return joined.contains("worry-free unassign") || joined.contains("worry free unassign")
     }
 
     private fun computeStoreDwellSec(arrivedAtMs: Long?, endAtMs: Long?): Int? {
@@ -933,11 +936,19 @@ class OfferStateTracker(
             "start delivery",
         )
 
-        private val UNASSIGN_CUES = listOf(
-            "worry-free unassign",
-            "unassign",
-            "cancel delivery",
-            "order unassigned",
+        // Matched against a whole line, so "Order canceled by store?" or "If your order was
+        // canceled..." help copy never counts as a confirmation.
+        private val UNASSIGN_CONFIRMATION_REGEXES = listOf(
+            Regex(
+                "(?:(?:your|this|the) )?(?:order|delivery)(?: has been| was| is)?(?: successfully)? " +
+                    "(?:unassigned|cancell?ed)(?: successfully)?(?:[.!].*)?",
+                RegexOption.IGNORE_CASE,
+            ),
+            Regex(
+                "(?:you(?:['\u2019]ve| have| were| are)(?: been)? )?(?:successfully )?unassigned" +
+                    "(?: from (?:this|the|your) (?:order|delivery))?(?:[.!].*)?",
+                RegexOption.IGNORE_CASE,
+            ),
         )
 
         private val DROP_OFF_COMPLETION_CUES = listOf(

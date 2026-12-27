@@ -7,7 +7,7 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 ### Added
 - **Local Store Wait-Time (`storeDwellSec`) & Unassign Detection (`OfferParser.kt`, `OfferStateTracker.kt`, `ShiftStateStore.kt`, `ShiftPendingActionsStore.kt`, `GigCompanionBridge.kt`, `GigScreenReaderService.kt`):**
   - Tracked first-seen `"arrived at store"` / `"arrived at restaurant"` / `"arrived at pickup"` and `"confirm pickup"` / `"order picked up"` / `"start delivery"` timestamps on active accepted trips to compute `storeDwellSec` (`0..7200` seconds) and bridge it to the TWA cockpit.
-  - Added `OfferOutcome.UNASSIGNED` with explicit `"worry-free unassign"`, `"unassign"`, `"cancel delivery"`, and `"order unassigned"` detection before idle-return reconciliation so unassigned orders are logged with sanitized `merchantName`, `penalized` status (`unassigned` vs. `unassigned_worry_free`), and optional `storeDwellSec` without being mis-reconciled as completed deliveries.
+  - Added `OfferOutcome.UNASSIGNED` detected only from confirmation copy (e.g. `"Order unassigned"`, `"You have been unassigned"`, `"Delivery canceled"`), never from help-menu options like `"Unassign"` or `"Cancel delivery"`, before idle-return reconciliation so unassigned orders are logged with sanitized `merchantName`, `penalized` status (`unassigned` vs. `unassigned_worry_free`), and optional `storeDwellSec` without being mis-reconciled as completed deliveries.
 
 ### Fixed
 - **Doorstep GPS Completion Cues (`GigScreenReaderService.kt`):** Added `"handed order to customer"`, `"submit photo"`, and `"photo submitted"` to `CompletionGpsTrigger.COMPLETION_CUES` so immediate doorstep GPS pin capture triggers at handoff and photo submission.
