@@ -4,6 +4,9 @@
     <string name="welcome_greeting_default">Welcome</string>
     <string name="no_gig_app_login_required">No Gig-App Login Required</string>
     <string name="welcome_no_gig_app_login_note">Never asks for your DoorDash, Uber Eats, Instacart, or other gig-app passwords.</string>
+    <string name="cta_join_discord">Join our Discord</string>
+    <string name="discord_invite_url" translatable="false">https://discord.gg/S6EY8CFM3e</string>
+    <string name="discord_open_failed">Could not open Discord. Visit discord.gg/S6EY8CFM3e in your browser.</string>
     <string name="cta_start_driving">Start Driving</string>
     <string name="cd_companion_settings">Companion Settings</string>
     <string name="cd_back">Back</string>

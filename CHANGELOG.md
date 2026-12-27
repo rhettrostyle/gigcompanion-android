@@ -4,6 +4,14 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 
 ## [Unreleased]
 
+## [1.3.0-beta.35] (Build 35) — 2026-12-27
+
+### Added
+- **Join our Discord (`activity_main.xml`, `MainActivity.kt`):** Button on the Welcome screen, under Start Driving.
+
+### Changed
+- **Build 35 (`versionCode = 35`, `versionName = "1.3.0"`):** Discord link on the Welcome screen.
+
 ## [1.3.0-beta.34] (Build 34) — 2026-12-27
 
 ### Changed
