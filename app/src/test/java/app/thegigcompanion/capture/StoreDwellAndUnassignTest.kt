@@ -254,8 +254,9 @@ class StoreDwellAndUnassignTest {
             2_900_000L,
             "This dash so far",
             "$8.25",
+            "This offer",
+            "$8.25",
             "Continue dashing",
-            "Offer total $8.25",
         )
         assertEquals(OfferOutcome.COMPLETED, completed?.outcome)
         assertEquals(8.25, completed?.orderCompletion?.payoutUsd ?: 0.0, 0.001)
