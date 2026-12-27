@@ -2,7 +2,6 @@ package app.thegigcompanion.capture
 
 import app.thegigcompanion.android.data.DoorstepPinRecord
 import app.thegigcompanion.android.data.DoorstepPinStore
-import app.thegigcompanion.android.location.AutoSavedPinNotifier
 import app.thegigcompanion.android.location.PinApproachEvaluator
 import app.thegigcompanion.android.location.ShiftStateStore
 import org.junit.Assert.assertEquals
@@ -206,13 +205,6 @@ class PassiveDropOffPinAutoSaveTest {
         assertFalse(DropOffFinished.byTap(listOf("Hand it to customer")))
         assertFalse(DropOffFinished.byTap(listOf("Directions", null)))
         assertTrue(finished("Delivery complete!"))
-    }
-
-    @Test
-    fun savedMessageShowsNoAddressOrCode() {
-        val (title, body) = AutoSavedPinNotifier.buildNotificationText(pin("100 sample st", note = "Gate code 4421"))
-        assertFalse((title + body).contains("100 sample"))
-        assertFalse((title + body).contains("4421"))
     }
 
     @Test

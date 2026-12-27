@@ -4,6 +4,15 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 
 ## [Unreleased]
 
+### Fixed
+- **Deliveries Counted Twice (`OfferStateTracker.kt`, `DoorDashParser.kt`, `ShiftStateStore.kt`, `ShiftPendingActionsStore.kt`, `GigCompanionBridge.kt`):** Declining an add-on or opening "Current dash" no longer finishes the order in progress. If an order is closed early, its pay screen now updates that order instead of adding a second one with no miles. DoorDash's "This dash so far" total is used to check, and is never logged as one order's pay.
+- **Declined Add-ons Logged as Accepted (`OfferStateTracker.kt`):** An offer shown during a trip counts as accepted only once its store shows on the trip or it is paid.
+- **One Order Shown as "2 orders" (`ParserUtils.kt`):** "2 stops" is the store and the customer, not two orders.
+- **Wrong Store Names (`ParserUtils.kt`):** "incl. tips", "Open Settings", "Red Card", and "High paying offer" are no longer read as stores.
+
+### Changed
+- **Quiet Drop-off Pins (`GigScreenReaderService.kt`, `ShiftLocationService.kt`, `CarNotificationHelper.kt`):** Saving a pin no longer shows a message or notification. You are alerted only when the delivery address matches a saved pin: one card, plus voice if it is on. A phone notification is used only when the card cannot show or Android Auto is connected.
+
 ## [1.3.0-beta.35] (Build 35) — 2026-12-27
 
 ### Added

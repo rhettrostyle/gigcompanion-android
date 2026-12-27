@@ -47,6 +47,8 @@ data class OfferSnapshot(
     val gateCode: String? = null,
     val offerType: String? = null,
     val stopCount: Int? = null,
+    /** Orders in the offer, when shown. One order can have two stops: the store and the customer. */
+    val orderCount: Int? = null,
     val itemCount: Int? = null,
     val isAddOn: Boolean = false,
     val offerTimeoutSec: Int? = null,

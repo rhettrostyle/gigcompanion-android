@@ -79,9 +79,6 @@ object PassiveDropOffPinEvaluator {
     const val REASON_AT_STORE = "at_store"
     const val REASON_ALREADY_SAVED = "already_saved"
 
-    const val AUTO_SAVED_FEEDBACK_MESSAGE =
-        "Drop-off pin saved. Only you can see it."
-
     fun evaluate(input: PassiveDropOffPinInput): PassiveDropOffPinDecision {
         if (!input.isAutoSaveEnabled) {
             return PassiveDropOffPinDecision.Skip(reason = REASON_TOGGLE_OFF)

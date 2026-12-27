@@ -1,6 +1,7 @@
 package app.thegigcompanion.capture
 
 import app.thegigcompanion.capture.parsers.DoorDashCompletionSummaryParser
+import app.thegigcompanion.capture.parsers.DoorDashParser
 import app.thegigcompanion.capture.parsers.ParserUtils
 import java.util.Locale
 
@@ -46,6 +47,8 @@ data class ResolvedOfferEvent(
     val cancelPay: CancelPay? = null,
     /** True when [cancelPay] was shown after the order was already removed. */
     val isLateCancelPay: Boolean = false,
+    /** Offers logged as accepted that this pay screen finishes, as they were accepted. Null when none were tracked. */
+    val closedOffers: List<OfferSnapshot>? = null,
 )
 
 /** What the app still pays for a canceled order. [estimated] when the screen gave no dollar amount. */
@@ -85,6 +88,11 @@ class OfferStateTracker(
 
     private data class RemovedEntry(val event: ResolvedOfferEvent, val lastSeenAtMs: Long)
 
+    /** An order finished without its pay screen. That screen may still show up later. */
+    private data class ClosedWithoutPayScreen(val dedupeKey: String, val payoutUsd: Double, val atMs: Long)
+
+    private data class CompletedMatch(val entry: AcceptedEntry, val closedOffers: List<OfferSnapshot>)
+
     private data class RecordedCompletionWindow(
         val dedupeKey: String,
         val platform: GigPlatform,
@@ -103,6 +111,7 @@ class OfferStateTracker(
     private val lastUnassignMessageAtMs = LinkedHashMap<GigPlatform, Long>()
     private val lastRemovedByPlatform = LinkedHashMap<GigPlatform, RemovedEntry>()
     private val seenCompletionKeys = LinkedHashSet<String>()
+    private val closedWithoutPayScreen = ArrayList<ClosedWithoutPayScreen>()
     private val recentCompletionWindows = ArrayList<RecordedCompletionWindow>()
     private val completedLedger = ArrayList<CompletedOrderLedgerEntry>()
     private val orderCompletionLedger = ArrayList<OrderCompletionLedgerEntry>()
@@ -211,7 +220,11 @@ class OfferStateTracker(
             }
             ScreenState.ACTIVE_TRIP -> {
                 val activeSnapshot = parser.parseScreen(context)
-                val resolved = onStateTransition(platform, state, context.capturedAtMs, activeSnapshot)
+                val resolved = if (isAddOnUndecided(platform, context)) {
+                    null
+                } else {
+                    onStateTransition(platform, state, context.capturedAtMs, activeSnapshot)
+                }
                 val existingAccepted = activeAcceptedByPlatform[platform]
                 if (existingAccepted != null) {
                     var nextAccepted = if (resolved == null && activeSnapshot != null) {
@@ -244,7 +257,11 @@ class OfferStateTracker(
             }
             ScreenState.IDLE_WAITING -> {
                 val pendingResolved = onStateTransition(platform, state, context.capturedAtMs)
-                if (pendingResolved != null) {
+                if (platform == GigPlatform.DOORDASH && DoorDashParser.isDeclineConfirmation(context)) {
+                    // Turned down for good, and it says nothing about the order already in progress.
+                    recentlyClearedPendingByPlatform.remove(platform)
+                    pendingResolved
+                } else if (pendingResolved != null) {
                     pendingResolved
                 } else if (isShiftActive && activeAcceptedByPlatform[platform]?.awaitingTripScreen == true) {
                     // The rest of the stack never came back on screen, so do not log it as a paid delivery.
@@ -399,6 +416,7 @@ class OfferStateTracker(
             gateCode = existing.gateCode ?: incoming.gateCode,
             offerType = existing.offerType ?: incoming.offerType,
             stopCount = existing.stopCount ?: incoming.stopCount,
+            orderCount = existing.orderCount ?: incoming.orderCount,
             itemCount = existing.itemCount ?: incoming.itemCount,
             dropoffHint = existing.dropoffHint ?: incoming.dropoffHint,
             isAddOn = existing.isAddOn || incoming.isAddOn,
@@ -493,44 +511,55 @@ class OfferStateTracker(
         )
     }
 
-    private fun reconcileDoorDashCompletion(summary: DoorDashCompletionSummary): ResolvedOfferEvent? {
-        if (summary.dashTotal == null &&
-            summary.offerPayout == null &&
-            summary.onlineTimeMinutes == null &&
-            summary.offersAccepted == null
+    private fun reconcileDoorDashCompletion(shown: DoorDashCompletionSummary): ResolvedOfferEvent? {
+        if (shown.dashTotal == null &&
+            shown.offerPayout == null &&
+            shown.onlineTimeMinutes == null &&
+            shown.offersAccepted == null
         ) {
             return null
         }
 
-        if (isCanceledOrderSummary(summary)) return null
+        if (isCanceledOrderSummary(shown)) return null
 
+        // Without this order's own pay, use the accepted offer. The dash total covers every order.
+        val openOrders = openAccepted(GigPlatform.DOORDASH)
+        val summary = if (shown.offerPayout != null) {
+            shown
+        } else {
+            shown.copy(offerPayout = openOrders.singleOrNull()?.offer?.payoutUsd)
+        }
         val key = summary.dedupeKey
         val matchingWindow = findDuplicateCompletionWindow(
             platform = GigPlatform.DOORDASH,
-            payoutUsd = summary.offerPayout,
-            dashTotalUsd = summary.dashTotal,
-            offersAccepted = summary.offersAccepted,
-            capturedAtMs = summary.capturedAtMs,
+            payoutUsd = shown.offerPayout,
+            dashTotalUsd = shown.dashTotal,
+            offersAccepted = shown.offersAccepted,
+            capturedAtMs = shown.capturedAtMs,
         )
+        if (matchingWindow == null && summary.offerPayout == null) return null
+        val isNewScreen = matchingWindow == null || closedWithoutPayScreen.any { it.dedupeKey == matchingWindow.dedupeKey }
+        if (isNewScreen && !seenCompletionKeys.contains(key) && isPayForClosedOrder(summary)) return null
         if (!seenCompletionKeys.add(key) || matchingWindow != null) {
             // Repeated accessibility/UI redraw (including when DoorDash onlineTimeMinutes ticks):
             // do not double-log or double-count shift totals; enrich nullable breakdown fields in-place.
             val targetKey = matchingWindow?.dedupeKey ?: key
-            enrichExistingLedgerBreakdown(targetKey, summary)
+            enrichExistingLedgerBreakdown(targetKey, shown, matchingWindow)
             return null
         }
         recentCompletionWindows.add(
             RecordedCompletionWindow(
                 dedupeKey = key,
                 platform = GigPlatform.DOORDASH,
-                payoutUsd = summary.offerPayout,
+                payoutUsd = shown.offerPayout,
                 dashTotalUsd = summary.dashTotal,
                 offersAccepted = summary.offersAccepted,
                 capturedAtMs = summary.capturedAtMs,
             ),
         )
 
-        val accepted = takeCompleted(GigPlatform.DOORDASH, summary.offerPayout)
+        val match = takeCompleted(GigPlatform.DOORDASH, summary.offerPayout)
+        val accepted = match?.entry
         val reconciledOffer = if (accepted != null) {
             accepted.offer.copy(
                 payoutUsd = summary.offerPayout ?: accepted.offer.payoutUsd,
@@ -611,6 +640,7 @@ class OfferStateTracker(
             actualMinutes = actualMinutes,
             estimatedMinutes = estimatedMinutes,
             storeDwellSec = storeDwellSec,
+            closedOffers = match?.closedOffers,
         )
     }
 
@@ -643,7 +673,8 @@ class OfferStateTracker(
             ),
         )
 
-        val accepted = takeCompleted(summary.gigPlatform, summary.payoutUsd)
+        val match = takeCompleted(summary.gigPlatform, summary.payoutUsd)
+        val accepted = match?.entry
         val reconciledOffer = if (accepted != null) {
             accepted.offer.copy(
                 payoutUsd = summary.payoutUsd ?: accepted.offer.payoutUsd,
@@ -726,6 +757,7 @@ class OfferStateTracker(
             actualMinutes = actualMinutes,
             estimatedMinutes = estimatedMinutes,
             storeDwellSec = storeDwellSec,
+            closedOffers = match?.closedOffers,
         )
     }
 
@@ -751,11 +783,20 @@ class OfferStateTracker(
     private fun enrichExistingLedgerBreakdown(
         dedupeKey: String,
         summary: DoorDashCompletionSummary,
+        window: RecordedCompletionWindow?,
     ) {
-        val idx = completedLedger.indexOfLast { it.summary.dedupeKey == dedupeKey }
+        val idx = completedLedger.indexOfLast {
+            it.summary.dedupeKey == dedupeKey || (window != null && it.completedAtMs == window.capturedAtMs)
+        }
         if (idx < 0) return
         val current = completedLedger[idx]
+        // The first look had no pay, so the accepted amount stood in for it.
+        val loadedPay = summary.offerPayout?.takeIf { window != null && window.payoutUsd == null }
+        if (loadedPay != null) {
+            recentCompletionWindows[recentCompletionWindows.indexOf(window)] = window!!.copy(payoutUsd = loadedPay)
+        }
         val mergedSummary = current.summary.copy(
+            offerPayout = loadedPay ?: current.summary.offerPayout,
             basePay = current.summary.basePay ?: summary.basePay,
             customerTip = current.summary.customerTip ?: summary.customerTip,
             offersTotal = current.summary.offersTotal ?: summary.offersTotal,
@@ -796,6 +837,7 @@ class OfferStateTracker(
             gateCode = incoming.gateCode ?: base.gateCode,
             offerType = base.offerType ?: incoming.offerType,
             stopCount = base.stopCount ?: incoming.stopCount,
+            orderCount = base.orderCount ?: incoming.orderCount,
             itemCount = base.itemCount ?: incoming.itemCount,
             isAddOn = base.isAddOn || incoming.isAddOn,
             offerTimeoutSec = base.offerTimeoutSec ?: incoming.offerTimeoutSec,
@@ -863,6 +905,7 @@ class OfferStateTracker(
         lastUnassignMessageAtMs.clear()
         lastRemovedByPlatform.clear()
         seenCompletionKeys.clear()
+        closedWithoutPayScreen.clear()
         recentCompletionWindows.clear()
         completedLedger.clear()
         orderCompletionLedger.clear()
@@ -879,6 +922,7 @@ class OfferStateTracker(
             earlierAcceptedByPlatform.remove(platform)
             lastUnassignMessageAtMs.remove(platform)
             lastRemovedByPlatform.remove(platform)
+            if (platform == GigPlatform.DOORDASH) closedWithoutPayScreen.clear()
         }
     }
 
@@ -914,23 +958,124 @@ class OfferStateTracker(
         if (remaining.size > 1) earlierAcceptedByPlatform[platform] = remaining.dropLast(1)
     }
 
+    private fun openAccepted(platform: GigPlatform): List<AcceptedEntry> =
+        earlierAcceptedByPlatform[platform].orEmpty() + listOfNotNull(activeAcceptedByPlatform[platform])
+
+    private fun ordersIn(offer: OfferSnapshot): Int =
+        (if (offer.platform == GigPlatform.DOORDASH) offer.orderCount else offer.stopCount)?.coerceAtLeast(1) ?: 1
+
+    private fun samePay(a: Double?, b: Double?): Boolean =
+        a != null && b != null && kotlin.math.abs(a - b) < 0.01
+
     /**
-     * Picks the order a completion screen belongs to. The rest of a stack is kept only when the pay
-     * matches one order exactly; otherwise the screen may cover the whole stack.
+     * An offer shown during a trip leads back to the trip screen whether it was taken or not. It counts
+     * as accepted only once the trip shows its store. Until then a later screen decides: its pay
+     * screen, the next offer, or the searching screen.
      */
-    private fun takeCompleted(platform: GigPlatform, payoutUsd: Double?): AcceptedEntry? {
-        val current = activeAcceptedByPlatform[platform] ?: return null
-        val matching = (listOf(current) + earlierAcceptedByPlatform[platform].orEmpty()).firstOrNull {
-            val pay = it.offer.payoutUsd
-            pay != null && payoutUsd != null && kotlin.math.abs(pay - payoutUsd) < 0.01
+    private fun isAddOnUndecided(platform: GigPlatform, context: ScreenReadContext): Boolean {
+        val open = openAccepted(platform)
+        if (open.isEmpty()) return false
+        val offer = pendingByPlatform[platform]?.offer
+            ?: recentlyClearedPendingByPlatform[platform]?.offer
+            ?: return false
+        if (open.any { it.offer.fingerprint == offer.fingerprint }) {
+            // The order in progress was drawn as an offer once more.
+            pendingByPlatform.remove(platform)
+            recentlyClearedPendingByPlatform.remove(platform)
+            return true
         }
-        if (matching == null) {
+        val store = storeKey(offer.merchantName) ?: return true
+        if (open.any { storeKey(it.offer.merchantName) == store }) return true
+        return ParserUtils.collectLines(context).none { storeKey(it)?.contains(store) == true }
+    }
+
+    private fun storeKey(name: String?): String? =
+        name?.lowercase(Locale.US)?.filter { it.isLetterOrDigit() }?.takeIf { it.length >= 2 }
+
+    /**
+     * Picks the order a completion screen belongs to: the one with the same pay, all of them when the
+     * pay is their sum, otherwise the oldest one that a larger tip explains. The rest stay open.
+     */
+    private fun takeCompleted(platform: GigPlatform, payoutUsd: Double?): CompletedMatch? {
+        val open = openAccepted(platform)
+        open.lastOrNull { samePay(it.offer.payoutUsd, payoutUsd) }?.let {
+            removeFromStack(platform, it)
+            return CompletedMatch(it, listOf(it.offer))
+        }
+        // An add-on that was still undecided: being paid for it settles that it was accepted.
+        pendingByPlatform[platform]?.takeIf { samePay(it.offer.payoutUsd, payoutUsd) }?.let {
+            pendingByPlatform.remove(platform)
+            return CompletedMatch(AcceptedEntry(offer = it.offer, acceptedAtMs = it.firstSeenAtMs), emptyList())
+        }
+        val newest = open.lastOrNull() ?: return null
+        if (open.size == 1 || payoutUsd == null || samePay(open.sumOf { it.offer.payoutUsd ?: 0.0 }, payoutUsd)) {
             activeAcceptedByPlatform.remove(platform)
             earlierAcceptedByPlatform.remove(platform)
-            return current
+            val miles = open.mapNotNull { it.offer.miles }.takeIf { it.size == open.size }?.sum()
+            return CompletedMatch(
+                entry = newest.copy(offer = newest.offer.copy(miles = miles ?: newest.offer.miles)),
+                closedOffers = open.map { it.offer },
+            )
         }
-        removeFromStack(platform, matching)
-        return matching
+        val paid = open.firstOrNull { (it.offer.payoutUsd ?: 0.0) <= payoutUsd } ?: newest
+        removeFromStack(platform, paid)
+        return CompletedMatch(paid, listOf(paid.offer))
+    }
+
+    /**
+     * True when [summary] is the late pay screen of an order that was already logged without one. Its
+     * pay replaces the logged pay, so the order is never counted twice.
+     */
+    private fun isPayForClosedOrder(summary: DoorDashCompletionSummary): Boolean {
+        val platform = GigPlatform.DOORDASH
+        val pay = summary.offerPayout ?: return false
+        val candidates = closedWithoutPayScreen.filter {
+            summary.capturedAtMs - it.atMs in 0L..LATE_PAY_SCREEN_WINDOW_MS && it.payoutUsd <= pay + 0.01
+        }
+        if (candidates.isEmpty()) return false
+
+        // DoorDash's own total settles it when it matches what we logged, with or without a new order.
+        val logged = orderCompletionLedger.filter { it.summary.gigPlatform == platform }.sumOf { it.summary.payoutUsd ?: 0.0 }
+        if (samePay(summary.dashTotal, logged + pay)) return false
+        val closed = candidates.firstOrNull { samePay(summary.dashTotal, logged - it.payoutUsd + pay) }
+            ?: candidates.firstOrNull { samePay(it.payoutUsd, pay) }
+                ?.takeUnless { openAccepted(platform).any { open -> samePay(open.offer.payoutUsd, pay) } }
+            ?: candidates.last().takeIf {
+                // A bigger tip than offered. Only when no order in progress could explain the pay, and
+                // counting it as a new order would go over DoorDash's total.
+                openAccepted(platform).isEmpty() &&
+                    !samePay(pendingByPlatform[platform]?.offer?.payoutUsd, pay) &&
+                    (summary.dashTotal == null || summary.dashTotal < logged + pay)
+            }
+            ?: return false
+
+        closedWithoutPayScreen.remove(closed)
+        seenCompletionKeys.add(summary.dedupeKey)
+        recentCompletionWindows.add(
+            RecordedCompletionWindow(
+                dedupeKey = closed.dedupeKey,
+                platform = platform,
+                payoutUsd = pay,
+                dashTotalUsd = summary.dashTotal,
+                offersAccepted = summary.offersAccepted,
+                capturedAtMs = summary.capturedAtMs,
+            ),
+        )
+        activeShiftTotals = activeShiftTotals.copy(
+            earningsUsd = activeShiftTotals.earningsUsd + pay - closed.payoutUsd,
+        )
+        val idx = orderCompletionLedger.indexOfLast { it.summary.dedupeKey == closed.dedupeKey }
+        if (idx >= 0) {
+            val entry = orderCompletionLedger[idx]
+            val paid = entry.summary.copy(
+                payoutUsd = pay,
+                basePayUsd = summary.basePay ?: entry.summary.basePayUsd,
+                tipUsd = summary.customerTip ?: entry.summary.tipUsd,
+            )
+            orderCompletionLedger[idx] = entry.copy(summary = paid)
+            onOrderCompletionEnriched?.invoke(closed.dedupeKey, paid)
+        }
+        return true
     }
 
     /** The stacked order whose store is named on the confirm screen, when exactly one matches. */
@@ -1000,7 +1145,7 @@ class OfferStateTracker(
                 ?.groupValues?.get(1)?.toDoubleOrNull()
         if (shown != null && shown > 0.0) return CancelPay(shown, estimated = false)
         val payout = offer.payoutUsd?.takeIf { it.isFinite() && it > 0.0 } ?: return null
-        if ((offer.stopCount ?: 1) >= 2) return null
+        if ((offer.orderCount ?: 1) >= 2) return null
         return CancelPay(Math.round(payout * 50.0) / 100.0, estimated = true)
     }
 
@@ -1133,13 +1278,17 @@ class OfferStateTracker(
             payoutUsd = payout,
             distanceMiles = accepted.offer.miles,
             durationMinutes = actualMinutes,
-            orderCount = (accepted.offer.stopCount ?: 1).coerceAtLeast(1),
+            orderCount = ordersIn(accepted.offer),
             actualMinutes = actualMinutes,
             estimatedMinutes = estimatedMinutes,
             merchantName = cleanMerchant,
             storeDwellSec = storeDwellSec,
         )
-        return reconcileOrderCompletion(syntheticSummary)
+        return reconcileOrderCompletion(syntheticSummary)?.also {
+            if (platform == GigPlatform.DOORDASH) {
+                closedWithoutPayScreen += ClosedWithoutPayScreen(syntheticSummary.dedupeKey, payout, completedTimestampMs)
+            }
+        }
     }
 
     companion object {
@@ -1150,6 +1299,7 @@ class OfferStateTracker(
         const val MAX_STORE_DWELL_SEC = 7_200
         const val UNASSIGN_TO_IDLE_WINDOW_MS = 60_000L
         const val UNASSIGN_MESSAGE_REPEAT_MS = 15_000L
+        const val LATE_PAY_SCREEN_WINDOW_MS = 3 * 3_600_000L
         const val CANCEL_PAY_WINDOW_MS = 120_000L
 
         // Whole line only, so help text such as "You may receive half pay if..." never counts.

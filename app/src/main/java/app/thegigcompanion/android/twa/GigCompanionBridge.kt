@@ -317,6 +317,9 @@ object GigCompanionBridge {
                     append(",\"storeDwellSec\":").append(item.storeDwellSec)
                 }
                 append(",\"orderCount\":").append(item.orderCount.coerceAtLeast(1))
+                if (item.offerIds.isNotEmpty()) {
+                    append(",\"offerIds\":").append(item.offerIds.joinToString(",", "[", "]") { jsonQuote(it) })
+                }
                 append(",\"completedAt\":").append(item.completedAt)
                 append(",\"updatedAt\":").append(maxOf(item.completedAt, item.updatedAt))
                 append('}')
