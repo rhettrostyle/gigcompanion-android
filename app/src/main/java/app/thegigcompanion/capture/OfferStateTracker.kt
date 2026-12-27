@@ -72,6 +72,9 @@ class OfferStateTracker(
         val pickupConfirmedAtMs: Long? = null,
         val deliveryCompletedCueAtMs: Long? = null,
         val worryFreeUnassignSeen: Boolean = false,
+        val unassignConfirmScreenAtMs: Long? = null,
+        val unassignTargetFingerprint: String? = null,
+        val awaitingTripScreen: Boolean = false,
     )
 
     private data class RecordedCompletionWindow(
@@ -86,6 +89,10 @@ class OfferStateTracker(
     private val pendingByPlatform = LinkedHashMap<GigPlatform, PendingEntry>()
     private val recentlyClearedPendingByPlatform = LinkedHashMap<GigPlatform, PendingEntry>()
     private val activeAcceptedByPlatform = LinkedHashMap<GigPlatform, AcceptedEntry>()
+
+    /** Orders accepted before an added order, oldest first. The newest order is in [activeAcceptedByPlatform]. */
+    private val earlierAcceptedByPlatform = LinkedHashMap<GigPlatform, List<AcceptedEntry>>()
+    private val lastUnassignMessageAtMs = LinkedHashMap<GigPlatform, Long>()
     private val seenCompletionKeys = LinkedHashSet<String>()
     private val recentCompletionWindows = ArrayList<RecordedCompletionWindow>()
     private val completedLedger = ArrayList<CompletedOrderLedgerEntry>()
@@ -130,27 +137,27 @@ class OfferStateTracker(
             val activeAccepted = activeAcceptedByPlatform[platform]
             if (activeAccepted != null) {
                 val worryFreeSeen = activeAccepted.worryFreeUnassignSeen || hasWorryFreeUnassignCue(context)
-                if (hasUnassignConfirmation(context)) {
-                    activeAcceptedByPlatform.remove(platform)
-                    val dwellSec = computeStoreDwellSec(
-                        arrivedAtMs = activeAccepted.arrivedAtStoreAtMs,
-                        endAtMs = activeAccepted.pickupConfirmedAtMs ?: context.capturedAtMs,
-                    )
-                    val cleanOffer = activeAccepted.offer.copy(
-                        merchantName = ParserUtils.sanitizeMerchantName(activeAccepted.offer.merchantName),
-                    )
-                    return ResolvedOfferEvent(
-                        offer = cleanOffer,
-                        outcome = OfferOutcome.UNASSIGNED,
-                        resolvedAtMs = context.capturedAtMs,
-                        elapsedSinceSeenMs = (context.capturedAtMs - activeAccepted.acceptedAtMs).coerceAtLeast(0L),
-                        storeDwellSec = dwellSec,
-                        unassignPenalized = !worryFreeSeen,
+                // Orders canceled by the customer, store, or app never affect Completion Rate.
+                val canceled = hasCancellationConfirmation(context)
+                val unassignMessageShown = canceled || hasUnassignConfirmation(context)
+                if (unassignMessageShown && !isRepeatedUnassignMessage(platform, context.capturedAtMs)) {
+                    lastUnassignMessageAtMs[platform] = context.capturedAtMs
+                    return resolveUnassigned(
+                        platform = platform,
+                        accepted = activeAccepted,
+                        atMs = context.capturedAtMs,
+                        penalized = !canceled && !worryFreeSeen,
                     )
                 }
 
                 var updatedAccepted = activeAccepted
-                if (worryFreeSeen && !updatedAccepted.worryFreeUnassignSeen) {
+                if (hasUnassignConfirmScreen(context)) {
+                    updatedAccepted = updatedAccepted.copy(
+                        unassignConfirmScreenAtMs = context.capturedAtMs,
+                        unassignTargetFingerprint = findNamedStackedOrder(platform, context),
+                    )
+                }
+                if (worryFreeSeen && !unassignMessageShown && !updatedAccepted.worryFreeUnassignSeen) {
                     updatedAccepted = updatedAccepted.copy(worryFreeUnassignSeen = true)
                 }
                 if (updatedAccepted.arrivedAtStoreAtMs == null && hasArrivalCue(context)) {
@@ -203,6 +210,18 @@ class OfferStateTracker(
                     if (isShiftActive && nextAccepted.arrivedAtStoreAtMs == null && hasArrivalCue(context)) {
                         nextAccepted = nextAccepted.copy(arrivedAtStoreAtMs = context.capturedAtMs)
                     }
+                    // Back on the trip after opening the unassign screen: the driver kept the order.
+                    if (nextAccepted.unassignConfirmScreenAtMs != null && !hasUnassignConfirmScreen(context)) {
+                        nextAccepted = nextAccepted.copy(
+                            unassignConfirmScreenAtMs = null,
+                            unassignTargetFingerprint = null,
+                        )
+                    }
+                    if (nextAccepted.awaitingTripScreen &&
+                        !hasUnassignConfirmation(context) && !hasCancellationConfirmation(context)
+                    ) {
+                        nextAccepted = nextAccepted.copy(awaitingTripScreen = false)
+                    }
                     if (nextAccepted !== existingAccepted) {
                         activeAcceptedByPlatform[platform] = nextAccepted
                     }
@@ -213,8 +232,14 @@ class OfferStateTracker(
                 val pendingResolved = onStateTransition(platform, state, context.capturedAtMs)
                 if (pendingResolved != null) {
                     pendingResolved
+                } else if (isShiftActive && activeAcceptedByPlatform[platform]?.awaitingTripScreen == true) {
+                    // The rest of the stack never came back on screen, so do not log it as a paid delivery.
+                    activeAcceptedByPlatform.remove(platform)
+                    earlierAcceptedByPlatform.remove(platform)
+                    null
                 } else if (isShiftActive) {
-                    maybeReconcileActiveTripReturnedToIdle(platform, context.capturedAtMs)
+                    maybeResolveUnassignReturnedToIdle(platform, context.capturedAtMs)
+                        ?: maybeReconcileActiveTripReturnedToIdle(platform, context.capturedAtMs)
                 } else {
                     null
                 }
@@ -386,10 +411,7 @@ class OfferStateTracker(
             ?: recentlyClearedPendingByPlatform.remove(platform)
         val offer = pending?.offer ?: fallbackOffer ?: return null
         val elapsedMs = pending?.let { (observedAtMs - it.firstSeenAtMs).coerceAtLeast(0L) } ?: 0L
-        activeAcceptedByPlatform[platform] = AcceptedEntry(
-            offer = offer,
-            acceptedAtMs = observedAtMs,
-        )
+        startAccepted(AcceptedEntry(offer = offer, acceptedAtMs = observedAtMs))
         return ResolvedOfferEvent(
             offer = offer,
             outcome = OfferOutcome.ACCEPTED,
@@ -447,10 +469,7 @@ class OfferStateTracker(
             pending.offer
         }
         if (outcome == OfferOutcome.ACCEPTED) {
-            activeAcceptedByPlatform[platform] = AcceptedEntry(
-                offer = resolvedOffer,
-                acceptedAtMs = observedAtMs,
-            )
+            startAccepted(AcceptedEntry(offer = resolvedOffer, acceptedAtMs = observedAtMs))
         }
         return ResolvedOfferEvent(
             offer = resolvedOffer,
@@ -495,7 +514,7 @@ class OfferStateTracker(
             ),
         )
 
-        val accepted = activeAcceptedByPlatform.remove(GigPlatform.DOORDASH)
+        val accepted = takeCompleted(GigPlatform.DOORDASH, summary.offerPayout)
         val reconciledOffer = if (accepted != null) {
             accepted.offer.copy(
                 payoutUsd = summary.offerPayout ?: accepted.offer.payoutUsd,
@@ -608,7 +627,7 @@ class OfferStateTracker(
             ),
         )
 
-        val accepted = activeAcceptedByPlatform.remove(summary.gigPlatform)
+        val accepted = takeCompleted(summary.gigPlatform, summary.payoutUsd)
         val reconciledOffer = if (accepted != null) {
             accepted.offer.copy(
                 payoutUsd = summary.payoutUsd ?: accepted.offer.payoutUsd,
@@ -819,6 +838,8 @@ class OfferStateTracker(
         pendingByPlatform.clear()
         recentlyClearedPendingByPlatform.clear()
         activeAcceptedByPlatform.clear()
+        earlierAcceptedByPlatform.clear()
+        lastUnassignMessageAtMs.clear()
         seenCompletionKeys.clear()
         recentCompletionWindows.clear()
         completedLedger.clear()
@@ -833,7 +854,78 @@ class OfferStateTracker(
             pendingByPlatform.remove(platform)
             recentlyClearedPendingByPlatform.remove(platform)
             activeAcceptedByPlatform.remove(platform)
+            earlierAcceptedByPlatform.remove(platform)
+            lastUnassignMessageAtMs.remove(platform)
         }
+    }
+
+    /** An added order joins the current trip, so the order accepted before it stays tracked. */
+    private fun startAccepted(entry: AcceptedEntry) {
+        val platform = entry.offer.platform
+        val current = activeAcceptedByPlatform[platform]
+        val isRepeat = current?.offer?.fingerprint == entry.offer.fingerprint
+        if (current == null || (!entry.offer.isAddOn && !isRepeat)) {
+            earlierAcceptedByPlatform.remove(platform)
+        } else if (!isRepeat) {
+            earlierAcceptedByPlatform[platform] = earlierAcceptedByPlatform[platform].orEmpty() + current
+        }
+        activeAcceptedByPlatform[platform] = entry
+    }
+
+    /**
+     * Removes [target] and keeps the rest of the stack. The remaining order must show up on a trip
+     * screen again before a return to the searching screen can count it as delivered.
+     */
+    private fun removeFromStack(platform: GigPlatform, target: AcceptedEntry) {
+        val remaining = (earlierAcceptedByPlatform[platform].orEmpty() + listOfNotNull(activeAcceptedByPlatform[platform]))
+            .filter { it !== target }
+        activeAcceptedByPlatform.remove(platform)
+        earlierAcceptedByPlatform.remove(platform)
+        if (remaining.isEmpty()) return
+        activeAcceptedByPlatform[platform] = remaining.last().copy(
+            worryFreeUnassignSeen = false,
+            unassignConfirmScreenAtMs = null,
+            unassignTargetFingerprint = null,
+            awaitingTripScreen = true,
+        )
+        if (remaining.size > 1) earlierAcceptedByPlatform[platform] = remaining.dropLast(1)
+    }
+
+    /**
+     * Picks the order a completion screen belongs to. The rest of a stack is kept only when the pay
+     * matches one order exactly; otherwise the screen may cover the whole stack.
+     */
+    private fun takeCompleted(platform: GigPlatform, payoutUsd: Double?): AcceptedEntry? {
+        val current = activeAcceptedByPlatform[platform] ?: return null
+        val matching = (listOf(current) + earlierAcceptedByPlatform[platform].orEmpty()).firstOrNull {
+            val pay = it.offer.payoutUsd
+            pay != null && payoutUsd != null && kotlin.math.abs(pay - payoutUsd) < 0.01
+        }
+        if (matching == null) {
+            activeAcceptedByPlatform.remove(platform)
+            earlierAcceptedByPlatform.remove(platform)
+            return current
+        }
+        removeFromStack(platform, matching)
+        return matching
+    }
+
+    /** The stacked order whose store is named on the confirm screen, when exactly one matches. */
+    private fun findNamedStackedOrder(platform: GigPlatform, context: ScreenReadContext): String? {
+        val lines = ParserUtils.collectLines(context)
+        val stack = earlierAcceptedByPlatform[platform].orEmpty() + listOfNotNull(activeAcceptedByPlatform[platform])
+        return stack.singleOrNull { entry ->
+            val store = entry.offer.merchantName
+            store != null && lines.any { it.equals(store, ignoreCase = true) }
+        }?.offer?.fingerprint
+    }
+
+    /** The same message stays up across redraws; it must not unassign the next order in the stack. */
+    private fun isRepeatedUnassignMessage(platform: GigPlatform, atMs: Long): Boolean {
+        val lastAtMs = lastUnassignMessageAtMs[platform] ?: return false
+        if (atMs - lastAtMs !in 0L..UNASSIGN_MESSAGE_REPEAT_MS) return false
+        lastUnassignMessageAtMs[platform] = atMs
+        return true
     }
 
     private fun hasDropOffCompletionCue(context: ScreenReadContext): Boolean {
@@ -854,9 +946,68 @@ class OfferStateTracker(
         return PICKUP_CONFIRMED_CUES.any { cue -> joined.contains(cue) }
     }
 
+    private fun resolveUnassigned(
+        platform: GigPlatform,
+        accepted: AcceptedEntry,
+        atMs: Long,
+        penalized: Boolean,
+    ): ResolvedOfferEvent {
+        val target = accepted.unassignTargetFingerprint?.let { key ->
+            earlierAcceptedByPlatform[platform].orEmpty().lastOrNull { it.offer.fingerprint == key }
+        } ?: accepted
+        removeFromStack(platform, target)
+        return unassignedEvent(target, atMs, penalized)
+    }
+
+    private fun unassignedEvent(accepted: AcceptedEntry, atMs: Long, penalized: Boolean): ResolvedOfferEvent {
+        return ResolvedOfferEvent(
+            offer = accepted.offer.copy(
+                merchantName = ParserUtils.sanitizeMerchantName(accepted.offer.merchantName),
+            ),
+            outcome = OfferOutcome.UNASSIGNED,
+            resolvedAtMs = atMs,
+            elapsedSinceSeenMs = (atMs - accepted.acceptedAtMs).coerceAtLeast(0L),
+            storeDwellSec = computeStoreDwellSec(
+                arrivedAtMs = accepted.arrivedAtStoreAtMs,
+                endAtMs = accepted.pickupConfirmedAtMs ?: atMs,
+            ),
+            unassignPenalized = penalized,
+        )
+    }
+
     /**
-     * True only when a line states that the order was already unassigned or canceled. Help menus,
-     * buttons, and "are you sure" prompts that merely offer to unassign or cancel do not count.
+     * Landing on the searching screen right after "Confirm your unassign" means the unassign went
+     * through, even if its confirmation message was missed. Without this, the order would be
+     * logged as a paid delivery.
+     */
+    private fun maybeResolveUnassignReturnedToIdle(
+        platform: GigPlatform,
+        idleObservedAtMs: Long,
+    ): ResolvedOfferEvent? {
+        val accepted = activeAcceptedByPlatform[platform] ?: return null
+        val confirmScreenAtMs = accepted.unassignConfirmScreenAtMs ?: return null
+        if (accepted.deliveryCompletedCueAtMs != null) return null
+        if (idleObservedAtMs - confirmScreenAtMs !in 0L..UNASSIGN_TO_IDLE_WINDOW_MS) return null
+        return resolveUnassigned(
+            platform = platform,
+            accepted = accepted,
+            atMs = idleObservedAtMs,
+            penalized = !accepted.worryFreeUnassignSeen,
+        )
+    }
+
+    private fun hasUnassignConfirmScreen(context: ScreenReadContext): Boolean =
+        ParserUtils.collectLines(context).any {
+            it.replace('\u2019', '\'').lowercase(Locale.US) in UNASSIGN_CONFIRM_SCREEN_LINES
+        }
+
+    /** True only when a line states that the order was, or is being, canceled. */
+    private fun hasCancellationConfirmation(context: ScreenReadContext): Boolean =
+        ParserUtils.collectLines(context).any { CANCELLATION_CONFIRMATION_REGEX.matches(it) }
+
+    /**
+     * True only when a line states that the order was already unassigned. Help menus,
+     * buttons, and "are you sure" prompts that merely offer to unassign do not count.
      */
     private fun hasUnassignConfirmation(context: ScreenReadContext): Boolean =
         ParserUtils.collectLines(context).any { line ->
@@ -866,7 +1017,7 @@ class OfferStateTracker(
     /** Only decides penalized vs. worry-free once an unassign is confirmed; never triggers one. */
     private fun hasWorryFreeUnassignCue(context: ScreenReadContext): Boolean {
         val joined = ParserUtils.collectLines(context).joinToString(" ").lowercase(Locale.US)
-        return joined.contains("worry-free unassign") || joined.contains("worry free unassign")
+        return WORRY_FREE_CUE_REGEX.containsMatchIn(joined)
     }
 
     private fun computeStoreDwellSec(arrivedAtMs: Long?, endAtMs: Long?): Int? {
@@ -923,6 +1074,22 @@ class OfferStateTracker(
         const val COMPLETION_DEDUPE_WINDOW_MS = 120_000L
         const val MIN_IDLE_COMPLETION_ELAPSED_MS = 120_000L
         const val MAX_STORE_DWELL_SEC = 7_200
+        const val UNASSIGN_TO_IDLE_WINDOW_MS = 60_000L
+        const val UNASSIGN_MESSAGE_REPEAT_MS = 15_000L
+
+        // Last screen before an unassign goes through: DoorDash (two versions), then Grubhub.
+        private val UNASSIGN_CONFIRM_SCREEN_LINES = setOf(
+            "confirm your unassign",
+            "unassign order",
+            "why can't you deliver this order?",
+        )
+
+        // DoorDash renders "Worry-free" with different dash characters across screens.
+        private val WORRY_FREE_CUE_REGEX = Regex(
+            "worry[-\u2010-\u2015\\s]free unassign|" +
+                "(?:completion rate|ratings),? (?:will not|won['\u2019]t) be (?:affected|impacted)",
+            RegexOption.IGNORE_CASE,
+        )
 
         private val ARRIVAL_CUES = listOf(
             "arrived at store",
@@ -938,15 +1105,21 @@ class OfferStateTracker(
 
         // Matched against a whole line, so "Order canceled by store?" or "If your order was
         // canceled..." help copy never counts as a confirmation.
+        private val CANCELLATION_CONFIRMATION_REGEX = Regex(
+            "(?:(?:your|this|the) )?(?:order|delivery|batch)(?: has been| was| is being| is)?(?: successfully)? " +
+                "cancell?ed(?: successfully)?(?: due to [^?]+)?(?:[.!].*)?",
+            RegexOption.IGNORE_CASE,
+        )
+
         private val UNASSIGN_CONFIRMATION_REGEXES = listOf(
             Regex(
                 "(?:(?:your|this|the) )?(?:order|delivery)(?: has been| was| is)?(?: successfully)? " +
-                    "(?:unassigned|cancell?ed)(?: successfully)?(?:[.!].*)?",
+                    "unassigned(?: successfully)?(?:[.!].*)?",
                 RegexOption.IGNORE_CASE,
             ),
             Regex(
                 "(?:you(?:['\u2019]ve| have| were| are)(?: been)? )?(?:successfully )?unassigned" +
-                    "(?: from (?:this|the|your) (?:order|delivery))?(?:[.!].*)?",
+                    "(?: from (?:this|the|your) (?:order|delivery))?(?: to keep you safe [^?]+)?(?:[.!].*)?",
                 RegexOption.IGNORE_CASE,
             ),
         )

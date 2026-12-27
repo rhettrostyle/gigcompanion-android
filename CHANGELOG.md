@@ -4,6 +4,19 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 
 ## [Unreleased]
 
+## [1.3.0-beta.28] (Build 28) — 2026-12-27
+
+### Changed
+- **Build 28 (`versionCode = 28`, `versionName = "1.3.0"`):** Cancellation, stacked-order, and screen-reading fixes.
+
+### Fixed
+- **Added Orders Tracked Separately (`OfferStateTracker.kt`):** Unassigning or finishing one order in a stack no longer loses the other, and a leftover order is never logged as paid.
+- **Customer Addresses Never Saved as Store Names (`ParserUtils.kt`, `DoorDashParser.kt`):** Street addresses are rejected as store names, and details of another stacked order are ignored.
+- **More Screens Read Correctly (`capture/parsers`):** Uber Eats offers with a "Confirm" button, Grubhub's delivery code screen, DoorDash base pay on "This dash so far", and Instacart "Batch canceled due to inactivity" (no penalty).
+- **Canceled Orders No Longer Lower Completion Rate (`OfferStateTracker.kt`):** Orders canceled by the customer, store, or app are removed without a penalty, including DoorDash's "is being canceled due to a customer issue" screen.
+- **Worry-Free & Missed Unassigns (`OfferStateTracker.kt`):** Recognizes DoorDash's long-wait "Worry-free unassign with no pay" option. Returning to the searching screen within a minute of "Confirm your unassign" now logs an unassign instead of a paid delivery, including Grubhub's "Why can't you deliver this order?" screen.
+- **Offer Reading Matched to Real Screens (`capture/parsers`):** DoorDash priority offers keep the real store name instead of "High pay order!". Instacart "Slide to accept" batches are read. Grubhub miles and minutes are read when shown on separate lines. Uber Eats "Expected tip included" and "Guaranteed" are no longer taken as store names. More Spark and DoorDash drop-off steps count as an active trip.
+
 ## [1.3.0-beta.27] (Build 27) — 2026-12-27
 
 ### Changed

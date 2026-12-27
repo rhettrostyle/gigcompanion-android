@@ -89,6 +89,9 @@ class DoorDashParser(
             return ScreenState.IDLE_WAITING
         }
 
+        // "Earn by time" explainer: shows "Accept" and dollar amounts but is not an offer.
+        if (joined.contains("guaranteed active hourly rate")) return ScreenState.OTHER
+
         val hasAccept = lines.any { it.equals("accept", ignoreCase = true) } ||
             joined.contains("accept order") ||
             joined.contains("accept offer") ||
@@ -111,6 +114,8 @@ class DoorDashParser(
         }
 
         val hasActiveTripCue = joined.contains("arrived at store") ||
+            joined.contains(OTHER_TASK_CUE) ||
+            joined.contains("continue to task") ||
             joined.contains("confirm pickup") ||
             joined.contains("complete delivery") ||
             joined.contains("start shopping") ||
@@ -124,6 +129,9 @@ class DoorDashParser(
             joined.contains("delivery instructions") ||
             joined.contains("leave at my door") ||
             joined.contains("leave at door") ||
+            joined.contains("leave it at the door") ||
+            joined.contains("no-contact delivery") ||
+            joined.contains("handed order directly to customer") ||
             joined.contains("hand it to me") ||
             (joined.contains("directions") && !hasAccept && !hasDecline)
 
@@ -161,6 +169,9 @@ class DoorDashParser(
 
         val lines = ParserUtils.collectLines(context)
         val joinedLower = lines.joinToString(" ").lowercase(Locale.US)
+
+        // Details of a different stacked order: its address, items, and notes are not the current order's.
+        if (state == ScreenState.ACTIVE_TRIP && joinedLower.contains(OTHER_TASK_CUE)) return null
 
         val payoutUsd = ParserUtils.extractPayoutUsd(lines)
         val miles = ParserUtils.extractMiles(lines)
@@ -264,6 +275,7 @@ class DoorDashParser(
     }
 
     companion object {
+        private const val OTHER_TASK_CUE = "jump to this task"
         private val NEW_ORDER_MERCHANT_REGEX = Regex(
             """(?i)(?:new\s+order\s*[:\-]\s*|go\s+to\s+|pickup\s+at\s+|add\s+to\s+(?:your\s+)?route\s*[:·\-]\s*)([^|\n$]+?)(?:\s+for\s+\$|\s*·|\s*\(|$)""",
         )
@@ -293,11 +305,22 @@ class DoorDashParser(
             "red card required",
             "looking for orders",
             "looking for offers",
+            "pickup",
+            "restaurant pickup",
+            "store pickup",
+            "customer dropoff",
+            "customer drop-off",
+            "instructions",
+            "order details",
+            "task instructions",
+            "continue to task",
+            "order food and take photos",
         )
         private val BOILERPLATE_PREFIXES = listOf(
             "guaranteed",
             "total ",
             "deliver by",
+            "deliver at",
             "pick up by",
             "pickup by",
             "est.",
@@ -307,6 +330,9 @@ class DoorDashParser(
             "add to ",
             "on your route",
             "high-paying",
+            "high paying order",
+            "high pay order",
+            "additional ",
             "platinum",
             "gold ",
             "silver ",

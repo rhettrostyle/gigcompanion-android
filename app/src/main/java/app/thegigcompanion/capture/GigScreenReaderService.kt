@@ -324,7 +324,7 @@ class GigScreenReaderService : AccessibilityService() {
             if (FloatingQuickMenuManager.isGigCompanionForegrounded()) {
                 FloatingQuickMenuManager.syncOverlayStateToTwa(this, force = true)
             }
-            val label = if (penalized) "Unassigned logged" else "Worry-free unassign logged"
+            val label = if (penalized) "Unassigned logged" else "Unassign or cancellation logged (no CR impact)"
             AutoCaptureDiagnostics.recordAllowlistedEvent(pkg, "a11y", label)
         }
         var handledCompletionAutoPin = false

@@ -3,7 +3,7 @@
 > **Sync Policy:** Kept in sync with `gigcompanion/ROADMAP.md` and `GEMINI.md` on every engineering milestone.
 
 ## Live System Snapshot
-- **Package & Target:** `app.thegigcompanion.android` · API 36 (Android 16) / Min SDK 26 · `v1.3.0` (Build 27).
+- **Package & Target:** `app.thegigcompanion.android` · API 36 (Android 16) / Min SDK 26 · `v1.3.0` (Build 28).
 - **Onboarding & Navigation Parity:** 5-step `AndroidOnboardingFlow` (`RESTRICTED_SETTINGS` [sideloaded Android 13+ only] → `OVERLAY_AND_ACCESSIBILITY` → `LOCATION_AND_BATTERY` → `NAVIGATION_AND_ANDROID_AUTO` → `IN_APP_SETTINGS_HANDOFF`) wired to `CompanionSettingsActivity`, `ShiftStateStore`, `GigCompanionBridge`, and the floating bubble Google Maps double-tap toggle (`com.google.android.apps.maps` in `<queries>`).
 - **Single Source of Truth Permissions:** All permission-requiring features register in `FeaturePermissionRegistry.DEFAULT_SPECS` so in-app Settings (`gigcompanion://gc-permissions`) and **Rerun Initial Setup** (`gigcompanion://gc-rerun-setup`) stay in sync.
 - **Future-Proofing, Internationalization & B2B Data Rules (Permanent):** All new native features, parsers, storage models, and UI screens must stay i18n-ready (no hardcoded `$`/`mi`/`mpg`/`USD`, canonical metric or unit-paired storage, centralized Android string resources), keep read-only offer parsers modular and keyed by `platform_id` and tax/mileage rules keyed by `country_code`, strictly separate PII from k-anonymous operational telemetry (supporting one-click Export/Delete for GDPR/CCPA), preserve nullable `org_id`/`fleet_id` hooks and server-driven tier/regional flags (`free`/`pro`/`fleet`), keep active-driving & double-tap navigation toggles free of intrusive ads, and maintain Web + Android onboarding parity (see `GEMINI.md`).
@@ -15,6 +15,13 @@
 - [x] **v1.3.x 5-Step Onboarding & Floating Bubble Google Maps Toggle:** Added `com.google.android.apps.maps` to `AndroidManifest.xml` `<queries>`, built 5-step `AndroidOnboardingFlow.kt`, and wired Navigation Mode (`Phone-Only` vs `Android Auto / External Maps`) + `"Toggle to Google Maps while navigating"` across native Settings, the floating bubble, and the TWA bridge.
 
 - [x] **Auto-Detected Unassigns Update Completion Rate (Build 27):** Penalized unassigns lower it and worry-free ones never do; the calculation runs in the web cockpit (`applyNativeUnassignsToTierMap`).
+
+- [x] **Cancellation & Unassign Accuracy (needs next build):** Canceled orders never lower Completion Rate; DoorDash worry-free and confirm-unassign screens are recognized.
+- [x] **Screen Wording Index:** Real app wording by platform, with sources and missing screens, in `SCREEN_WORDING_INDEX.md`; covered by `RealScreenWordingTest.kt`.
+- [ ] **Driver screenshots needed:** See the **Needed** rows in `SCREEN_WORDING_INDEX.md` (mainly Uber Eats, Grubhub, and Instacart).
+- [x] **Stacked orders and new screenshots:** Unassigning an added order keeps the first one. Uber Eats `Confirm` offers, Grubhub delivery codes, and Instacart inactivity cancels are read. Customer addresses are never saved as store names. No schema or flag changes.
+- [ ] **Remaining reader gaps:** Two orders in one offer, Uber Eats `I have the order`, and the Grubhub reassigned notice. See `SCREEN_WORDING_INDEX.md`.
+- [ ] **Half pay on canceled orders:** Canceled orders are logged with $0; DoorDash can still pay half.
 
 ## Upcoming Milestones (v1.4+)
 - [ ] **On-Device Pre-Submission QA & Play Store Internal Track Launch:** Complete `cap-1`–`cap-7`, `pol-1`–`pol-4`, `core-3` 2+ hr recovery QA, Accessibility declaration video, and Play Console Data Safety submission.

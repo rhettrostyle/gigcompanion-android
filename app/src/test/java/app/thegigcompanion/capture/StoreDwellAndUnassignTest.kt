@@ -8,6 +8,7 @@ import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.android.location.SimpleVehiclePreset
 import app.thegigcompanion.android.twa.GigCompanionBridge
 import app.thegigcompanion.capture.parsers.DoorDashParser
+import app.thegigcompanion.capture.parsers.GrubhubParser
 import app.thegigcompanion.capture.parsers.UberEatsParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,6 +25,7 @@ class StoreDwellAndUnassignTest {
                 listOf(
                     DoorDashParser(),
                     UberEatsParser(),
+                    GrubhubParser(),
                 ),
             ),
         )
@@ -205,7 +207,7 @@ class StoreDwellAndUnassignTest {
             ScreenReadContext(
                 packageName = pkg,
                 capturedAtMs = 3_060_000L,
-                visibleTexts = listOf("Delivery canceled"),
+                visibleTexts = listOf("Delivery unassigned"),
             ),
             isShiftActive = true,
         )
@@ -269,8 +271,6 @@ class StoreDwellAndUnassignTest {
             "Order unassigned",
             "You have been unassigned",
             "You\u2019ve been unassigned from this order.",
-            "Delivery canceled",
-            "This order was cancelled. You can keep dashing.",
         )
         for (copy in confirmations) {
             val tracker = newTracker()
@@ -400,5 +400,150 @@ class StoreDwellAndUnassignTest {
         val action = autoDetectUnassign("Worry-free unassign", "Continue")
         assertEquals("unassigned_worry_free", action.status)
         assertTrue(action.id.startsWith("ord_nat_"))
+    }
+
+    @Test
+    fun offerStateTracker_canceledOrdersNeverLowerCompletionRate() {
+        val screens = listOf(
+            // DoorDash SafeDash sheet
+            arrayOf(
+                "SafeDash", "This order was canceled",
+                "You won't be assigned to any of this customer's future orders on DoorDash. Learn more",
+                "Earnings", "Half pay", "Ratings", "None impacted", "Got it",
+            ),
+            // DoorDash customer-issue screen
+            arrayOf(
+                "This order is being canceled due to a customer issue",
+                "You will receive half pay for this order.",
+                "Please leave the items with a store associate.",
+            ),
+            arrayOf("Delivery canceled"),
+            arrayOf("This order was cancelled. You can keep dashing."),
+        )
+        for (screen in screens) {
+            val tracker = newTracker()
+            acceptWingstop(tracker)
+            val event = readDoorDash(tracker, 2_300_000L, *screen)
+            assertEquals(screen[0], OfferOutcome.UNASSIGNED, event?.outcome)
+            assertEquals(screen[0], false, event?.unassignPenalized)
+            assertNull(tracker.getActiveAcceptedOffer(GigPlatform.DOORDASH))
+        }
+    }
+
+    @Test
+    fun offerStateTracker_offlineInsightAndConfirmScreenDoNotUnassignByThemselves() {
+        val tracker = newTracker()
+        acceptWingstop(tracker)
+        val screens = listOf(
+            arrayOf(
+                "Your insights", "Orders canceled when app was offline", "Why you\u2019re seeing this",
+                "Orders were canceled when your Dasher app was offline during deliveries.", "Got it",
+            ),
+            CONFIRM_UNASSIGN_SCREEN,
+        )
+        screens.forEachIndexed { idx, screen ->
+            assertNull(screen[0], readDoorDash(tracker, 2_060_000L + idx * 10_000L, *screen))
+            assertNotNull(tracker.getActiveAcceptedOffer(GigPlatform.DOORDASH))
+        }
+    }
+
+    @Test
+    fun offerStateTracker_longWaitWorryFreeOptionIsNotPenalized() {
+        for (label in listOf("Worry-free", "Worry\u2013free", "Worry\u2011free")) {
+            val tracker = newTracker()
+            acceptWingstop(tracker)
+            assertNull(
+                readDoorDash(
+                    tracker, 2_600_000L,
+                    "Order has long wait time", "Resolution options", "Wait for the order",
+                    "$label unassign with no pay", "Your Completion Rate will not be affected.",
+                    "Continue", "Contact support",
+                ),
+            )
+            val event = readDoorDash(tracker, 2_605_000L, "Order unassigned")
+            assertEquals(label, false, event?.unassignPenalized)
+        }
+    }
+
+    @Test
+    fun offerStateTracker_confirmUnassignThenSearchingIsUnassignedNotCompleted() {
+        val tracker = newTracker()
+        acceptWingstop(tracker)
+        assertNull(readDoorDash(tracker, 2_600_000L, *CONFIRM_UNASSIGN_SCREEN))
+        val event = readDoorDash(tracker, 2_610_000L, "Looking for offers")
+        assertEquals(OfferOutcome.UNASSIGNED, event?.outcome)
+        assertEquals(true, event?.unassignPenalized)
+    }
+
+    @Test
+    fun offerStateTracker_exitingConfirmUnassignKeepsTheOrder() {
+        val tracker = newTracker()
+        acceptWingstop(tracker)
+        readDoorDash(tracker, 2_600_000L, *CONFIRM_UNASSIGN_SCREEN)
+        readDoorDash(tracker, 2_605_000L, "Arrived at store", "Wingstop")
+        val event = readDoorDash(tracker, 2_640_000L, "Looking for offers")
+        assertEquals(OfferOutcome.COMPLETED, event?.outcome)
+    }
+
+    @Test
+    fun offerStateTracker_doorDashNoPayUnassignThatProtectsRatingIsNotPenalized() {
+        val tracker = newTracker()
+        acceptWingstop(tracker)
+        assertNull(
+            readDoorDash(
+                tracker, 2_600_000L,
+                "Order has long wait time", "Resolution options", "Select from the options below",
+                "Unassign with no pay", "Your Completion Rate will not be affected.",
+                "You won\u2019t receive merchant delay pay", "Unassign order",
+            ),
+        )
+        val event = readDoorDash(tracker, 2_610_000L, "Looking for offers")
+        assertEquals(OfferOutcome.UNASSIGNED, event?.outcome)
+        assertEquals(false, event?.unassignPenalized)
+    }
+
+    @Test
+    fun offerStateTracker_safetyUnassignIsNotPenalized() {
+        val tracker = newTracker()
+        acceptWingstop(tracker)
+        val event = readDoorDash(
+            tracker, 2_600_000L,
+            "SafeDash", "You were unassigned from the order to keep you safe from verbal abuse in chat",
+            "Your Dasher ratings, such as completion rate, will not be impacted.",
+            "Your pay", "You\u2019ll receive half pay, which is $14.00.", "Got it",
+        )
+        assertEquals(OfferOutcome.UNASSIGNED, event?.outcome)
+        assertEquals(false, event?.unassignPenalized)
+    }
+
+    @Test
+    fun offerStateTracker_grubhubCannotDeliverThenTasksIsUnassignedNotCompleted() {
+        val tracker = newTracker()
+        fun read(atMs: Long, vararg texts: String) = tracker.onScreenRead(
+            ScreenReadContext(
+                packageName = GigPlatform.GRUBHUB.packageName,
+                capturedAtMs = atMs,
+                visibleTexts = texts.toList(),
+            ),
+            isShiftActive = true,
+        )
+        read(2_000_000L, "New offer", "Corner Cafe", "8 mi total", "$9.68", "Accept offer", "Reject offer")
+        assertEquals(
+            OfferOutcome.ACCEPTED,
+            read(2_005_000L, "Restaurant", "Order", "Get order", "Leaving", "There's a problem")?.outcome,
+        )
+        assertNull(read(2_300_000L, "Why can't you deliver this order?", "Distance is too far", "My block has ended"))
+        assertEquals(
+            OfferOutcome.UNASSIGNED,
+            read(2_310_000L, "Tasks", "Taking offers", "No upcoming tasks")?.outcome,
+        )
+    }
+
+    private companion object {
+        val CONFIRM_UNASSIGN_SCREEN = arrayOf(
+            "Confirm your unassign", "You would be unassigning from:", "3 items",
+            "I understand I will be unassigned from the current order.",
+            "Please confirm before continuing.", "Confirm Unassign", "Exit",
+        )
     }
 }

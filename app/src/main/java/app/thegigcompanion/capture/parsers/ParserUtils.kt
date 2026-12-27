@@ -14,6 +14,8 @@ internal object ParserUtils {
     private val BREAKDOWN_LINE_REGEX = Regex("""\b(base pay|batch pay|base|tip|tips|unconfirmed tip|promo|peak pay|incentive|extra earnings)\b""", RegexOption.IGNORE_CASE)
     private val TOTAL_PAY_HINT_REGEX = Regex("""\b(total|guaranteed|est\.?|payout|offer|earnings|incl\.?\s*(?:expected\s*)?tips?)\b""", RegexOption.IGNORE_CASE)
 
+    private val BARE_NUMBER_REGEX = Regex("""\d{1,3}(?:\.\d{1,2})?""")
+    private val BARE_UNIT_REGEX = Regex("""(?:mi|miles?|min|mins|minutes?)""", RegexOption.IGNORE_CASE)
     private val PAREN_MILES_REGEX = Regex("""\(\s*(\d{1,3}(?:\.\d{1,2})?)\s*(?:mi|miles?)\s*\)""", RegexOption.IGNORE_CASE)
     private val MILES_REGEX = Regex("""(\d{1,3}(?:\.\d{1,2})?)\s*(?:mi|miles?)\b""", RegexOption.IGNORE_CASE)
     private val HOURS_MINS_REGEX = Regex("""(\d{1,2})\s*(?:hr|hrs|hour|hours)\s*(\d{1,2})\s*(?:min|mins|m)\b""", RegexOption.IGNORE_CASE)
@@ -81,10 +83,19 @@ internal object ParserUtils {
         return trimmed.lowercase(Locale.US) in BARE_ANDROID_VIEW_CLASSES
     }
 
+    // A line that is only a street address. Customer addresses must never be saved as a store name.
+    private val STREET_ADDRESS_REGEX = Regex(
+        """^\d{1,6}\s+.*\b(?:st|street|ave|avenue|rd|road|dr|drive|ln|lane|blvd|boulevard|ct|court|pkwy|parkway|""" +
+            """hwy(?:\s+\d+)?|highway(?:\s+\d+)?|way|pl|place|cir|circle|ter|terrace|trl|trail|loop)\.?""" +
+            """(?:\s+[nsew]{1,2})?(?:\s*(?:,|#|\b(?:apt|unit|ste|suite)\b).*)?$""",
+        RegexOption.IGNORE_CASE,
+    )
+
     fun sanitizeMerchantName(raw: String?): String? {
         val trimmed = raw?.trim()?.replace(Regex("""\s+"""), " ").orEmpty()
         if (trimmed.length < 2) return null
         if (isAndroidClassOrPackageName(trimmed)) return null
+        if (STREET_ADDRESS_REGEX.matches(trimmed)) return null
         return trimmed.take(64)
     }
 
@@ -115,6 +126,20 @@ internal object ParserUtils {
         context.visibleTexts.forEach { addText(it) }
         context.viewIdToText.values.forEach { addText(it) }
         return seen.toList()
+    }
+
+    /** Joins a bare number with a unit shown on its own line ("2.1" + "miles" becomes "2.1 miles"). */
+    fun joinSplitUnits(lines: List<String>): List<String> {
+        val joined = mutableListOf<String>()
+        for (line in lines) {
+            val previous = joined.lastOrNull()
+            if (previous != null && BARE_NUMBER_REGEX.matches(previous) && BARE_UNIT_REGEX.matches(line)) {
+                joined[joined.lastIndex] = "$previous $line"
+            } else {
+                joined.add(line)
+            }
+        }
+        return joined
     }
 
     fun extractPayoutUsd(lines: List<String>): Double? {
