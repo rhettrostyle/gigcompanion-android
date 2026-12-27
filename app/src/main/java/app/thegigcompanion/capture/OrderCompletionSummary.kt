@@ -30,6 +30,7 @@ data class OrderCompletionSummary(
     val actualMinutes: Int? = null,
     val estimatedMinutes: Int? = null,
     val merchantName: String? = null,
+    val storeDwellSec: Int? = null,
 ) {
     /**
      * Stable deduplication key across repeated accessibility/UI redraw events for the same

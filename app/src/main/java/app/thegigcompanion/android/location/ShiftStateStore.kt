@@ -931,6 +931,73 @@ object ShiftStateStore {
         return read(context)
     }
 
+    /**
+     * Logs an unassigned accepted order in the active shift's offer ledger with optional
+     * [storeDwellSec] (time spent waiting at the store before unassigning) and reverses
+     * any tentative accepted-offer earnings/count increment for that order.
+     */
+    @Synchronized
+    fun recordUnassignedOffer(
+        context: Context,
+        offer: OfferSnapshot,
+        unassignedAtMs: Long = System.currentTimeMillis(),
+        penalized: Boolean = true,
+        storeDwellSec: Int? = null,
+    ): ShiftSnapshot {
+        val current = read(context)
+        if (!current.isActive) return current
+
+        val payout = offer.payoutUsd?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+        val consumedAccepted = ShiftPendingActionsStore.consumeMatchingAcceptedOffer(
+            context = context,
+            shiftId = current.shiftId,
+            platform = offer.platform.displayName,
+            payoutUsd = payout.takeIf { it > 0.0 },
+        )
+        if (consumedAccepted != null) {
+            val adjustedEarnings = (current.earningsUsd - consumedAccepted.payoutUsd).coerceAtLeast(0.0)
+            val adjustedAccepted = (current.acceptedOrders - 1).coerceAtLeast(0)
+            val elapsedHours = ((unassignedAtMs - current.startedAtMs).coerceAtLeast(60_000L)) / 3_600_000.0
+            val adjustedNetHr = if (elapsedHours > 0.0 && adjustedEarnings > 0.0) {
+                adjustedEarnings / elapsedHours
+            } else {
+                0.0
+            }
+            prefs(context).edit()
+                .putLong(KEY_EARNINGS_BITS, adjustedEarnings.toRawBits())
+                .putLong(KEY_NET_PER_HR_BITS, adjustedNetHr.toRawBits())
+                .putInt(KEY_ACCEPTED_ORDERS, adjustedAccepted)
+                .putLong(KEY_IDLE_ANCHOR_AT, unassignedAtMs)
+                .putBoolean(KEY_IDLE_REMINDER_SENT, false)
+                .apply()
+        }
+
+        val stableKey = OfferOverlayMapper.buildStableOfferKey(offer)
+        val status = if (penalized) "unassigned" else "unassigned_worry_free"
+        val offerId = consumedAccepted?.id
+            ?: "ord_nat_${(current.shiftId ?: "s").takeLast(6)}_${stableKey.hashCode().toUInt().toString(36)}"
+        val resolvedMerchant = ParserUtils.sanitizeMerchantName(
+            offer.merchantName ?: consumedAccepted?.merchantName,
+        )?.take(64)
+        ShiftPendingActionsStore.upsertShiftOffer(
+            context = context,
+            item = PendingAcceptedOfferAction(
+                id = offerId,
+                shiftId = current.shiftId,
+                platform = offer.platform.displayName,
+                payoutUsd = payout,
+                miles = offer.miles?.takeIf { it.isFinite() && it >= 0.0 } ?: consumedAccepted?.miles,
+                estimatedMinutes = offer.estimatedMinutes?.takeIf { it > 0 } ?: consumedAccepted?.estimatedMinutes,
+                merchantName = resolvedMerchant,
+                acceptedAtMs = unassignedAtMs,
+                status = status,
+                stableKey = stableKey,
+                storeDwellSec = storeDwellSec?.coerceIn(0, 7_200),
+            ),
+        )
+        return read(context)
+    }
+
     fun computeLiveHourlyRate(snapshot: ShiftSnapshot, nowMs: Long = System.currentTimeMillis()): Double {
         if (snapshot.netPerHourUsd.isFinite() && snapshot.netPerHourUsd > 0.0) {
             return snapshot.netPerHourUsd
@@ -1115,6 +1182,7 @@ object ShiftStateStore {
         actualMinutes: Int? = null,
         estimatedMinutes: Int? = null,
         merchantName: String? = null,
+        storeDwellSec: Int? = null,
     ): ShiftSnapshot {
         val current = read(context)
         if (!current.isActive) return current
@@ -1184,6 +1252,8 @@ object ShiftStateStore {
             val resolvedMerchant = ParserUtils.sanitizeMerchantName(
                 merchantName ?: consumedAccepted?.merchantName,
             )
+            val resolvedStoreDwellSec = storeDwellSec?.coerceIn(0, 7_200)
+                ?: consumedAccepted?.storeDwellSec?.coerceIn(0, 7_200)
             ShiftPendingActionsStore.upsertCompletedOrder(
                 context = context,
                 item = BridgedOrderCompletionAction(
@@ -1203,6 +1273,7 @@ object ShiftStateStore {
                     actualMinutes = resolvedActualMinutes,
                     estimatedMinutes = resolvedEstimatedMinutes,
                     merchantName = resolvedMerchant,
+                    storeDwellSec = resolvedStoreDwellSec,
                 ),
             )
         }
@@ -1252,6 +1323,7 @@ object ShiftStateStore {
         actualMinutes: Int? = null,
         estimatedMinutes: Int? = null,
         merchantName: String? = null,
+        storeDwellSec: Int? = null,
     ): ShiftSnapshot {
         val current = read(context)
         if (!current.isActive) return current
@@ -1317,6 +1389,9 @@ object ShiftStateStore {
             val resolvedMerchant = ParserUtils.sanitizeMerchantName(
                 merchantName ?: summary.merchantName ?: consumedAccepted?.merchantName,
             )
+            val resolvedStoreDwellSec = storeDwellSec?.coerceIn(0, 7_200)
+                ?: summary.storeDwellSec?.coerceIn(0, 7_200)
+                ?: consumedAccepted?.storeDwellSec?.coerceIn(0, 7_200)
             ShiftPendingActionsStore.upsertCompletedOrder(
                 context = context,
                 item = BridgedOrderCompletionAction(
@@ -1333,6 +1408,7 @@ object ShiftStateStore {
                     actualMinutes = resolvedActualMinutes,
                     estimatedMinutes = resolvedEstimatedMinutes,
                     merchantName = resolvedMerchant,
+                    storeDwellSec = resolvedStoreDwellSec,
                 ),
             )
         }
@@ -1372,6 +1448,7 @@ object ShiftStateStore {
                 actualMinutes = summary.actualMinutes,
                 estimatedMinutes = summary.estimatedMinutes,
                 merchantName = ParserUtils.sanitizeMerchantName(summary.merchantName),
+                storeDwellSec = summary.storeDwellSec?.coerceIn(0, 7_200),
             ),
         )
     }

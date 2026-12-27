@@ -138,6 +138,9 @@ class CompletionGpsTrigger(
         const val DEFAULT_COOLDOWN_MS = 30_000L
 
         private val COMPLETION_CUES = listOf(
+            "handed order to customer",
+            "submit photo",
+            "photo submitted",
             "take a photo",
             "complete delivery steps",
             "confirm delivery",
@@ -309,6 +312,20 @@ class GigScreenReaderService : AccessibilityService() {
                 ?.let { String.format(Locale.US, "$%.2f", it) }
                 ?: "offer"
             AutoCaptureDiagnostics.recordAllowlistedEvent(pkg, "a11y", "Declined logged: $payoutStr")
+        } else if (resolvedEvent?.outcome == OfferOutcome.UNASSIGNED) {
+            val penalized = resolvedEvent.unassignPenalized ?: true
+            ShiftStateStore.recordUnassignedOffer(
+                context = this,
+                offer = resolvedEvent.offer,
+                unassignedAtMs = resolvedEvent.resolvedAtMs,
+                penalized = penalized,
+                storeDwellSec = resolvedEvent.storeDwellSec,
+            )
+            if (FloatingQuickMenuManager.isGigCompanionForegrounded()) {
+                FloatingQuickMenuManager.syncOverlayStateToTwa(this, force = true)
+            }
+            val label = if (penalized) "Unassigned logged" else "Worry-free unassign logged"
+            AutoCaptureDiagnostics.recordAllowlistedEvent(pkg, "a11y", label)
         }
         var handledCompletionAutoPin = false
         if (resolvedEvent?.outcome == OfferOutcome.COMPLETED &&
@@ -320,6 +337,7 @@ class GigScreenReaderService : AccessibilityService() {
                 actualMinutes = resolvedEvent.actualMinutes,
                 estimatedMinutes = resolvedEvent.estimatedMinutes,
                 merchantName = resolvedEvent.offer.merchantName,
+                storeDwellSec = resolvedEvent.storeDwellSec,
             )
             if (FloatingQuickMenuManager.isGigCompanionForegrounded()) {
                 FloatingQuickMenuManager.syncOverlayStateToTwa(this, force = true)
@@ -347,6 +365,7 @@ class GigScreenReaderService : AccessibilityService() {
                 actualMinutes = resolvedEvent.actualMinutes,
                 estimatedMinutes = resolvedEvent.estimatedMinutes,
                 merchantName = resolvedEvent.offer.merchantName,
+                storeDwellSec = resolvedEvent.storeDwellSec,
             )
             if (FloatingQuickMenuManager.isGigCompanionForegrounded()) {
                 FloatingQuickMenuManager.syncOverlayStateToTwa(this, force = true)
@@ -430,7 +449,8 @@ class GigScreenReaderService : AccessibilityService() {
             if (resolvedEvent?.outcome != OfferOutcome.COMPLETED &&
                 resolvedEvent?.outcome != OfferOutcome.ACCEPTED &&
                 resolvedEvent?.outcome != OfferOutcome.DECLINED &&
-                resolvedEvent?.outcome != OfferOutcome.TIMED_OUT
+                resolvedEvent?.outcome != OfferOutcome.TIMED_OUT &&
+                resolvedEvent?.outcome != OfferOutcome.UNASSIGNED
             ) {
                 AutoCaptureDiagnostics.recordAllowlistedEvent(pkg, "a11y", "State: ${detectedState.name}")
             }

@@ -258,6 +258,9 @@ object GigCompanionBridge {
                     if (!item.merchantName.isNullOrBlank()) {
                         append(",\"merchant\":").append(jsonQuote(item.merchantName.take(64)))
                     }
+                    if (item.storeDwellSec != null && item.storeDwellSec >= 0) {
+                        append(",\"storeDwellSec\":").append(item.storeDwellSec)
+                    }
                     append(",\"ts\":").append(item.acceptedAtMs)
                     append('}')
                 }
@@ -301,6 +304,9 @@ object GigCompanionBridge {
                 }
                 if (!item.merchantName.isNullOrBlank()) {
                     append(",\"merchantName\":").append(jsonQuote(item.merchantName.take(64)))
+                }
+                if (item.storeDwellSec != null && item.storeDwellSec >= 0) {
+                    append(",\"storeDwellSec\":").append(item.storeDwellSec)
                 }
                 append(",\"orderCount\":").append(item.orderCount.coerceAtLeast(1))
                 append(",\"completedAt\":").append(item.completedAt)

@@ -34,6 +34,7 @@ data class PendingAcceptedOfferAction(
     val acceptedAtMs: Long,
     val status: String = "accepted",
     val stableKey: String? = null,
+    val storeDwellSec: Int? = null,
 )
 
 /**
@@ -55,6 +56,7 @@ data class BridgedOrderCompletionAction(
     val actualMinutes: Int? = null,
     val estimatedMinutes: Int? = null,
     val merchantName: String? = null,
+    val storeDwellSec: Int? = null,
 )
 
 /**
@@ -170,33 +172,15 @@ object ShiftPendingActionsStore {
         }
         if (matchIdx >= 0) {
             val existing = list[matchIdx]
-            // Never downgrade an already-accepted offer back to declined
-            if (existing.status == "accepted" && item.status != "accepted") {
+            // Never downgrade an already-accepted offer back to declined (unassigned IS allowed)
+            if (existing.status == "accepted" && item.status == "declined") {
                 return
             }
             list[matchIdx] = item.copy(id = existing.id)
         } else {
             list.add(item)
         }
-        val trimmed = list.takeLast(MAX_QUEUED_ITEMS)
-        val arr = JSONArray()
-        for (entry in trimmed) {
-            arr.put(
-                JSONObject().apply {
-                    put("id", entry.id)
-                    put("shiftId", entry.shiftId ?: JSONObject.NULL)
-                    put("platform", entry.platform)
-                    put("payoutUsd", entry.payoutUsd)
-                    if (entry.miles != null) put("miles", entry.miles)
-                    if (entry.estimatedMinutes != null) put("estimatedMinutes", entry.estimatedMinutes)
-                    if (!entry.merchantName.isNullOrBlank()) put("merchantName", entry.merchantName.take(64))
-                    put("acceptedAtMs", entry.acceptedAtMs)
-                    put("status", entry.status)
-                    if (!entry.stableKey.isNullOrBlank()) put("stableKey", entry.stableKey)
-                },
-            )
-        }
-        prefs(context).edit().putString(KEY_ACCEPTED_OFFERS_JSON, arr.toString()).apply()
+        writeAcceptedOffers(context, list)
     }
 
     @Synchronized
@@ -268,6 +252,9 @@ object ShiftPendingActionsStore {
                     put("acceptedAtMs", entry.acceptedAtMs)
                     put("status", entry.status)
                     if (!entry.stableKey.isNullOrBlank()) put("stableKey", entry.stableKey)
+                    if (entry.storeDwellSec != null && entry.storeDwellSec >= 0) {
+                        put("storeDwellSec", entry.storeDwellSec)
+                    }
                 },
             )
         }
@@ -383,6 +370,7 @@ object ShiftPendingActionsStore {
                 actualMinutes = incoming.actualMinutes ?: prev.actualMinutes,
                 estimatedMinutes = incoming.estimatedMinutes ?: prev.estimatedMinutes,
                 merchantName = incoming.merchantName ?: prev.merchantName,
+                storeDwellSec = incoming.storeDwellSec ?: prev.storeDwellSec,
             )
             list[matchIdx] = merged
         } else {
@@ -412,6 +400,7 @@ object ShiftPendingActionsStore {
                     if (entry.actualMinutes != null && entry.actualMinutes > 0) put("actualMinutes", entry.actualMinutes)
                     if (entry.estimatedMinutes != null && entry.estimatedMinutes > 0) put("estimatedMinutes", entry.estimatedMinutes)
                     if (!entry.merchantName.isNullOrBlank()) put("merchantName", entry.merchantName.take(64))
+                    if (entry.storeDwellSec != null && entry.storeDwellSec >= 0) put("storeDwellSec", entry.storeDwellSec)
                     put("orderCount", entry.orderCount.coerceAtLeast(1))
                     put("completedAt", entry.completedAt)
                     put("updatedAt", entry.updatedAt)
@@ -456,6 +445,11 @@ object ShiftPendingActionsStore {
                     } else {
                         null
                     }
+                    val storeDwellSec = if (obj.has("storeDwellSec") && !obj.isNull("storeDwellSec")) {
+                        obj.optInt("storeDwellSec", -1).takeIf { it >= 0 }
+                    } else {
+                        null
+                    }
                     val merchantName = obj.optString("merchantName").trim().ifBlank { null }
                     val completedAt = obj.optLong("completedAt", 0L)
                     val updatedAt = obj.optLong("updatedAt", completedAt)
@@ -474,6 +468,7 @@ object ShiftPendingActionsStore {
                             actualMinutes = actualMinutes,
                             estimatedMinutes = estimatedMinutes,
                             merchantName = merchantName,
+                            storeDwellSec = storeDwellSec,
                         ),
                     )
                 }
@@ -505,11 +500,20 @@ object ShiftPendingActionsStore {
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
                     val payout = obj.optDouble("payoutUsd", 0.0)
-                    if (!payout.isFinite() || payout <= 0.0) continue
+                    val status = obj.optString("status", "accepted").trim().lowercase()
+                        .takeIf {
+                            it == "accepted" || it == "declined" ||
+                                it == "unassigned" || it == "unassigned_worry_free"
+                        } ?: "accepted"
+                    val isUnassign = status == "unassigned" || status == "unassigned_worry_free"
+                    if (!payout.isFinite() || (!isUnassign && payout <= 0.0) || payout < 0.0) continue
                     val miles = if (obj.has("miles")) obj.optDouble("miles").takeIf { it.isFinite() && it >= 0.0 } else null
                     val mins = if (obj.has("estimatedMinutes")) obj.optInt("estimatedMinutes", 0).takeIf { it > 0 } else null
-                    val status = obj.optString("status", "accepted").trim().lowercase()
-                        .takeIf { it == "accepted" || it == "declined" } ?: "accepted"
+                    val storeDwellSec = if (obj.has("storeDwellSec") && !obj.isNull("storeDwellSec")) {
+                        obj.optInt("storeDwellSec", -1).takeIf { it >= 0 }
+                    } else {
+                        null
+                    }
                     add(
                         PendingAcceptedOfferAction(
                             id = obj.optString("id", "acc_$i"),
@@ -522,6 +526,7 @@ object ShiftPendingActionsStore {
                             acceptedAtMs = obj.optLong("acceptedAtMs", 0L),
                             status = status,
                             stableKey = obj.optString("stableKey").ifBlank { null },
+                            storeDwellSec = storeDwellSec,
                         ),
                     )
                 }
