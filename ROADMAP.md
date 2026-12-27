@@ -31,6 +31,7 @@
 - [ ] **Check spoken offers and Native Setup on a real phone:** See `TESTING_CHECKLIST.md`.
 - [x] **Android Auto redesign (Build 31):** Current stop and notes, or dash so far, in an information panel with no map of its own. New local setting `car_customer_details_enabled` (off by default). No schema change.
 - [ ] **Drop-off wording for other apps:** Only DoorDash screens have been seen. Others may show no stop until we have screenshots.
+- [x] **Recordable offer speech (next build):** New local setting `recordable_offer_tts_enabled`, off by default. No schema change. Needs an on-phone test with a screen recorder.
 - [x] **Info card over Google Maps on the phone (Build 32):** Stop, notes, due time, pay, dash, and quick buttons. New local settings `maps_card_enabled` (on), `maps_card_expanded`, `maps_card_bottom_px`. No schema change. Needs an on-phone test.
 - [ ] **Android Auto in a real car:** Needs a Google Play install (Internal Testing). Website APKs may not appear there, and "Unknown sources" does not apply to this kind of app.
 - [ ] **Driver testing:** Work through `TESTING_CHECKLIST.md`.

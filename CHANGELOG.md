@@ -4,6 +4,9 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 
 ## [Unreleased]
 
+### Added
+- **Let Screen Recorders Hear Offers (`CarTtsManager.kt`, `CompanionSettingsActivity.kt`):** Optional switch, off by default, that plays offer speech as media so internal-audio recordings pick it up. Gate codes and notes are never included. Also in Native Setup.
+
 ## [1.3.0-beta.32] (Build 32) — 2026-12-27
 
 ### Added

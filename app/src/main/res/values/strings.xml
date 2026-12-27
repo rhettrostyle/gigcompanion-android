@@ -58,6 +58,9 @@
     <string name="switch_car_customer_details">Show customer name and address</string>
     <string name="car_customer_details_note">The address shows on the Google Maps card. Both show on Android Auto, if your car has it. Kept only until the order ends, and never saved or sent.</string>
     <string name="card_google_maps_title">Google Maps</string>
+    <string name="switch_recordable_offer_tts">Let screen recorders hear offers</string>
+    <string name="recordable_offer_tts_note">Plays a short sample when you turn it on. Record with internal audio. Gate codes and notes are never included.</string>
+    <string name="recordable_offer_tts_sample">Screen recorders can now hear offers.</string>
     <string name="switch_pin_approach_tts">Read pinned-location notes aloud on approach</string>
     <string name="card_beta_update_title">Beta App Updates</string>
     <string name="beta_update_badge">BETA</string>
