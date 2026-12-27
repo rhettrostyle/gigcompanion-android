@@ -4,6 +4,9 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 
 ## [Unreleased]
 
+### Added
+- **Gate Check (`SavedGateCodes.kt`, `ShiftLocationService.kt`, `FloatingPinApproachOverlayManager.kt`, `FloatingMapsCardManager.kt`):** If an order shows no gate code and you saved one within about a quarter mile, a silent card shows your saved codes when you have nearly stopped, once per delivery. They also stay on the Google Maps card while you are close. Your codes stay on your phone and are never read aloud.
+
 ## [1.3.0-beta.37] (Build 37) — 2026-12-27
 
 ### Changed

@@ -46,7 +46,7 @@
     <string name="shift_launch_prompt_channel_desc">Optional 1-tap notification to start a GigCompanion shift when a supported delivery app opens.</string>
     <string name="switch_prompt_on_gig_app_open">Prompt to start shift when a gig app opens</string>
     <string name="switch_auto_save_private_pin">Auto-save private pin on drop-off</string>
-    <string name="switch_auto_save_private_pin_desc">Saves the address, spot, gate code, and delivery notes after a drop-off, on this phone only. Never the customer\'s name, never a store, and never shared. Saves quietly, and only alerts you when you deliver to that address again.</string>
+    <string name="switch_auto_save_private_pin_desc">Saves the address, spot, gate code, and delivery notes after a drop-off, on this phone only. Never the customer\'s name, never a store, and never shared. Saves quietly, and alerts you when you deliver to that address again. If an order has no gate code, it shows the ones you saved nearby.</string>
     <string name="car_alert_channel_name">Driver Voice &amp; Heads-Up Alerts</string>
     <string name="car_alert_channel_desc">High-priority offer verdicts and saved doorstep gate notes displayed over Google Maps on Android Auto.</string>
     <string name="cta_test_voice_banner">Test Voice &amp; Banner</string>
@@ -113,7 +113,7 @@
     <string name="native_setup_offer_title">Offer card</string>
     <string name="native_setup_offer_body">The card over your gig app is rainbow for the best offers, green for good, yellow for caution, and red for decline. It grades by your vehicle\'s running costs, so pick what you drive.</string>
     <string name="native_setup_pins_title">Private pins</string>
-    <string name="native_setup_pins_body">Saves the address, spot, gate code, and notes when a delivery ends. You only hear about it when you deliver to that address again.\n\nIt stays on this phone. The customer\'s name is never saved.</string>
+    <string name="native_setup_pins_body">Saves the address, spot, gate code, and notes when a delivery ends. You hear about it when you deliver to that address again. If an order has no gate code, you also see the ones you saved nearby.\n\nIt stays on this phone. The customer\'s name is never saved.</string>
     <string name="native_setup_voice_title">Voice and notifications</string>
     <string name="native_setup_voice_body">Reads each new offer once: pay, miles, and grade. Also reads your pin notes when you deliver to that address again. Switch off Voice alerts to stop all speech.\n\nOffer Notifications is different: it lets GigCompanion read alerts from your gig apps.</string>
     <string name="native_setup_voice_switch">Voice alerts</string>

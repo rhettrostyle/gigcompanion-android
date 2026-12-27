@@ -12,6 +12,8 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
+import app.thegigcompanion.android.data.GateCheckCopy
+import app.thegigcompanion.android.data.NearbyGateCode
 import app.thegigcompanion.android.location.PinApproachAlert
 import app.thegigcompanion.android.location.ShiftStateStore
 
@@ -23,11 +25,13 @@ import app.thegigcompanion.android.location.ShiftStateStore
  *   keeping DoorDash/Google Maps right-edge controls (35%–48%) and bottom offer sheets unobstructed.
  * - Uses `FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCH_MODAL` (click-through outside card, tap card to dismiss).
  * - Reuses `TYPE_ACCESSIBILITY_OVERLAY` (or `SYSTEM_ALERT_WINDOW` fallback) — zero extra permissions.
- * - Auto-dismisses cleanly after [AUTO_DISMISS_MS] (10 seconds).
+ * - Auto-dismisses cleanly after [AUTO_DISMISS_MS] (10 seconds), or [GATE_CHECK_DISMISS_MS] for the
+ *   gate check, which the driver reads while stopped at a keypad.
  */
 object FloatingPinApproachOverlayManager {
 
     const val AUTO_DISMISS_MS = 10_000L
+    const val GATE_CHECK_DISMISS_MS = 30_000L
     const val TOP_OFFSET_DP = 84f
     const val MAX_CARD_WIDTH_DP = 336f
 
@@ -61,14 +65,26 @@ object FloatingPinApproachOverlayManager {
             dismiss()
             return false
         }
+        return showCard(context, AUTO_DISMISS_MS) { host, density ->
+            buildApproachBannerView(host, alert, ttsWillSpeak, density)
+        }
+    }
+
+    /** The driver's own saved gate codes near a stop whose order shows none. */
+    fun showGateCheck(context: Context, codes: List<NearbyGateCode>): Boolean =
+        showCard(context, GATE_CHECK_DISMISS_MS) { host, density -> buildGateCheckView(host, codes, density) }
+
+    fun isShowing(): Boolean = bannerView != null
+
+    private fun showCard(context: Context, dismissAfterMs: Long, build: (Context, Float) -> View): Boolean {
         val (hostContext, windowType) =
             FloatingQuickMenuManager.resolveHostContextAndWindowType(context) ?: return false
 
         if (Looper.myLooper() == Looper.getMainLooper()) {
-            showInternal(hostContext, windowType, alert, ttsWillSpeak)
+            showInternal(hostContext, windowType, dismissAfterMs, build)
         } else {
             mainHandler.post {
-                showInternal(hostContext, windowType, alert, ttsWillSpeak)
+                showInternal(hostContext, windowType, dismissAfterMs, build)
             }
         }
         return true
@@ -96,8 +112,8 @@ object FloatingPinApproachOverlayManager {
     private fun showInternal(
         context: Context,
         windowType: Int,
-        alert: PinApproachAlert,
-        ttsWillSpeak: Boolean,
+        dismissAfterMs: Long,
+        build: (Context, Float) -> View,
     ) {
         dismissInternal()
         try {
@@ -105,7 +121,7 @@ object FloatingPinApproachOverlayManager {
             val dm = context.resources.displayMetrics
             val density = dm.density
 
-            val card = buildApproachBannerView(context, alert, ttsWillSpeak, density)
+            val card = build(context, density)
             val widthPx = (dm.widthPixels * 0.84f).toInt()
                 .coerceAtMost((MAX_CARD_WIDTH_DP * density).toInt())
 
@@ -124,10 +140,41 @@ object FloatingPinApproachOverlayManager {
             windowManager = wm
             bannerView = card
             mainHandler.removeCallbacks(autoDismissRunnable)
-            mainHandler.postDelayed(autoDismissRunnable, AUTO_DISMISS_MS)
+            mainHandler.postDelayed(autoDismissRunnable, dismissAfterMs)
         } catch (_: Exception) {
             dismissInternal()
         }
+    }
+
+    private fun buildGateCheckView(context: Context, codes: List<NearbyGateCode>, density: Float): View {
+        fun dp(value: Float) = (value * density).toInt()
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14f), dp(11f), dp(14f), dp(11f))
+            background = GradientDrawable().apply {
+                cornerRadius = 16f * density
+                setColor(0xF5090D16.toInt())
+                setStroke(dp(2f).coerceAtLeast(2), 0xFF10B981.toInt())
+            }
+            elevation = 12f * density
+            setOnClickListener { dismissInternal() }
+        }
+        fun addLine(value: String, size: Float, color: Int, bold: Boolean = true) = root.addView(
+            TextView(context).apply {
+                text = value
+                textSize = size
+                if (bold) setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                setTextColor(color)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(0, dp(2f), 0, dp(2f))
+            },
+        )
+        addLine("${GateCheckCopy.BADGE} · Tap to dismiss", 10f, 0xFF34D399.toInt())
+        addLine(GateCheckCopy.TITLE, 15f, 0xFFF8FAFC.toInt())
+        codes.forEach { addLine(GateCheckCopy.line(it), 18f, 0xFF6EE7B7.toInt()) }
+        addLine(GateCheckCopy.NONE_ON_ORDER, 12f, 0xFF94A3B8.toInt(), bold = false)
+        return root
     }
 
     private fun buildApproachBannerView(

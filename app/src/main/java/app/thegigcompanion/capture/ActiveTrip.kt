@@ -30,7 +30,10 @@ data class ActiveTrip(
     val updatedAtMs: Long = 0L,
     /** Stays the same from pickup to drop-off, and changes with each new trip. */
     val tripId: Long = 0L,
-)
+) {
+    /** Changes with every new stop. */
+    val stopKey: String get() = "$tripId/$stage/${addressKey ?: nameHash}"
+}
 
 /**
  * Reads the current stop from an active-trip screen. Only DoorDash's `Delivery for` wording has been

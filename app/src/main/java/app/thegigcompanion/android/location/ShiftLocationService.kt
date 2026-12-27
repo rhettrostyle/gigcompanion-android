@@ -24,6 +24,8 @@ import app.thegigcompanion.android.auto.CarAlertCoordinator
 import app.thegigcompanion.android.auto.GigCompanionCarSession
 import app.thegigcompanion.android.auto.TripContent
 import app.thegigcompanion.android.data.DoorstepPinStore
+import app.thegigcompanion.android.data.GateCheckTracker
+import app.thegigcompanion.android.data.SavedGateCodes
 import app.thegigcompanion.android.twa.GigCompanionBridge
 import app.thegigcompanion.android.twa.TwaLauncherActivity
 import app.thegigcompanion.capture.ActiveTripStore
@@ -77,6 +79,7 @@ class ShiftLocationService : Service() {
     private lateinit var fusedLocationClient: FusedLocationProviderClient
     private var locationUpdatesActive = false
     private val pinApproachEvaluator = PinApproachEvaluator()
+    private val gateCheckTracker = GateCheckTracker()
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val periodicCheckRunnable = object : Runnable {
@@ -116,6 +119,7 @@ class ShiftLocationService : Service() {
                 evaluateAndNotifyReminders(updated)
                 val speedMph = if (loc.hasSpeed()) loc.speed * 2.236936 else null
                 checkDoorstepArrivalGeofence(loc.latitude, loc.longitude, speedMph)
+                checkForGate(loc.latitude, loc.longitude, speedMph)
             }
         }
     }
@@ -172,6 +176,17 @@ class ShiftLocationService : Service() {
             // The card is the alert. A notification is only for when it cannot show, or for the car screen.
             showNotification = !cardShown || GigCompanionCarSession.isConnected,
         )
+    }
+
+    /** The order shows no gate code, but the driver has saved some nearby. No sound, voice, or notification. */
+    private fun checkForGate(lat: Double, lng: Double, speedMph: Double?) {
+        val trip = ActiveTripStore.current() ?: return
+        // A pin alert for this address comes first
+        if (!gateCheckTracker.shouldShow(trip.stopKey, speedMph) || FloatingPinApproachOverlayManager.isShowing()) return
+        val codes = SavedGateCodes.near(trip, DoorstepPinStore.readSavedPins(this), lat, lng)
+        if (codes.isNotEmpty() && FloatingPinApproachOverlayManager.showGateCheck(this, codes)) {
+            gateCheckTracker.markShown(trip.stopKey)
+        }
     }
 
     override fun onCreate() {
