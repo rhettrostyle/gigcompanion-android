@@ -4,11 +4,14 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 
 ## [Unreleased]
 
+## [1.3.0-beta.31] (Build 31) — 2026-12-27
+
 ### Added
 - **Current Stop on Android Auto (`ActiveTrip.kt`, `CarScreenContent.kt`, `DriverCompanionScreen.kt`):** During an order, an information panel shows where you are going and the drop-off notes, with Navigate if you have a saved pin there. Kept in memory only.
 - **Show Customer Name and Address in the Car (`ShiftStateStore.kt`, `CompanionSettingsActivity.kt`):** Off by default. New local setting `car_customer_details_enabled`, also in Native Setup.
 
 ### Changed
+- **Build 31 (`versionCode = 31`, `versionName = "1.3.0"`):** Blank-screen fix, menu beside the floating button, and the Android Auto information panel.
 - **Android Auto Between Orders:** Shows your dash so far as an information panel, in GigCompanion colors.
 - **Navigation Mode Hidden:** It did nothing yet. Saved choices are kept.
 
