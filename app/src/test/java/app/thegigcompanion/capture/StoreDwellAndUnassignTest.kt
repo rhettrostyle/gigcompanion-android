@@ -153,7 +153,7 @@ class StoreDwellAndUnassignTest {
             ScreenReadContext(
                 packageName = pkg,
                 capturedAtMs = 2_665_000L,
-                visibleTexts = listOf("Worry-free unassign", "Wingstop"),
+                visibleTexts = listOf("Worry-free unassign", "Order unassigned", "Wingstop"),
             ),
             isShiftActive = true,
         )
@@ -204,7 +204,7 @@ class StoreDwellAndUnassignTest {
             ScreenReadContext(
                 packageName = pkg,
                 capturedAtMs = 3_060_000L,
-                visibleTexts = listOf("Cancel delivery"),
+                visibleTexts = listOf("Delivery canceled"),
             ),
             isShiftActive = true,
         )
@@ -213,6 +213,82 @@ class StoreDwellAndUnassignTest {
         assertEquals(OfferOutcome.UNASSIGNED, unassigned?.outcome)
         assertEquals(true, unassigned?.unassignPenalized)
         assertNull(unassigned?.storeDwellSec)
+    }
+
+    private fun acceptWingstop(tracker: OfferStateTracker) {
+        readDoorDash(tracker, 2_000_000L, "Wingstop", "$8.25", "2.4 mi", "Accept", "Decline")
+        val accepted = readDoorDash(tracker, 2_005_000L, "Arrived at store", "Wingstop")
+        assertEquals(OfferOutcome.ACCEPTED, accepted?.outcome)
+    }
+
+    private fun readDoorDash(tracker: OfferStateTracker, atMs: Long, vararg texts: String): ResolvedOfferEvent? =
+        tracker.onScreenRead(
+            ScreenReadContext(
+                packageName = "com.doordash.driverapp",
+                capturedAtMs = atMs,
+                visibleTexts = texts.toList(),
+            ),
+            isShiftActive = true,
+        )
+
+    @Test
+    fun offerStateTracker_helpMenusAndPromptsDoNotUnassignOrReverseEarnings() {
+        val tracker = newTracker()
+        acceptWingstop(tracker)
+
+        val menus = listOf(
+            arrayOf("Help", "Unassign", "Cancel delivery", "Contact support"),
+            arrayOf("Worry-free unassign", "Unassign this order"),
+            arrayOf("Are you sure you want to unassign?", "Unassign", "Go back"),
+            arrayOf("Order canceled by store?", "If your order was canceled, contact support"),
+        )
+        menus.forEachIndexed { idx, menu ->
+            val event = readDoorDash(tracker, 2_060_000L + idx * 10_000L, *menu)
+            assertNull("Menu must not resolve the order: ${menu.toList()}", event)
+            assertNotNull(tracker.getActiveAcceptedOffer(GigPlatform.DOORDASH))
+        }
+
+        // The order still completes normally with its full earnings.
+        val completed = readDoorDash(
+            tracker,
+            2_900_000L,
+            "This dash so far",
+            "$8.25",
+            "This offer",
+            "$8.25",
+            "Continue dashing",
+        )
+        assertEquals(OfferOutcome.COMPLETED, completed?.outcome)
+        assertEquals(8.25, completed?.orderCompletion?.payoutUsd ?: 0.0, 0.001)
+    }
+
+    @Test
+    fun offerStateTracker_confirmationCopyUnassigns() {
+        val confirmations = listOf(
+            "Order unassigned",
+            "You have been unassigned",
+            "You\u2019ve been unassigned from this order.",
+            "Delivery canceled",
+            "This order was cancelled. You can keep dashing.",
+        )
+        for (copy in confirmations) {
+            val tracker = newTracker()
+            acceptWingstop(tracker)
+            val event = readDoorDash(tracker, 2_300_000L, copy)
+            assertEquals(copy, OfferOutcome.UNASSIGNED, event?.outcome)
+            assertEquals(copy, true, event?.unassignPenalized)
+        }
+    }
+
+    @Test
+    fun offerStateTracker_worryFreeMenuThenConfirmationIsNotPenalized() {
+        val tracker = newTracker()
+        acceptWingstop(tracker)
+        assertNull(readDoorDash(tracker, 2_600_000L, "Worry-free unassign", "Unassign"))
+
+        val event = readDoorDash(tracker, 2_605_000L, "Order unassigned")
+        assertEquals(OfferOutcome.UNASSIGNED, event?.outcome)
+        assertEquals(false, event?.unassignPenalized)
     }
 
     @Test
