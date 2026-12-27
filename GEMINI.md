@@ -19,7 +19,7 @@ All new features, schema changes, parsers, and UI components MUST follow these a
 - **Centralized strings:** Keep user-facing UI labels, onboarding copy, and tooltips in a centralized dictionary/resource file rather than scattering raw text inside business logic so future translations (e.g., French for Canada, Spanish) are drop-in.
 
 ### 2. Country-Keyed Tax & Platform Engine
-- **Tax rules by jurisdiction:** Never hardcode IRS mileage rates (e.g., `$0.725`/`$0.76`) inline. Keep all tax deduction rates and fiscal-year boundaries in a config/rules map keyed by `country_code` (`US`, `CA`, `UK`, `AU`).
+- **Tax rules by jurisdiction:** Never hardcode IRS mileage rates (e.g., `$0.725`/`$0.76`) inline. Keep all tax deduction rates and fiscal-year boundaries in a config/rules map keyed by `country_code` (`US`, `CA`, `UK`, `AU`). In this repo that is `app/src/main/java/app/thegigcompanion/android/tax/MileageRateConfig.kt`; add only published rates, and keep `gigcompanion` `web/src/config/irsMileageRates.ts` in step.
 - **Platform/parser registry:** Keep read-only offer parsers modular and keyed by platform ID (`doordash`, `ubereats`, `instacart`, `spark`, `grubhub`, `skipthedishes`, `deliveroo`, `justeat`, `menulog`) so adding regional apps doesn't touch core grading or shift logic.
 
 ### 3. Privacy-First Data Separation (B2B / Data Licensing Ready)

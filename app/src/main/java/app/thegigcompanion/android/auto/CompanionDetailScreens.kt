@@ -24,6 +24,7 @@ import app.thegigcompanion.android.location.ActiveOfferSnapshot
 import app.thegigcompanion.android.location.GeoMath
 import app.thegigcompanion.android.location.ShiftLocationService
 import app.thegigcompanion.android.location.ShiftStateStore
+import app.thegigcompanion.android.tax.MileageRateConfig
 import java.util.Locale
 
 /**
@@ -70,7 +71,7 @@ class ShiftDetailScreen(carContext: CarContext) : Screen(carContext) {
                 snapshot.acceptedOrders,
             )
         } else {
-            "Tax deduction: \$0.76/mi active automatically"
+            "Tax deduction: ${MileageRateConfig.periodFor().rateLabel} active automatically"
         }
 
         val gpsDebugLine = if (snapshot.lastLat != null && snapshot.lastLng != null) {

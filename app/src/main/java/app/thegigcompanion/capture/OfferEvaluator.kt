@@ -3,6 +3,7 @@ package app.thegigcompanion.capture
 import app.thegigcompanion.android.auto.AutoCompanionHelper
 import app.thegigcompanion.android.auto.TierColorKey
 import app.thegigcompanion.android.location.SimpleVehiclePreset
+import app.thegigcompanion.android.tax.MileageRateConfig
 import kotlin.math.round
 
 /**
@@ -57,6 +58,7 @@ object OfferEvaluator {
         paceMultiplier: Double = DEFAULT_PACE_MULTIPLIER,
         minDollarsPerMile: Double = DEFAULT_MIN_DOLLARS_PER_MILE,
         minOrderPayout: Double = DEFAULT_MIN_ORDER_PAYOUT,
+        irsRatePerMileUsd: Double = MileageRateConfig.periodFor().ratePerMile,
     ): OfferEvaluation? {
         val payout = offer.payoutUsd?.takeIf { it.isFinite() && it > 0.0 } ?: return null
         val miles = offer.miles?.takeIf { it.isFinite() && it > 0.0 }
@@ -82,8 +84,7 @@ object OfferEvaluator {
         val netPerMile = miles?.let { round2(netPay / it) }
         val netPerHour = round2((netPay * 60.0) / effectiveMinutes)
 
-        val irsRate = vehiclePreset.irsMileageRate2026H2
-        val subIrs = grossPerMile != null && grossPerMile < irsRate
+        val subIrs = grossPerMile != null && grossPerMile < irsRatePerMileUsd
         val subMinDpm = grossPerMile != null && grossPerMile < minOf(1.0, safeMinDpm * 0.7)
         val subMinPayout = payout < minOf(4.5, safeMinPayout * 0.75)
 

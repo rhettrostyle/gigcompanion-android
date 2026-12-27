@@ -26,6 +26,8 @@
 - [x] **Native Setup walkthrough (Build 30):** `NativeSetupFlow` explains in-app settings and continues in the web app; `Rerun phone setup` and `Rerun native setup` sit together. No schema change.
 - [x] **New offers read aloud (Build 30):** Each captured offer is spoken once during a shift. New local setting `offer_tts_enabled`, on by default.
 - [x] **Three-app double-tap with matching icon (Build 30):** Gig app → Google Maps (if on) → GigCompanion → gig app.
+- [x] **One mileage rate config:** `MileageRateConfig` holds IRS rates by country and tax year. No schema or flag changes.
+- [ ] **Add the 2027 IRS mileage rate:** No published rate was found as of Dec 27, 2026. Once the IRS notice is out, add it to `MileageRateConfig.kt` and update `gigcompanion`. Until then the app uses the latest 2026 rate.
 - [ ] **Check spoken offers and Native Setup on a real phone:** See `TESTING_CHECKLIST.md`.
 - [ ] **Android Auto in a real car:** Needs a Google Play install (Internal Testing). Website APKs may not appear there, and "Unknown sources" does not apply to this kind of app.
 - [ ] **Driver testing:** Work through `TESTING_CHECKLIST.md`.

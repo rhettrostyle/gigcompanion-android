@@ -19,6 +19,7 @@ import androidx.lifecycle.LifecycleOwner
 import app.thegigcompanion.android.location.ShiftLocationService
 import app.thegigcompanion.android.location.ShiftSnapshot
 import app.thegigcompanion.android.location.ShiftStateStore
+import app.thegigcompanion.android.tax.MileageRateConfig
 import java.util.Locale
 
 data class ShiftStatusCarSummary(
@@ -62,7 +63,8 @@ data class ShiftStatusCarSummary(
             val milesDetail = if (snapshot.isActive) {
                 "Background GPS mileage active"
             } else {
-                "2026 IRS rate: \$0.76/mi"
+                val rate = MileageRateConfig.periodFor()
+                "${rate.taxYear} IRS rate: ${rate.rateLabel}"
             }
 
             return ShiftStatusCarSummary(

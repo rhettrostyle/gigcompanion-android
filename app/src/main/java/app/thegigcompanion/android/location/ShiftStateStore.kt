@@ -16,7 +16,6 @@ enum class SimpleVehiclePreset(
     val displayName: String,
     val mpg: Double,
     val fuelCostPerUnit: Double,
-    val irsMileageRate2026H2: Double,
     val targetHourlyUsd: Double,
 ) {
     GAS_CAR(
@@ -24,7 +23,6 @@ enum class SimpleVehiclePreset(
         displayName = "Gas Car",
         mpg = 28.0,
         fuelCostPerUnit = 3.35,
-        irsMileageRate2026H2 = 0.76,
         targetHourlyUsd = 22.0,
     ),
     HYBRID(
@@ -32,7 +30,6 @@ enum class SimpleVehiclePreset(
         displayName = "Hybrid",
         mpg = 48.0,
         fuelCostPerUnit = 3.35,
-        irsMileageRate2026H2 = 0.76,
         targetHourlyUsd = 22.0,
     ),
     EV(
@@ -40,7 +37,6 @@ enum class SimpleVehiclePreset(
         displayName = "EV",
         mpg = 115.0,
         fuelCostPerUnit = 1.40,
-        irsMileageRate2026H2 = 0.76,
         targetHourlyUsd = 22.0,
     ),
     SCOOTER(
@@ -48,7 +44,6 @@ enum class SimpleVehiclePreset(
         displayName = "Scooter",
         mpg = 85.0,
         fuelCostPerUnit = 3.35,
-        irsMileageRate2026H2 = 0.76,
         targetHourlyUsd = 20.0,
     );
 

@@ -4,6 +4,9 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 
 ## [Unreleased]
 
+### Changed
+- **One Place for IRS Mileage Rates (`MileageRateConfig.kt`):** Offer grades, Settings, and Android Auto now read the rate from one table keyed by country and tax year. The current `$0.76/mi` rate and offer grades do not change. No published 2027 rate was found as of Dec 27, 2026, so the app keeps showing the 2026 rate, labeled 2026, until one is added.
+
 ## [1.3.0-beta.30] (Build 30) — 2026-12-27
 
 ### Added
