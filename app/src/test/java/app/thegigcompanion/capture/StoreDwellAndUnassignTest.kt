@@ -8,6 +8,7 @@ import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.android.location.SimpleVehiclePreset
 import app.thegigcompanion.android.twa.GigCompanionBridge
 import app.thegigcompanion.capture.parsers.DoorDashParser
+import app.thegigcompanion.capture.parsers.GrubhubParser
 import app.thegigcompanion.capture.parsers.UberEatsParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,6 +25,7 @@ class StoreDwellAndUnassignTest {
                 listOf(
                     DoorDashParser(),
                     UberEatsParser(),
+                    GrubhubParser(),
                 ),
             ),
         )
