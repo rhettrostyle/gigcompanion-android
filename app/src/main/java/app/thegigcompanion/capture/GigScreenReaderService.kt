@@ -15,6 +15,7 @@ import app.thegigcompanion.android.feedback.FeedbackAttachment
 import app.thegigcompanion.android.location.NativeLocationHelper
 import app.thegigcompanion.android.location.ShiftLaunchPromptNotifier
 import app.thegigcompanion.android.location.ShiftLocationService
+import app.thegigcompanion.android.location.OfferGradingStore
 import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.capture.overlay.CapturedNodeEntry
 import app.thegigcompanion.capture.overlay.FloatingOfferOverlayManager
@@ -381,6 +382,7 @@ class GigScreenReaderService : AccessibilityService() {
                 merchantName = resolvedEvent.offer.merchantName,
                 storeDwellSec = resolvedEvent.storeDwellSec,
                 closedOffers = resolvedEvent.closedOffers,
+                shopItems = StoreTimes.shopItems(resolvedEvent.offer),
             )
             if (FloatingQuickMenuManager.isGigCompanionForegrounded()) {
                 FloatingQuickMenuManager.syncOverlayStateToTwa(this, force = true)
@@ -403,6 +405,7 @@ class GigScreenReaderService : AccessibilityService() {
                 merchantName = resolvedEvent.offer.merchantName,
                 storeDwellSec = resolvedEvent.storeDwellSec,
                 closedOffers = resolvedEvent.closedOffers,
+                shopItems = StoreTimes.shopItems(resolvedEvent.offer),
             )
             if (FloatingQuickMenuManager.isGigCompanionForegrounded()) {
                 FloatingQuickMenuManager.syncOverlayStateToTwa(this, force = true)
@@ -433,11 +436,7 @@ class GigScreenReaderService : AccessibilityService() {
             if (activeOffer == null) {
                 AutoCaptureDiagnostics.recordAllowlistedEvent(pkg, "a11y", "Parse failed: no offer snapshot")
             } else {
-                val evaluation = OfferEvaluator.evaluate(
-                    offer = activeOffer,
-                    vehiclePreset = shiftSnapshot.vehiclePreset,
-                    wearRatePerMileUsd = ShiftStateStore.getWearRatePerMileUsd(this),
-                )
+                val evaluation = OfferGradingStore.evaluate(this, activeOffer, shiftSnapshot.vehiclePreset)
                 val parseReason = AutoCaptureDiagnostics.formatOfferParseReason(activeOffer)
                 if (evaluation != null) {
                     CapturedOfferAnnouncer.announce(

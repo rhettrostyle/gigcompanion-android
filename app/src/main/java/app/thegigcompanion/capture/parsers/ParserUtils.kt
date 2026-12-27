@@ -29,7 +29,9 @@ internal object ParserUtils {
 
     /** Labels and buttons on offer screens that were once saved as store names. */
     private val NOT_A_STORE_REGEX = Regex(
-        """\(?incl\.? (?:expected )?tips?\)?|open settings|red card(?: required)?|high[- ]pay(?:ing)? (?:order|offer)!?""",
+        """\(?incl\.? (?:expected )?tips?\)?|open settings|red card(?: required)?|high[- ]pay(?:ing)?\b.*|""" +
+            """help|(?:this|current) (?:dash|order|offer)(?: so far)?|""" +
+            """(?:restaurant |store )?pick[- ]?up(?: from)?(?: \(\d+ orders?\))?|(?:customer )?drop[- ]?off""",
         RegexOption.IGNORE_CASE,
     )
     private val ICON_PREFIX_REGEX = Regex("""^\[[a-z ]*]\s*""", RegexOption.IGNORE_CASE)

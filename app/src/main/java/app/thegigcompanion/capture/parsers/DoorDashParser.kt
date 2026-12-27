@@ -182,7 +182,7 @@ class DoorDashParser(
             joinedLower.contains("add to route") ||
             joinedLower.contains("on your route") ||
             joinedLower.contains("additional")
-        val merchantName = extractMerchantFromScreen(context, lines)
+        val merchantName = extractMerchantFromScreen(context, lines, state)
 
         if (state == ScreenState.ACTIVE_TRIP && deliveryNotes == null && gateCode == null && merchantName == null) {
             return null
@@ -244,15 +244,40 @@ class DoorDashParser(
         return lines.firstOrNull { isPlausibleMerchantLine(it) }?.let { ParserUtils.sanitizeMerchantName(it) }
     }
 
-    private fun extractMerchantFromScreen(context: ScreenReadContext, lines: List<String>): String? {
+    private fun extractMerchantFromScreen(
+        context: ScreenReadContext,
+        lines: List<String>,
+        state: ScreenState,
+    ): String? {
         context.viewIdToText.entries.firstOrNull { (viewId, value) ->
             val key = viewId.lowercase(Locale.US)
-            ParserUtils.sanitizeMerchantName(value) != null &&
+            isPlausibleMerchantLine(value) &&
                 (key.contains("merchant") || key.contains("store") || key.contains("restaurant"))
         }?.let { return ParserUtils.sanitizeMerchantName(it.value)?.take(60) }
 
-        return lines.firstOrNull { isPlausibleMerchantLine(it) }?.let { ParserUtils.sanitizeMerchantName(it) }
+        // The store is under its pickup label. If it has not loaded yet, a later read fills it in.
+        val pickupLabel = lines.indexOfFirst { PICKUP_LABEL_REGEX.matches(it) }
+        if (pickupLabel >= 0) {
+            val store = firstStoreIn(lines.drop(pickupLabel + 1).takeWhile { !STORE_SECTION_END_REGEX.matches(it) })
+            if (store != null || state == ScreenState.OFFER_CARD) return store
+        }
+
+        if (state == ScreenState.OFFER_CARD) {
+            // Without a label, the store is between the pay and miles and the Accept button. Text above
+            // the pay can belong to a badge or to the screen behind the card.
+            val card = lines.takeWhile { !ACCEPT_REGEX.matches(it) }
+            val lastDetail = card.indexOfLast { it.contains('$') || ParserUtils.extractMiles(listOf(it)) != null }
+            firstStoreIn(card.drop(lastDetail + 1))?.let { return it }
+        } else {
+            // Drop-off screens show the customer's name, which must never be saved as a store.
+            val joined = lines.joinToString(" ").lowercase(Locale.US)
+            if (DROP_OFF_CUES.any { joined.contains(it) }) return null
+        }
+        return firstStoreIn(lines)
     }
+
+    private fun firstStoreIn(lines: List<String>): String? =
+        lines.firstOrNull { isPlausibleMerchantLine(it) }?.let { ParserUtils.sanitizeMerchantName(it) }
 
     private fun isPlausibleMerchantLine(line: String): Boolean {
         val trimmed = ParserUtils.sanitizeMerchantName(line) ?: return false
@@ -286,6 +311,20 @@ class DoorDashParser(
                 joinedLower.contains("why are you declining") ||
                 joinedLower.contains("reason for declining")
 
+        private val PICKUP_LABEL_REGEX = Regex(
+            """(?:restaurant |store )?pick[- ]?up(?: from)?(?: \(\d+ orders?\))?:?""",
+            RegexOption.IGNORE_CASE,
+        )
+        private val ACCEPT_REGEX = Regex("""accept(?: order| offer)?|add to (?:your )?route""", RegexOption.IGNORE_CASE)
+        private val STORE_SECTION_END_REGEX = Regex(
+            """(?:customer )?drop[- ]?off|accept(?: order| offer)?|decline|add to (?:your )?route""",
+            RegexOption.IGNORE_CASE,
+        )
+        private val DROP_OFF_CUES = listOf(
+            "delivery for", "deliver to ", "delivering to ", "complete delivery", "handed order",
+            "leave it at the door", "leave at my door", "leave at door", "hand it to me", "no-contact delivery",
+            "drop-off instructions", "delivery instructions",
+        )
         private const val OTHER_TASK_CUE = "jump to this task"
         private val NEW_ORDER_MERCHANT_REGEX = Regex(
             """(?i)(?:new\s+order\s*[:\-]\s*|go\s+to\s+|pickup\s+at\s+|add\s+to\s+(?:your\s+)?route\s*[:·\-]\s*)([^|\n$]+?)(?:\s+for\s+\$|\s*·|\s*\(|$)""",
