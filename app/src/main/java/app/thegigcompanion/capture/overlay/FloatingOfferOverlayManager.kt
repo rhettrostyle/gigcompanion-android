@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -20,7 +21,7 @@ import app.thegigcompanion.capture.GigPlatform
 import kotlin.math.abs
 
 /**
- * Styling palette for translucent stoplight card wash and border stroke.
+ * Colors for the offer card. The border and badge fade through [gradientArgb] when it is set.
  */
 data class OverlayTintStyle(
     val fillColorArgb: Int,
@@ -28,6 +29,8 @@ data class OverlayTintStyle(
     val badgeBgColorArgb: Int,
     val badgeTextColorArgb: Int,
     val accentTextColorArgb: Int,
+    val gradientArgb: List<Int>? = null,
+    val fillGradientArgb: List<Int> = listOf(fillColorArgb, fillColorArgb),
 )
 
 /**
@@ -82,6 +85,17 @@ object FloatingOfferOverlayManager {
     }
 
     fun resolveTintStyle(tint: OverlayTint): OverlayTintStyle = when (tint) {
+        // Same colors as `.rainbow-fill` and `.rainbow-border` in the web app. White text stays readable at a glance.
+        OverlayTint.RAINBOW -> OverlayTintStyle(
+            fillColorArgb = 0xFF1C1748.toInt(),
+            borderColorArgb = 0xFFD79BFF.toInt(),
+            badgeBgColorArgb = 0xFF5FE6FF.toInt(),
+            badgeTextColorArgb = 0xFF090D16.toInt(),
+            accentTextColorArgb = 0xFFFFFFFF.toInt(),
+            gradientArgb = listOf(0xFFFF8FD0, 0xFFFFC9A3, 0xFFE4FF8F, 0xFF6DFFB8, 0xFF5FE6FF, 0xFF8C9BFF, 0xFFD79BFF, 0xFFFF8FD0)
+                .map { it.toInt() },
+            fillGradientArgb = listOf(0xFF3A1457, 0xFF1C1748, 0xFF0C3350).map { it.toInt() },
+        )
         OverlayTint.GREEN -> OverlayTintStyle(
             fillColorArgb = 0xE80C291F.toInt(),
             borderColorArgb = 0xFF10B981.toInt(),
@@ -252,6 +266,11 @@ object FloatingOfferOverlayManager {
         }
     }
 
+    private fun gradientBackground(colors: List<Int>, radiusPx: Float) =
+        GradientDrawable(GradientDrawable.Orientation.TL_BR, colors.toIntArray()).apply {
+            cornerRadius = radiusPx
+        }
+
     private fun bindOverlayView(
         context: Context,
         root: View,
@@ -271,18 +290,27 @@ object FloatingOfferOverlayManager {
         val logAcceptedBtn = root.findViewById<TextView?>(R.id.btnOverlayLogAccepted)
 
         if (isInitialBind || currentState?.tint != state.tint) {
-            cardContainer.background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 16f * density
-                setColor(style.fillColorArgb)
-                setStroke((2f * density).toInt().coerceAtLeast(2), style.borderColorArgb)
+            cardContainer.background = if (style.gradientArgb != null) {
+                val border = (3f * density).toInt().coerceAtLeast(2)
+                val fill = gradientBackground(style.fillGradientArgb, 13f * density)
+                LayerDrawable(arrayOf(gradientBackground(style.gradientArgb, 16f * density), fill)).apply {
+                    setLayerInset(1, border, border, border, border)
+                }
+            } else {
+                GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 16f * density
+                    setColor(style.fillColorArgb)
+                    setStroke((2f * density).toInt().coerceAtLeast(2), style.borderColorArgb)
+                }
             }
             badgeView.setTextColor(style.badgeTextColorArgb)
-            badgeView.background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 8f * density
-                setColor(style.badgeBgColorArgb)
-            }
+            badgeView.background = style.gradientArgb?.let { gradientBackground(it, 8f * density) }
+                ?: GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 8f * density
+                    setColor(style.badgeBgColorArgb)
+                }
             netPerHourView.setTextColor(style.accentTextColorArgb)
             logAcceptedBtn?.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE

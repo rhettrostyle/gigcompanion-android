@@ -56,7 +56,8 @@ class SimpleDriverModeTest {
     fun formatPlainOfferVerdict_outputsFriendlyConsumerLanguage() {
         assertEquals("Take It — $24/hr", AutoCompanionHelper.formatPlainOfferVerdict("A", 24.4))
         assertEquals("Take It — $35/hr", AutoCompanionHelper.formatPlainOfferVerdict("S", 34.8))
-        assertEquals("Borderline — $17/hr", AutoCompanionHelper.formatPlainOfferVerdict("B", 17.2))
+        assertEquals("Good — $18/hr", AutoCompanionHelper.formatPlainOfferVerdict("B", 18.2))
+        assertEquals("Borderline — $15/hr", AutoCompanionHelper.formatPlainOfferVerdict("C", 15.2))
         assertEquals("Pass — $9/hr", AutoCompanionHelper.formatPlainOfferVerdict("D", 9.1))
     }
 }

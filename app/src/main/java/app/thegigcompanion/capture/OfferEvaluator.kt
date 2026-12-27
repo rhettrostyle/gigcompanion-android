@@ -11,6 +11,7 @@ import app.thegigcompanion.android.location.SimpleVehiclePreset
  */
 enum class OfferVerdict {
     ACCEPT_STRONG,
+    ACCEPT_GOOD,
     BORDERLINE_CAUTION,
     DECLINE_WEAK,
 }
@@ -40,7 +41,7 @@ data class OfferEvaluation(
  *
  * Mirrors the canonical GigCompanion offer math (`worker/offers.ts`) and delegates tier color
  * resolution to [AutoCompanionHelper.resolveTierColorKey] so Android Auto, TTS, and the
- * floating Offer Overlay always agree on GREEN / YELLOW / RED verdicts.
+ * floating Offer Overlay always agree on the verdict color.
  */
 object OfferEvaluator {
     const val DEFAULT_PACE_MULTIPLIER = 0.85
@@ -120,8 +121,7 @@ object OfferEvaluator {
                 OfferVerdict.ACCEPT_STRONG to grade
             }
             else -> {
-                val grade = if (netPerHour >= 17.5) "B" else "C"
-                OfferVerdict.BORDERLINE_CAUTION to grade
+                if (netPerHour >= 17.5) OfferVerdict.ACCEPT_GOOD to "B" else OfferVerdict.BORDERLINE_CAUTION to "C"
             }
         }
 

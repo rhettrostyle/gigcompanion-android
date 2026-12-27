@@ -27,8 +27,9 @@ object CarTtsFormatter {
             "D", "F" -> "Low value offer"
             else -> {
                 when (AutoCompanionHelper.resolveTierColorKey(null, netPerHourUsd)) {
-                    TierColorKey.GREEN -> "High paying offer"
-                    TierColorKey.YELLOW -> "Moderate offer"
+                    TierColorKey.RAINBOW -> "High paying offer"
+                    TierColorKey.GREEN -> "Good offer"
+                    TierColorKey.YELLOW -> "Caution offer"
                     TierColorKey.RED -> "Low value offer"
                 }
             }

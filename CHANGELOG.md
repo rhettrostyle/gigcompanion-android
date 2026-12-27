@@ -4,6 +4,9 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 
 ## [Unreleased]
 
+### Changed
+- **Four Offer Colors (`OfferEvaluator.kt`, `OfferOverlayMapper.kt`, `FloatingOfferOverlayManager.kt`, `AutoCompanionHelper.kt`):** Rainbow for S and A offers, green for B, yellow for C, and red for D and F. B offers now say ACCEPT instead of CAUTION. Android Auto shows rainbow offers in green, because car screens allow one color.
+
 ### Fixed
 - **Same $/hr as Offer Check (`StoreTimes.kt`, `OfferEvaluator.kt`, `OfferGradingStore.kt`):** The offer card now uses your pace, shopping speed, MPG, gas price, wear, and offer minimums from the web app. It used to assume a fixed pace, 28 MPG, $3.35 gas, and $0.10 per mile wear. Wear is now 0 unless you turn it on.
 - **Shopping Orders Looked Too Good (`StoreTimes.kt`):** Shopping time now counts toward $/hr.

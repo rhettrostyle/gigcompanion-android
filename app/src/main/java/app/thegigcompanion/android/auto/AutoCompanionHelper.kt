@@ -25,6 +25,8 @@ object CarBrand {
 }
 
 enum class TierColorKey {
+    /** Best offers. Car screens allow one color per item, so they show it as green. */
+    RAINBOW,
     GREEN,
     YELLOW,
     RED,
@@ -135,13 +137,15 @@ object AutoCompanionHelper {
     fun resolveTierColorKey(gradeLetter: String?, netPerHourUsd: Double?): TierColorKey {
         val normalized = gradeLetter?.trim()?.uppercase(Locale.US).orEmpty()
         return when (normalized) {
-            "S", "A" -> TierColorKey.GREEN
-            "B", "C" -> TierColorKey.YELLOW
+            "S", "A" -> TierColorKey.RAINBOW
+            "B" -> TierColorKey.GREEN
+            "C" -> TierColorKey.YELLOW
             "D", "F" -> TierColorKey.RED
             else -> when {
                 netPerHourUsd == null -> TierColorKey.YELLOW
-                netPerHourUsd >= 22.0 -> TierColorKey.GREEN
-                netPerHourUsd >= 15.0 -> TierColorKey.YELLOW
+                netPerHourUsd >= 24.0 -> TierColorKey.RAINBOW
+                netPerHourUsd >= 17.5 -> TierColorKey.GREEN
+                netPerHourUsd >= 11.0 -> TierColorKey.YELLOW
                 else -> TierColorKey.RED
             }
         }
@@ -165,7 +169,7 @@ object AutoCompanionHelper {
     }
 
     fun toCarColor(key: TierColorKey): CarColor = when (key) {
-        TierColorKey.GREEN -> CarBrand.EMERALD
+        TierColorKey.RAINBOW, TierColorKey.GREEN -> CarBrand.EMERALD
         TierColorKey.YELLOW -> CarBrand.AMBER
         TierColorKey.RED -> CarBrand.CRIMSON
     }
@@ -173,7 +177,8 @@ object AutoCompanionHelper {
     fun formatPlainOfferVerdict(gradeLetter: String?, netPerHourUsd: Double): String {
         val rounded = kotlin.math.round(netPerHourUsd).toInt()
         return when (resolveTierColorKey(gradeLetter, netPerHourUsd)) {
-            TierColorKey.GREEN -> "Take It — \$$rounded/hr"
+            TierColorKey.RAINBOW -> "Take It — \$$rounded/hr"
+            TierColorKey.GREEN -> "Good — \$$rounded/hr"
             TierColorKey.YELLOW -> "Borderline — \$$rounded/hr"
             TierColorKey.RED -> "Pass — \$$rounded/hr"
         }

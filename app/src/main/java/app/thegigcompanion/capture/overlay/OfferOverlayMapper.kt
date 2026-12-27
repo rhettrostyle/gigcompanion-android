@@ -13,10 +13,11 @@ import kotlin.math.abs
 import kotlin.math.round
 
 /**
- * Visual stoplight tint for the floating Offer Overlay card.
+ * Color for the floating Offer Overlay card.
  * Mapped 1:1 from [OfferEvaluation.verdict] without duplicating any $/mi or $/hr thresholds.
  */
 enum class OverlayTint {
+    RAINBOW,
     GREEN,
     YELLOW,
     RED,
@@ -76,12 +77,14 @@ object OfferOverlayMapper {
     const val MAX_AUTO_DISMISS_MS = 45_000L
 
     fun mapVerdictToTint(verdict: OfferVerdict): OverlayTint = when (verdict) {
-        OfferVerdict.ACCEPT_STRONG -> OverlayTint.GREEN
+        OfferVerdict.ACCEPT_STRONG -> OverlayTint.RAINBOW
+        OfferVerdict.ACCEPT_GOOD -> OverlayTint.GREEN
         OfferVerdict.BORDERLINE_CAUTION -> OverlayTint.YELLOW
         OfferVerdict.DECLINE_WEAK -> OverlayTint.RED
     }
 
     fun mapTierColorToTint(tierColorKey: TierColorKey): OverlayTint = when (tierColorKey) {
+        TierColorKey.RAINBOW -> OverlayTint.RAINBOW
         TierColorKey.GREEN -> OverlayTint.GREEN
         TierColorKey.YELLOW -> OverlayTint.YELLOW
         TierColorKey.RED -> OverlayTint.RED
@@ -166,7 +169,7 @@ object OfferOverlayMapper {
     ): OfferOverlayState {
         val tint = mapVerdictToTint(evaluation.verdict)
         val badgeLabel = when (tint) {
-            OverlayTint.GREEN -> "ACCEPT · ${evaluation.gradeLetter}"
+            OverlayTint.RAINBOW, OverlayTint.GREEN -> "ACCEPT · ${evaluation.gradeLetter}"
             OverlayTint.YELLOW -> "CAUTION · ${evaluation.gradeLetter}"
             OverlayTint.RED -> "DECLINE · ${evaluation.gradeLetter}"
         }
