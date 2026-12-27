@@ -4,11 +4,14 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 
 ## [Unreleased]
 
+## [1.3.0-beta.30] (Build 30) — 2026-12-27
+
 ### Added
 - **New Offers Read Aloud (`CapturedOfferAnnouncer.kt`, `CarTtsFormatter.kt`, `ShiftStateStore.kt`):** During a shift, each captured offer is spoken once: app, pay, miles, and grade. On by default, with its own **Read new offers aloud** switch. Stays quiet during phone calls and never reads store or customer details.
 - **Native Setup Walkthrough (`NativeSetupFlow.kt`, `CompanionSettingsActivity.kt`):** Short, skippable steps explain auto-capture, the floating button, the offer card, private pins, voice, and Google Maps with Android Auto, then continue in the main app. Reopen it any time with **Rerun native setup**. Nothing is reset.
 
 ### Changed
+- **Build 30 (`versionCode = 30`, `versionName = "1.3.0"`):** Spoken offers, three-app double-tap, and Native Setup.
 - **Double-Tap Goes to the Next App (`FloatingButtonGestureController.kt`, `FloatingQuickMenuManager.kt`):** With Google Maps switched on, the floating button goes gig app → Google Maps → GigCompanion → gig app. With it off, it goes between your gig app and GigCompanion.
 - **Clearer Setup Buttons (`activity_companion_settings.xml`):** "Rerun Initial Setup" is now **Rerun phone setup**, next to **Rerun native setup**.
 

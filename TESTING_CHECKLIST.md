@@ -13,7 +13,7 @@ under **Shift → Shift Offer Log**. Crop out customer names, addresses, and pho
 - [ ] Note your DoorDash Completion Rate.
 - [ ] Start a shift.
 
-## Test now (Build 29)
+## Test now (Build 30)
 
 - [ ] **Normal order:** accept one and deliver it. It shows once, with the right store and pay.
 - [ ] **Declined offer:** shows as `Declined` and adds no pay.
@@ -35,7 +35,7 @@ under **Shift → Shift Offer Log**. Crop out customer names, addresses, and pho
 - [ ] **No double count:** the canceled order's pay shows only once in the Shift Offer Log.
 - [ ] **Canceled order with no pay:** shows `No pay` and adds nothing.
 
-## Setup and spoken offers (needs the build after 29)
+## Setup and spoken offers (Build 30)
 
 - [ ] **New offer during a shift:** it is read aloud once, with the right pay and miles.
 - [ ] **Leave the offer on screen:** it does not repeat.
