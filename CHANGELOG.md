@@ -6,7 +6,6 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 
 ### Added
 - **Join our Discord (`activity_main.xml`, `MainActivity.kt`):** Button on the Welcome screen, under Start Driving.
-- **What You Can Do (`activity_main.xml`, `strings.xml`):** Short list of current features on the Welcome screen.
 
 ## [1.3.0-beta.34] (Build 34) — 2026-12-27
 

@@ -7,192 +7,6 @@
     android:background="@color/gc_obsidian_bg"
     android:clipToPadding="false">
 
-    <!-- Start Driving stays near the top. The feature list scrolls below it. -->
-    <ScrollView
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:clipToPadding="false">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_horizontal"
-            android:orientation="vertical"
-            android:paddingStart="24dp"
-            android:paddingTop="56dp"
-            android:paddingEnd="24dp"
-            android:paddingBottom="32dp">
-
-            <ImageView
-                android:id="@+id/ivWelcomeLogo"
-                android:layout_width="88dp"
-                android:layout_height="88dp"
-                android:background="@drawable/bg_welcome_logo"
-                android:contentDescription="@string/app_name"
-                android:padding="14dp"
-                android:scaleType="centerInside"
-                android:src="@mipmap/ic_launcher_foreground" />
-
-            <TextView
-                android:id="@+id/tvWelcomeGreeting"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:gravity="center"
-                android:text="@string/welcome_greeting_default"
-                android:textColor="@color/gc_text_primary"
-                android:textSize="28sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/tvNoGigAppLoginBadge"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:gravity="center"
-                android:text="@string/no_gig_app_login_required"
-                android:textColor="@color/gc_emerald"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnStartDriving"
-                android:layout_width="match_parent"
-                android:layout_height="56dp"
-                android:layout_marginTop="20dp"
-                android:text="@string/cta_start_driving"
-                android:textAllCaps="false"
-                android:textColor="@color/gc_obsidian_bg"
-                android:textSize="16sp"
-                android:textStyle="bold"
-                app:backgroundTint="@color/gc_emerald"
-                app:cornerRadius="14dp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnJoinDiscord"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:minHeight="48dp"
-                android:text="@string/cta_join_discord"
-                android:textAllCaps="false"
-                android:textColor="@color/gc_text_primary"
-                android:textSize="14sp"
-                app:cornerRadius="14dp"
-                app:strokeColor="@color/gc_surface_border" />
-
-            <TextView
-                android:id="@+id/tvNoGigAppLoginNote"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:gravity="center"
-                android:text="@string/welcome_no_gig_app_login_note"
-                android:textColor="@color/gc_text_muted"
-                android:textSize="12sp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="28dp"
-                android:accessibilityHeading="true"
-                android:text="@string/welcome_features_title"
-                android:textColor="@color/gc_text_primary"
-                android:textSize="17sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:lineSpacingExtra="3dp"
-                android:text="@string/welcome_feature_offers"
-                android:textColor="@color/gc_text_primary"
-                android:textSize="14sp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:lineSpacingExtra="3dp"
-                android:text="@string/welcome_feature_shift"
-                android:textColor="@color/gc_text_primary"
-                android:textSize="14sp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:lineSpacingExtra="3dp"
-                android:text="@string/welcome_feature_pins"
-                android:textColor="@color/gc_text_primary"
-                android:textSize="14sp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:lineSpacingExtra="3dp"
-                android:text="@string/welcome_feature_maps"
-                android:textColor="@color/gc_text_primary"
-                android:textSize="14sp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:lineSpacingExtra="3dp"
-                android:text="@string/welcome_feature_button"
-                android:textColor="@color/gc_text_primary"
-                android:textSize="14sp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:lineSpacingExtra="3dp"
-                android:text="@string/welcome_feature_cushion"
-                android:textColor="@color/gc_text_primary"
-                android:textSize="14sp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:lineSpacingExtra="3dp"
-                android:text="@string/welcome_feature_taxes"
-                android:textColor="@color/gc_text_primary"
-                android:textSize="14sp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:lineSpacingExtra="3dp"
-                android:text="@string/welcome_feature_recap"
-                android:textColor="@color/gc_text_primary"
-                android:textSize="14sp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:lineSpacingExtra="3dp"
-                android:text="@string/welcome_feature_leaderboard"
-                android:textColor="@color/gc_text_primary"
-                android:textSize="14sp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="18dp"
-                android:text="@string/welcome_features_note"
-                android:textColor="@color/gc_text_muted"
-                android:textSize="12sp" />
-        </LinearLayout>
-    </ScrollView>
-
     <!-- Top-right Companion Settings gear icon (48x48dp minimum thumb target) -->
     <ImageButton
         android:id="@+id/btnCompanionSettings"
@@ -206,4 +20,84 @@
         android:padding="12dp"
         android:scaleType="centerInside"
         android:src="@drawable/ic_settings_gear" />
+
+    <!-- Centered Minimal Welcome Screen: Logo + Greeting + Start Driving CTA + Discord link -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingStart="32dp"
+        android:paddingEnd="32dp">
+
+        <ImageView
+            android:id="@+id/ivWelcomeLogo"
+            android:layout_width="108dp"
+            android:layout_height="108dp"
+            android:background="@drawable/bg_welcome_logo"
+            android:contentDescription="@string/app_name"
+            android:padding="14dp"
+            android:scaleType="centerInside"
+            android:src="@mipmap/ic_launcher_foreground" />
+
+        <TextView
+            android:id="@+id/tvWelcomeGreeting"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:gravity="center"
+            android:text="@string/welcome_greeting_default"
+            android:textColor="@color/gc_text_primary"
+            android:textSize="28sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvNoGigAppLoginBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center"
+            android:text="@string/no_gig_app_login_required"
+            android:textColor="@color/gc_emerald"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnStartDriving"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:layout_marginTop="28dp"
+            android:text="@string/cta_start_driving"
+            android:textAllCaps="false"
+            android:textColor="@color/gc_obsidian_bg"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            app:backgroundTint="@color/gc_emerald"
+            app:cornerRadius="14dp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnJoinDiscord"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:minHeight="48dp"
+            android:text="@string/cta_join_discord"
+            android:textAllCaps="false"
+            android:textColor="@color/gc_text_primary"
+            android:textSize="14sp"
+            app:cornerRadius="14dp"
+            app:strokeColor="@color/gc_surface_border" />
+
+        <TextView
+            android:id="@+id/tvNoGigAppLoginNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:gravity="center"
+            android:text="@string/welcome_no_gig_app_login_note"
+            android:textColor="@color/gc_text_muted"
+            android:textSize="12sp" />
+    </LinearLayout>
 </FrameLayout>
