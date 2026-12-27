@@ -3,7 +3,7 @@
 > **Sync Policy:** Kept in sync with `gigcompanion/ROADMAP.md` and `GEMINI.md` on every engineering milestone.
 
 ## Live System Snapshot
-- **Package & Target:** `app.thegigcompanion.android` · API 36 (Android 16) / Min SDK 26 · `v1.3.0` (Build 32).
+- **Package & Target:** `app.thegigcompanion.android` · API 36 (Android 16) / Min SDK 26 · `v1.3.0` (Build 33).
 - **Onboarding & Navigation Parity:** 4-step `AndroidOnboardingFlow` (`RESTRICTED_SETTINGS` [sideloaded Android 13+ only] → `OVERLAY_AND_ACCESSIBILITY` → `LOCATION_AND_BATTERY` → `IN_APP_SETTINGS_HANDOFF`) wired to `CompanionSettingsActivity`, `ShiftStateStore`, `GigCompanionBridge`, and the floating bubble Google Maps double-tap toggle (`com.google.android.apps.maps` in `<queries>`).
 - **Single Source of Truth Permissions:** All permission-requiring features register in `FeaturePermissionRegistry.DEFAULT_SPECS` so in-app Settings (`gigcompanion://gc-permissions`) and **Rerun phone setup** (`gigcompanion://gc-rerun-setup`) stay in sync.
 - **Future-Proofing, Internationalization & B2B Data Rules (Permanent):** All new native features, parsers, storage models, and UI screens must stay i18n-ready (no hardcoded `$`/`mi`/`mpg`/`USD`, canonical metric or unit-paired storage, centralized Android string resources), keep read-only offer parsers modular and keyed by `platform_id` and tax/mileage rules keyed by `country_code`, strictly separate PII from k-anonymous operational telemetry (supporting one-click Export/Delete for GDPR/CCPA), preserve nullable `org_id`/`fleet_id` hooks and server-driven tier/regional flags (`free`/`pro`/`fleet`), keep active-driving & double-tap navigation toggles free of intrusive ads, and maintain Web + Android onboarding parity (see `GEMINI.md`).
@@ -31,7 +31,7 @@
 - [ ] **Check spoken offers and Native Setup on a real phone:** See `TESTING_CHECKLIST.md`.
 - [x] **Android Auto redesign (Build 31):** Current stop and notes, or dash so far, in an information panel with no map of its own. New local setting `car_customer_details_enabled` (off by default). No schema change.
 - [ ] **Drop-off wording for other apps:** Only DoorDash screens have been seen. Others may show no stop until we have screenshots.
-- [x] **Recordable offer speech (next build):** New local setting `recordable_offer_tts_enabled`, off by default. No schema change. Needs an on-phone test with a screen recorder.
+- [x] **Recordable offer speech (Build 33):** New local setting `recordable_offer_tts_enabled`, off by default. No schema change. Needs an on-phone test with a screen recorder.
 - [x] **Info card over Google Maps on the phone (Build 32):** Stop, notes, due time, pay, dash, and quick buttons. New local settings `maps_card_enabled` (on), `maps_card_expanded`, `maps_card_bottom_px`. No schema change. Needs an on-phone test.
 - [ ] **Android Auto in a real car:** Needs a Google Play install (Internal Testing). Website APKs may not appear there, and "Unknown sources" does not apply to this kind of app.
 - [ ] **Driver testing:** Work through `TESTING_CHECKLIST.md`.
