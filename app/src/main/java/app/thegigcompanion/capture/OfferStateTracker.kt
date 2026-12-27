@@ -41,6 +41,8 @@ data class ResolvedOfferEvent(
     val orderCompletion: OrderCompletionSummary? = null,
     val actualMinutes: Int? = null,
     val estimatedMinutes: Int? = null,
+    val storeDwellSec: Int? = null,
+    val unassignPenalized: Boolean? = null,
 )
 
 /**
@@ -66,6 +68,8 @@ class OfferStateTracker(
     private data class AcceptedEntry(
         val offer: OfferSnapshot,
         val acceptedAtMs: Long,
+        val arrivedAtStoreAtMs: Long? = null,
+        val pickupConfirmedAtMs: Long? = null,
         val deliveryCompletedCueAtMs: Long? = null,
     )
 
@@ -118,15 +122,47 @@ class OfferStateTracker(
             }
         }
 
-        // Track explicit drop-off completion cues (e.g. "Handed order to customer",
-        // drop-off photo confirmation) on active accepted trips so realized order duration
-        // reflects exact drop-off time even if the driver returns directly to idle search.
+        // Track explicit unassign, store arrival, pickup confirmation, and drop-off cues
+        // on active accepted trips BEFORE idle reconciliation so unassigned orders are never
+        // mis-reconciled as completed trips.
         if (isShiftActive) {
             val activeAccepted = activeAcceptedByPlatform[platform]
-            if (activeAccepted != null && hasDropOffCompletionCue(context)) {
-                activeAcceptedByPlatform[platform] = activeAccepted.copy(
-                    deliveryCompletedCueAtMs = context.capturedAtMs,
-                )
+            if (activeAccepted != null) {
+                val unassignMatch = detectUnassignCue(context)
+                if (unassignMatch != null) {
+                    activeAcceptedByPlatform.remove(platform)
+                    val dwellSec = computeStoreDwellSec(
+                        arrivedAtMs = activeAccepted.arrivedAtStoreAtMs,
+                        endAtMs = activeAccepted.pickupConfirmedAtMs ?: context.capturedAtMs,
+                    )
+                    val cleanOffer = activeAccepted.offer.copy(
+                        merchantName = ParserUtils.sanitizeMerchantName(activeAccepted.offer.merchantName),
+                    )
+                    return ResolvedOfferEvent(
+                        offer = cleanOffer,
+                        outcome = OfferOutcome.UNASSIGNED,
+                        resolvedAtMs = context.capturedAtMs,
+                        elapsedSinceSeenMs = (context.capturedAtMs - activeAccepted.acceptedAtMs).coerceAtLeast(0L),
+                        storeDwellSec = dwellSec,
+                        unassignPenalized = unassignMatch,
+                    )
+                }
+
+                var updatedAccepted = activeAccepted
+                if (updatedAccepted.arrivedAtStoreAtMs == null && hasArrivalCue(context)) {
+                    updatedAccepted = updatedAccepted.copy(arrivedAtStoreAtMs = context.capturedAtMs)
+                } else if (updatedAccepted.arrivedAtStoreAtMs != null &&
+                    updatedAccepted.pickupConfirmedAtMs == null &&
+                    hasPickupConfirmedCue(context)
+                ) {
+                    updatedAccepted = updatedAccepted.copy(pickupConfirmedAtMs = context.capturedAtMs)
+                }
+                if (hasDropOffCompletionCue(context)) {
+                    updatedAccepted = updatedAccepted.copy(deliveryCompletedCueAtMs = context.capturedAtMs)
+                }
+                if (updatedAccepted !== activeAccepted) {
+                    activeAcceptedByPlatform[platform] = updatedAccepted
+                }
             }
         }
 
@@ -151,12 +187,20 @@ class OfferStateTracker(
             ScreenState.ACTIVE_TRIP -> {
                 val activeSnapshot = parser.parseScreen(context)
                 val resolved = onStateTransition(platform, state, context.capturedAtMs, activeSnapshot)
-                if (resolved == null && activeSnapshot != null) {
-                    val existingAccepted = activeAcceptedByPlatform[platform]
-                    if (existingAccepted != null) {
-                        activeAcceptedByPlatform[platform] = existingAccepted.copy(
+                val existingAccepted = activeAcceptedByPlatform[platform]
+                if (existingAccepted != null) {
+                    var nextAccepted = if (resolved == null && activeSnapshot != null) {
+                        existingAccepted.copy(
                             offer = mergePreservingPreOrderFields(existingAccepted.offer, activeSnapshot),
                         )
+                    } else {
+                        existingAccepted
+                    }
+                    if (isShiftActive && nextAccepted.arrivedAtStoreAtMs == null && hasArrivalCue(context)) {
+                        nextAccepted = nextAccepted.copy(arrivedAtStoreAtMs = context.capturedAtMs)
+                    }
+                    if (nextAccepted !== existingAccepted) {
+                        activeAcceptedByPlatform[platform] = nextAccepted
                     }
                 }
                 resolved
@@ -467,6 +511,10 @@ class OfferStateTracker(
         val elapsedMs = accepted?.let { (completedTimestampMs - it.acceptedAtMs).coerceAtLeast(0L) } ?: 0L
         val actualMinutes = ParserUtils.computeActualMinutes(accepted?.acceptedAtMs, completedTimestampMs)
         val estimatedMinutes = reconciledOffer.estimatedMinutes?.takeIf { it > 0 }
+        val storeDwellSec = computeStoreDwellSec(
+            arrivedAtMs = accepted?.arrivedAtStoreAtMs,
+            endAtMs = accepted?.pickupConfirmedAtMs,
+        )
 
         val nextEarnings = when {
             summary.dashTotal != null -> maxOf(activeShiftTotals.earningsUsd, summary.dashTotal)
@@ -496,6 +544,7 @@ class OfferStateTracker(
             actualMinutes = actualMinutes,
             estimatedMinutes = estimatedMinutes,
             merchantName = reconciledOffer.merchantName,
+            storeDwellSec = storeDwellSec,
         )
         val ledgerEntry = CompletedOrderLedgerEntry(
             offer = reconciledOffer,
@@ -522,6 +571,7 @@ class OfferStateTracker(
             orderCompletion = normalizedSummary,
             actualMinutes = actualMinutes,
             estimatedMinutes = estimatedMinutes,
+            storeDwellSec = storeDwellSec,
         )
     }
 
@@ -582,11 +632,17 @@ class OfferStateTracker(
         val actualMinutes = summary.actualMinutes
             ?: ParserUtils.computeActualMinutes(accepted?.acceptedAtMs, completedTimestampMs)
         val estimatedMinutes = summary.estimatedMinutes ?: reconciledOffer.estimatedMinutes?.takeIf { it > 0 }
+        val storeDwellSec = summary.storeDwellSec
+            ?: computeStoreDwellSec(
+                arrivedAtMs = accepted?.arrivedAtStoreAtMs,
+                endAtMs = accepted?.pickupConfirmedAtMs,
+            )
         val enrichedSummary = summary.copy(
             distanceMiles = summary.distanceMiles ?: reconciledOffer.miles,
             actualMinutes = actualMinutes,
             estimatedMinutes = estimatedMinutes,
             merchantName = reconciledOffer.merchantName,
+            storeDwellSec = storeDwellSec,
         )
         val safeOrders = summary.orderCount.coerceAtLeast(1)
 
@@ -630,6 +686,7 @@ class OfferStateTracker(
             orderCompletion = enrichedSummary,
             actualMinutes = actualMinutes,
             estimatedMinutes = estimatedMinutes,
+            storeDwellSec = storeDwellSec,
         )
     }
 
@@ -781,6 +838,39 @@ class OfferStateTracker(
         return DROP_OFF_COMPLETION_CUES.any { cue -> joined.contains(cue) }
     }
 
+    private fun hasArrivalCue(context: ScreenReadContext): Boolean {
+        val joined = ParserUtils.collectLines(context).joinToString(" ").lowercase(Locale.US)
+        if (joined.isEmpty()) return false
+        return ARRIVAL_CUES.any { cue -> joined.contains(cue) }
+    }
+
+    private fun hasPickupConfirmedCue(context: ScreenReadContext): Boolean {
+        val joined = ParserUtils.collectLines(context).joinToString(" ").lowercase(Locale.US)
+        if (joined.isEmpty()) return false
+        return PICKUP_CONFIRMED_CUES.any { cue -> joined.contains(cue) }
+    }
+
+    /**
+     * Returns `false` for worry-free unassigns, `true` for penalized unassigns,
+     * or `null` when no explicit unassign cue is present on the screen.
+     */
+    private fun detectUnassignCue(context: ScreenReadContext): Boolean? {
+        val joined = ParserUtils.collectLines(context).joinToString(" ").lowercase(Locale.US)
+        if (joined.isEmpty()) return null
+        if (joined.contains("worry-free unassign") || joined.contains("worry free unassign")) {
+            return false
+        }
+        if (UNASSIGN_CUES.any { cue -> joined.contains(cue) }) {
+            return true
+        }
+        return null
+    }
+
+    private fun computeStoreDwellSec(arrivedAtMs: Long?, endAtMs: Long?): Int? {
+        if (arrivedAtMs == null || endAtMs == null || endAtMs < arrivedAtMs) return null
+        return ((endAtMs - arrivedAtMs) / 1_000L).toInt().coerceIn(0, MAX_STORE_DWELL_SEC)
+    }
+
     /**
      * When a driver finishes a drop-off and returns directly to the idle searching screen
      * (skipping or missing the gig app's completion summary modal), finalize the open accepted
@@ -804,6 +894,10 @@ class OfferStateTracker(
             ?: return null
         val estimatedMinutes = accepted.offer.estimatedMinutes?.takeIf { it > 0 }
         val cleanMerchant = ParserUtils.sanitizeMerchantName(accepted.offer.merchantName)
+        val storeDwellSec = computeStoreDwellSec(
+            arrivedAtMs = accepted.arrivedAtStoreAtMs,
+            endAtMs = accepted.pickupConfirmedAtMs,
+        )
         val syntheticSummary = OrderCompletionSummary(
             platform = platform.displayName,
             gigPlatform = platform,
@@ -815,6 +909,7 @@ class OfferStateTracker(
             actualMinutes = actualMinutes,
             estimatedMinutes = estimatedMinutes,
             merchantName = cleanMerchant,
+            storeDwellSec = storeDwellSec,
         )
         return reconcileOrderCompletion(syntheticSummary)
     }
@@ -824,6 +919,26 @@ class OfferStateTracker(
         const val RECENT_PENDING_RECOVERY_MS = 10_000L
         const val COMPLETION_DEDUPE_WINDOW_MS = 120_000L
         const val MIN_IDLE_COMPLETION_ELAPSED_MS = 120_000L
+        const val MAX_STORE_DWELL_SEC = 7_200
+
+        private val ARRIVAL_CUES = listOf(
+            "arrived at store",
+            "arrived at restaurant",
+            "arrived at pickup",
+        )
+
+        private val PICKUP_CONFIRMED_CUES = listOf(
+            "confirm pickup",
+            "order picked up",
+            "start delivery",
+        )
+
+        private val UNASSIGN_CUES = listOf(
+            "worry-free unassign",
+            "unassign",
+            "cancel delivery",
+            "order unassigned",
+        )
 
         private val DROP_OFF_COMPLETION_CUES = listOf(
             "handed order to customer",
