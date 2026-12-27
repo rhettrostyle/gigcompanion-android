@@ -21,9 +21,11 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import app.thegigcompanion.android.R
 import app.thegigcompanion.android.auto.CarAlertCoordinator
+import app.thegigcompanion.android.auto.TripContent
 import app.thegigcompanion.android.data.DoorstepPinStore
 import app.thegigcompanion.android.twa.GigCompanionBridge
 import app.thegigcompanion.android.twa.TwaLauncherActivity
+import app.thegigcompanion.capture.ActiveTripStore
 import app.thegigcompanion.capture.overlay.FloatingOfferOverlayManager
 import app.thegigcompanion.capture.overlay.FloatingPinApproachOverlayManager
 import app.thegigcompanion.capture.overlay.FloatingQuickMenuManager
@@ -144,11 +146,11 @@ class ShiftLocationService : Service() {
         lng: Double,
         speedMph: Double? = null,
     ) {
-        val savedPins = DoorstepPinStore.readSavedPins(this)
+        val pin = TripContent.matchingPin(ActiveTripStore.current(), DoorstepPinStore.readSavedPins(this)) ?: return
         val alert = pinApproachEvaluator.evaluate(
             lat = lat,
             lng = lng,
-            savedPins = savedPins,
+            savedPins = listOf(pin),
             nowMs = System.currentTimeMillis(),
             speedMph = speedMph,
         ) ?: return

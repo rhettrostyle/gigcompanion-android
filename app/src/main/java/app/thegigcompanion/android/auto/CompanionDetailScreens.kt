@@ -23,6 +23,8 @@ import app.thegigcompanion.android.location.ActiveOfferSnapshot
 import app.thegigcompanion.android.location.GeoMath
 import app.thegigcompanion.android.location.ShiftLocationService
 import app.thegigcompanion.android.location.ShiftStateStore
+import app.thegigcompanion.capture.ActiveTripStore
+import app.thegigcompanion.capture.DropOffPinDraft
 import java.util.Locale
 
 /**
@@ -151,11 +153,14 @@ class ShiftDetailScreen(carContext: CarContext) : Screen(carContext) {
                     val lat = snapshot.lastLat
                     val lng = snapshot.lastLng
                     if (lat != null && lng != null && DoorstepPinStore.isValidCoordinate(lat, lng)) {
+                        val trip = ActiveTripStore.currentDropOff()
                         DoorstepPinStore.upsertPin(
                             context = carContext,
+                            addressKey = trip?.addressKey,
                             lat = lat,
                             lng = lng,
                             platform = snapshot.platform,
+                            privateNote = trip?.let(DropOffPinDraft::noteFor),
                         )
                         CarToast.makeText(carContext, "Spot pinned", CarToast.LENGTH_SHORT).show()
                         invalidate()

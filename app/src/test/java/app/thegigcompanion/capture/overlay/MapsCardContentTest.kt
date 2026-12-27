@@ -22,7 +22,7 @@ class MapsCardContentTest {
     private val trip = ActiveTrip(
         platform = GigPlatform.DOORDASH, stage = TripStage.DROPOFF, storeName = "Sample Cuisine",
         address = "100 Sample Canyon Drive", notes = "Leave at door", gateCode = "4421",
-        dueBy = "Deliver by 1:50 PM", payUsd = 7.75, addressHash = 1, tripId = 3L,
+        dueBy = "Deliver by 1:50 PM", payUsd = 7.75, addressKey = "100 sample canyon drive", tripId = 3L,
     )
     private val pin = DoorstepPinRecord(
         id = "p1", addressKey = "100 sample canyon drive", label = null, notes = null, lat = 31.3, lng = -92.4,
@@ -67,7 +67,7 @@ class MapsCardContentTest {
     fun hiddenCardComesBackAtTheNextStop_notWhenDetailsUpdate() {
         val key = card(trip).stopKey
         assertEquals(key, card(trip.copy(notes = "Ring the bell", dueBy = null)).stopKey)
-        assertNotEquals(key, card(trip.copy(addressHash = 2)).stopKey)
+        assertNotEquals(key, card(trip.copy(addressKey = "9 other st")).stopKey)
         assertNotEquals(key, card(null).stopKey)
     }
 

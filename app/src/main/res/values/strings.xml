@@ -43,7 +43,7 @@
     <string name="shift_launch_prompt_channel_desc">Optional 1-tap notification to start a GigCompanion shift when a supported delivery app opens.</string>
     <string name="switch_prompt_on_gig_app_open">Prompt to start shift when a gig app opens</string>
     <string name="switch_auto_save_private_pin">Auto-save private pin on drop-off</string>
-    <string name="switch_auto_save_private_pin_desc">Only saves a private pin locally/to your account when a drop-off completes with strong GPS lock (≤30 m). Never auto-shared.</string>
+    <string name="switch_auto_save_private_pin_desc">Saves the address, spot, gate code, and delivery notes after a drop-off, on this phone only. Never the customer\'s name, never a store, and never shared.</string>
     <string name="auto_pin_channel_name">Auto-Saved Doorstep Pins</string>
     <string name="auto_pin_channel_desc">Lightweight confirmation when a private doorstep pin is auto-saved after a drop-off.</string>
     <string name="car_alert_channel_name">Driver Voice &amp; Heads-Up Alerts</string>
@@ -112,9 +112,9 @@
     <string name="native_setup_offer_title">Offer card</string>
     <string name="native_setup_offer_body">The card over your gig app is green, yellow, or red. It grades by your vehicle\'s running costs, so pick what you drive.</string>
     <string name="native_setup_pins_title">Private pins</string>
-    <string name="native_setup_pins_body">Saves the drop-off spot when a delivery ends, so you can find that door again. Only you can see it.</string>
+    <string name="native_setup_pins_body">Saves the address, spot, gate code, and notes when a delivery ends. You only hear about it when you deliver to that address again.\n\nIt stays on this phone. The customer\'s name is never saved.</string>
     <string name="native_setup_voice_title">Voice and notifications</string>
-    <string name="native_setup_voice_body">Reads each new offer once: pay, miles, and grade. Also reads your pin notes as you get close. Switch off Voice alerts to stop all speech.\n\nOffer Notifications is different: it lets GigCompanion read alerts from your gig apps.</string>
+    <string name="native_setup_voice_body">Reads each new offer once: pay, miles, and grade. Also reads your pin notes when you deliver to that address again. Switch off Voice alerts to stop all speech.\n\nOffer Notifications is different: it lets GigCompanion read alerts from your gig apps.</string>
     <string name="native_setup_voice_switch">Voice alerts</string>
     <string name="native_setup_maps_title">Maps and Android Auto</string>
     <string name="native_setup_maps_body">Set your gig apps to use Google Maps for directions. Look for Navigation in each app\'s settings.\n\nDuring a shift, an info card over Google Maps shows your stop, notes, and pay. Tap it for more, drag it to move it.\n\nOnly if your car has Android Auto: the same info shows there.</string>
@@ -131,7 +131,7 @@
     <string name="disclosure_what_is_not_done_heading">What GigCompanion never does</string>
     <string name="disclosure_what_is_not_done_body">• Zero automated taps, swipes, or gestures — strictly read-only.\n• Zero off-duty screen reading when your shift is off.\n• Unrelated notifications (SMS, OTP codes, banking, personal chats) are ignored and dropped immediately.</string>
     <string name="disclosure_data_handling_heading">Local on-device data handling</string>
-    <string name="disclosure_data_handling_body">Offer details are processed locally on your device to calculate $/mi and $/hr and display the Green / Yellow / Red Offer Overlay. No personal customer data is sold or shared. The customer\'s name and address are shown only if you turn on Show customer name and address. Otherwise they are used only to match your saved pins and tell orders apart. They are never saved or sent.</string>
+    <string name="disclosure_data_handling_body">Offer details are processed locally on your device to calculate $/mi and $/hr and display the Green / Yellow / Red Offer Overlay. No personal customer data is sold or shared. The customer\'s name and address are shown only if you turn on Show customer name and address. Otherwise they are used only to match your saved pins and tell orders apart. The customer\'s name is never saved or sent. If you pin a drop-off, or turn on auto-save, its address, gate code, and notes are saved on this phone only.</string>
     <string name="disclosure_manual_note">This permission is optional. If you tap Not Now, manual Offer Check and Doorstep Pins remain 100% functional.</string>
     <string name="disclosure_cta_agree">I Agree &amp; Open Settings</string>
     <string name="disclosure_cta_not_now">Not Now</string>

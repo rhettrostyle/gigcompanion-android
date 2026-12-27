@@ -9,7 +9,6 @@ import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
-import app.thegigcompanion.android.auto.TripContent
 import app.thegigcompanion.android.data.DoorstepPinRecord
 import app.thegigcompanion.android.data.DoorstepPinStore
 import app.thegigcompanion.android.feedback.FeedbackAttachment
@@ -27,6 +26,7 @@ import app.thegigcompanion.capture.overlay.OverlayBugReportHelper
 import app.thegigcompanion.capture.parsers.DoorDashParser
 import app.thegigcompanion.capture.parsers.GrubhubParser
 import app.thegigcompanion.capture.parsers.InstacartParser
+import app.thegigcompanion.capture.parsers.ParserUtils
 import app.thegigcompanion.capture.parsers.SparkParser
 import app.thegigcompanion.capture.parsers.UberEatsParser
 import com.google.android.gms.location.LocationServices
@@ -154,6 +154,19 @@ class CompletionGpsTrigger(
 }
 
 /**
+ * Screens that only show once an order is handed off. Buttons such as "Complete delivery steps" and
+ * "Handed order to customer" are left out: they show on the whole drop-off screen, even at the store.
+ */
+object DropOffFinishedScreen {
+    private val LINES = setOf(
+        "submit photo", "photo submitted", "drop-off complete", "delivery complete", "delivery completed",
+    )
+
+    fun matches(context: ScreenReadContext): Boolean =
+        ParserUtils.collectLines(context).any { it.trim().trimEnd('!', '.').lowercase(Locale.US) in LINES }
+}
+
+/**
  * Read-only v1.3 AccessibilityService for DoorDash, Uber Eats, Instacart, Grubhub, and Walmart Spark.
  *
  * Strictly read-only (Play Policy compliant):
@@ -182,6 +195,7 @@ class GigScreenReaderService : AccessibilityService() {
     )
     private var lastActiveShiftId: String? = null
     private val autoPinLock = Any()
+    private val pickupSpots = ArrayDeque<Pair<Double, Double>>()
     private val lastAutoPinAttemptAtMsByPlatform = LinkedHashMap<GigPlatform, Long>()
 
     @Volatile
@@ -259,6 +273,7 @@ class GigScreenReaderService : AccessibilityService() {
             contentDebouncer.reset()
             lastActiveShiftId = shiftSnapshot.shiftId
             ActiveTripStore.clear()
+            synchronized(autoPinLock) { pickupSpots.clear() }
         }
 
         val nowMs = System.currentTimeMillis()
@@ -285,6 +300,9 @@ class GigScreenReaderService : AccessibilityService() {
             viewIdToText = viewIdToText,
             sourceEventType = event.eventType,
         )
+
+        // The stop as it was before this screen, since finishing an order clears it
+        val tripBeforeScreen = ActiveTripStore.current(nowMs)
 
         // Track read-only offer state transitions & gated DoorDash completion summaries in-memory
         val resolvedEvent = offerStateTracker.onScreenRead(
@@ -335,7 +353,6 @@ class GigScreenReaderService : AccessibilityService() {
             val label = if (penalized) "Unassigned logged" else "Unassign or cancellation logged (no CR impact)"
             AutoCaptureDiagnostics.recordAllowlistedEvent(pkg, "a11y", label)
         }
-        var handledCompletionAutoPin = false
         if (resolvedEvent?.outcome == OfferOutcome.COMPLETED &&
             resolvedEvent.completionSummary != null
         ) {
@@ -356,13 +373,6 @@ class GigScreenReaderService : AccessibilityService() {
             AutoCaptureDiagnostics.recordAllowlistedEvent(pkg, "a11y", "Completion: $totalStr")
             onDoorDashCompletionReconciled?.invoke(resolvedEvent)
             onOrderCompletionReconciled?.invoke(resolvedEvent)
-            triggerPassivePrivatePinAutoSave(
-                platform = platform,
-                pkg = pkg,
-                merchantName = resolvedEvent.offer.merchantName,
-                dropoffHint = resolvedEvent.offer.dropoffHint,
-            )
-            handledCompletionAutoPin = true
         } else if (resolvedEvent?.outcome == OfferOutcome.COMPLETED &&
             resolvedEvent.orderCompletion != null
         ) {
@@ -387,13 +397,6 @@ class GigScreenReaderService : AccessibilityService() {
                 "Completion (${resolvedEvent.orderCompletion.platform}): $totalStr",
             )
             onOrderCompletionReconciled?.invoke(resolvedEvent)
-            triggerPassivePrivatePinAutoSave(
-                platform = platform,
-                pkg = pkg,
-                merchantName = resolvedEvent.offer.merchantName,
-                dropoffHint = resolvedEvent.offer.dropoffHint,
-            )
-            handledCompletionAutoPin = true
         }
 
         // Drive non-blocking floating Offer Overlay strictly while shift is active
@@ -401,6 +404,11 @@ class GigScreenReaderService : AccessibilityService() {
         val detectedState = parser?.detectScreenState(screenContext) ?: ScreenState.OTHER
         lastObservedScreenState = "${platform.displayName}:${detectedState.name}"
         updateActiveTrip(platform, screenContext, detectedState, resolvedEvent?.outcome)
+        if (tripBeforeScreen?.platform == platform &&
+            (resolvedEvent?.outcome == OfferOutcome.COMPLETED || DropOffFinishedScreen.matches(screenContext))
+        ) {
+            autoSaveDropOffPin(pkg, tripBeforeScreen)
+        }
         if (detectedState == ScreenState.OFFER_CARD) {
             val activeOffer = offerStateTracker.getPendingOffer(platform)
             if (activeOffer == null) {
@@ -477,14 +485,7 @@ class GigScreenReaderService : AccessibilityService() {
             isShiftActive = shiftSnapshot.isActive,
         )
         if (completedPlatform != null) {
-            val activeOffer = offerStateTracker.getActiveAcceptedOffer(completedPlatform)
-            requestSingleFreshCompletionFix(
-                platform = completedPlatform,
-                pkg = pkg,
-                allowPassiveAutoSave = !handledCompletionAutoPin,
-                merchantName = activeOffer?.merchantName,
-                dropoffHint = activeOffer?.dropoffHint,
-            )
+            requestSingleFreshCompletionFix(completedPlatform)
         }
     }
 
@@ -506,10 +507,10 @@ class GigScreenReaderService : AccessibilityService() {
                 platform = platform,
                 acceptedStoreNames = accepted.map { it.merchantName },
                 includeCustomerDetails = ShiftStateStore.isCarCustomerDetailsEnabled(this),
-                findSavedPinId = { TripContent.pinAtAddress(it, DoorstepPinStore.readSavedPins(this))?.id },
             )?.let { trip ->
                 // Leave pay out unless every order's pay is known, so the total is never short.
                 val pays = accepted.mapNotNull { it.payoutUsd }
+                rememberPickupSpot(leaving = ActiveTripStore.current(), next = trip)
                 ActiveTripStore.update(
                     trip.copy(
                         payUsd = pays.sum().takeIf { pays.isNotEmpty() && pays.size == accepted.size },
@@ -517,6 +518,19 @@ class GigScreenReaderService : AccessibilityService() {
                     ),
                 )
             }
+        }
+    }
+
+    /** The drop-off screen first shows while the driver is still at the store. Never pin that spot. */
+    private fun rememberPickupSpot(leaving: ActiveTrip?, next: ActiveTrip) {
+        if (leaving?.stage != TripStage.PICKUP || next.stage != TripStage.DROPOFF) return
+        val fix = NativeLocationHelper.readCachedShiftFix(
+            context = this,
+            maxAgeMs = PassiveDropOffPinEvaluator.MAX_SCREEN_AGE_MS,
+        ) ?: return
+        synchronized(autoPinLock) {
+            pickupSpots.addLast(fix.lat to fix.lng)
+            while (pickupSpots.size > MAX_PICKUP_SPOTS) pickupSpots.removeFirst()
         }
     }
 
@@ -573,110 +587,39 @@ class GigScreenReaderService : AccessibilityService() {
         }
     }
 
-    @SuppressLint("MissingPermission")
-    private fun requestSingleFreshCompletionFix(
-        platform: GigPlatform,
-        pkg: String,
-        allowPassiveAutoSave: Boolean = true,
-        merchantName: String? = null,
-        dropoffHint: String? = null,
-    ) {
-        val shouldTryPassivePin = allowPassiveAutoSave &&
-            ShiftStateStore.isAutoSavePrivatePinOnDropOffEnabled(this) &&
-            claimPassiveAutoPinAttempt(platform)
-        try {
-            val client = LocationServices.getFusedLocationProviderClient(this)
-            val cts = CancellationTokenSource()
-            client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cts.token)
-                .addOnSuccessListener { loc ->
-                    val fix = if (loc != null) {
-                        val speedMph = if (loc.hasSpeed()) loc.speed * 2.236936 else 0.0
-                        DeviceGpsFix(
-                            lat = loc.latitude,
-                            lng = loc.longitude,
-                            accuracyMeters = loc.accuracy.toDouble(),
-                            speedMph = speedMph,
-                            capturedAtMs = System.currentTimeMillis(),
-                        )
-                    } else {
-                        null
-                    }
-                    if (fix != null) {
-                        val candidate = completionGpsTrigger.buildCompletionPinCandidate(fix)
-                        if (candidate != null) {
-                            onAnonymizedCompletionPin?.invoke(platform, candidate)
-                        }
-                    }
-                    if (shouldTryPassivePin) {
-                        evaluateAndSavePassivePrivatePin(
-                            platform = platform,
-                            pkg = pkg,
-                            fix = fix ?: readCachedAccurateShiftFix(),
-                            merchantName = merchantName,
-                            dropoffHint = dropoffHint,
-                        )
-                    }
-                }
-                .addOnFailureListener {
-                    if (shouldTryPassivePin) {
-                        evaluateAndSavePassivePrivatePin(
-                            platform = platform,
-                            pkg = pkg,
-                            fix = readCachedAccurateShiftFix(),
-                            merchantName = merchantName,
-                            dropoffHint = dropoffHint,
-                        )
-                    }
-                }
-        } catch (_: SecurityException) {
-            // Permission not granted — silently ignore.
+    private fun requestSingleFreshCompletionFix(platform: GigPlatform) {
+        requestFreshFix { fix ->
+            completionGpsTrigger.buildCompletionPinCandidate(fix)?.let {
+                onAnonymizedCompletionPin?.invoke(platform, it)
+            }
         }
     }
 
-    @SuppressLint("MissingPermission")
-    private fun triggerPassivePrivatePinAutoSave(
-        platform: GigPlatform,
-        pkg: String,
-        merchantName: String?,
-        dropoffHint: String?,
-    ) {
+    private fun autoSaveDropOffPin(pkg: String, trip: ActiveTrip) {
         if (!ShiftStateStore.isAutoSavePrivatePinOnDropOffEnabled(this)) return
-        if (!claimPassiveAutoPinAttempt(platform)) return
+        if (!claimPassiveAutoPinAttempt(trip.platform)) return
+        requestFreshFix { fix -> evaluateAndSavePassivePrivatePin(pkg, trip, fix ?: readCachedAccurateShiftFix()) }
+    }
 
+    @SuppressLint("MissingPermission")
+    private fun requestFreshFix(onFix: (DeviceGpsFix?) -> Unit) {
         try {
             val client = LocationServices.getFusedLocationProviderClient(this)
-            val cts = CancellationTokenSource()
-            client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cts.token)
+            client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, CancellationTokenSource().token)
                 .addOnSuccessListener { loc ->
-                    val fix = if (loc != null) {
-                        val speedMph = if (loc.hasSpeed()) loc.speed * 2.236936 else 0.0
-                        DeviceGpsFix(
-                            lat = loc.latitude,
-                            lng = loc.longitude,
-                            accuracyMeters = loc.accuracy.toDouble(),
-                            speedMph = speedMph,
-                            capturedAtMs = System.currentTimeMillis(),
-                        )
-                    } else {
-                        readCachedAccurateShiftFix()
-                    }
-                    evaluateAndSavePassivePrivatePin(
-                        platform = platform,
-                        pkg = pkg,
-                        fix = fix,
-                        merchantName = merchantName,
-                        dropoffHint = dropoffHint,
+                    onFix(
+                        loc?.let {
+                            DeviceGpsFix(
+                                lat = it.latitude,
+                                lng = it.longitude,
+                                accuracyMeters = it.accuracy.toDouble(),
+                                speedMph = if (it.hasSpeed()) it.speed * 2.236936 else 0.0,
+                                capturedAtMs = System.currentTimeMillis(),
+                            )
+                        },
                     )
                 }
-                .addOnFailureListener {
-                    evaluateAndSavePassivePrivatePin(
-                        platform = platform,
-                        pkg = pkg,
-                        fix = readCachedAccurateShiftFix(),
-                        merchantName = merchantName,
-                        dropoffHint = dropoffHint,
-                    )
-                }
+                .addOnFailureListener { onFix(null) }
         } catch (_: SecurityException) {
             // Permission not granted — silently ignore.
         }
@@ -709,11 +652,9 @@ class GigScreenReaderService : AccessibilityService() {
     }
 
     private fun evaluateAndSavePassivePrivatePin(
-        platform: GigPlatform,
         pkg: String,
+        trip: ActiveTrip,
         fix: DeviceGpsFix?,
-        merchantName: String?,
-        dropoffHint: String?,
     ) {
         synchronized(autoPinLock) {
             val snap = ShiftStateStore.read(this)
@@ -723,9 +664,8 @@ class GigScreenReaderService : AccessibilityService() {
                     isShiftActive = snap.isActive,
                     fix = fix,
                     existingPins = DoorstepPinStore.readSavedPins(this),
-                    platform = platform.displayName,
-                    merchantName = merchantName,
-                    dropoffHint = dropoffHint,
+                    trip = trip,
+                    pickupSpots = pickupSpots.toList(),
                 ),
             )
             when (decision) {
@@ -735,11 +675,8 @@ class GigScreenReaderService : AccessibilityService() {
                         addressKey = decision.addressKey,
                         lat = decision.lat,
                         lng = decision.lng,
-                        label = decision.label,
-                        notes = null,
                         platform = decision.platform,
-                        sharedTip = null,
-                        privateNote = null,
+                        privateNote = decision.privateNote,
                         privateOnly = true,
                     )
                     ShiftLocationService.suppressApproachForRecentlySavedPin(savedPin.id)
@@ -751,6 +688,8 @@ class GigScreenReaderService : AccessibilityService() {
                     AutoSavedPinNotifier.notifyAutoSavedPin(this, savedPin)
                     onPassivePrivatePinAutoSaved?.invoke(savedPin)
                 }
+                is PassiveDropOffPinDecision.AddNote ->
+                    DoorstepPinStore.updatePin(this, id = decision.pinId, privateNote = decision.privateNote)
                 is PassiveDropOffPinDecision.Skip -> {
                     if (snap.autoSavePrivatePinOnDropOff &&
                         decision.reason != PassiveDropOffPinEvaluator.REASON_TOGGLE_OFF
@@ -955,6 +894,7 @@ class GigScreenReaderService : AccessibilityService() {
 
     companion object {
         private const val PASSIVE_AUTO_PIN_THROTTLE_MS = 5_000L
+        private const val MAX_PICKUP_SPOTS = 6
 
         @Volatile
         private var activeServiceRef: WeakReference<GigScreenReaderService>? = null

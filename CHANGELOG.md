@@ -4,6 +4,14 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 
 ## [Unreleased]
 
+### Changed
+- **Drop-off Pins Save the Address and Notes (`DropOffAddress.kt`, `PassiveDropOffPinEvaluator.kt`, `ActiveTrip.kt`):** A pin saved during a delivery now keeps the address, unit, gate code, and useful notes, on the phone only. The customer's name is removed, and shared copies never include the gate code.
+- **Pin Alerts Only for the Right Delivery (`ShiftLocationService.kt`, `CarScreenContent.kt`):** A pin shows or speaks only when its address matches the delivery on screen. Being nearby is no longer enough.
+
+### Fixed
+- **No More Restaurant Pins (`GigScreenReaderService.kt`):** "Complete delivery steps" and "Handed order to customer" are buttons that show before you arrive, so they no longer count as a finished drop-off. Spots where an order was picked up are skipped.
+- **Offer Card Pins (`OfferOverlayMapper.kt`):** A saved pin no longer shows on every offer from the same store.
+
 ## [1.3.0-beta.33] (Build 33) — 2026-12-27
 
 ### Added

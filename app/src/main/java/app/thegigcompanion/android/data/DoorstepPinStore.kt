@@ -203,6 +203,8 @@ object DoorstepPinStore {
         val normKey = normalizeAddressKey(resolvedRaw)
         val existing = readSavedPins(context)
         val matched = existing.firstOrNull { it.addressKey == normKey }
+        // Pinning the same spot again must not wipe what the driver already wrote there
+        val kept = matched?.takeIf { label == null && notes == null && sharedTip == null }
         val safeLabel = PinContentFilter.sanitizeSharedTipForDisplayOrNull(label)?.take(80)
         val rawShared = if (privateOnly) null else (sharedTip ?: notes)
         val safeShared = PinContentFilter.sanitizeSharedTipForDisplayOrNull(rawShared)?.take(500)
@@ -210,17 +212,17 @@ object DoorstepPinStore {
         val record = DoorstepPinRecord(
             id = matched?.id ?: "pin_${UUID.randomUUID().toString().replace("-", "").take(16)}",
             addressKey = normKey,
-            label = safeLabel,
-            notes = safeShared,
+            label = safeLabel ?: kept?.label,
+            notes = safeShared ?: kept?.notes,
             lat = lat,
             lng = lng,
             platform = platform?.trim()?.take(64)?.ifEmpty { null } ?: matched?.platform,
             updatedAt = System.currentTimeMillis().toString(),
             isSample = false,
-            sharedTip = safeShared,
-            privateNote = safePrivate,
-            sharedTipHidden = false,
-            privateOnly = privateOnly,
+            sharedTip = safeShared ?: kept?.sharedTip,
+            privateNote = kept?.privateNote ?: safePrivate,
+            sharedTipHidden = kept?.sharedTipHidden ?: false,
+            privateOnly = kept?.privateOnly ?: privateOnly,
         )
         val next = listOf(record) + existing.filterNot { it.addressKey == normKey }
         savePins(context, next)

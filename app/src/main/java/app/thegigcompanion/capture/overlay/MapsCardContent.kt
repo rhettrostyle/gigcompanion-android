@@ -63,7 +63,7 @@ object MapsCardContent {
         val destination = TripContent.destinationLines(trip)
         val pay = trip.payUsd?.let { MapsCardCopy.orderPay(it, trip.orderCount) }
         return MapsCardModel(
-            stopKey = "${trip.tripId}/${trip.stage}/${trip.addressHash ?: trip.nameHash}",
+            stopKey = "${trip.tripId}/${trip.stage}/${trip.addressKey ?: trip.nameHash}",
             title = destination.first(),
             summary = listOfNotNull(trip.dueBy ?: destination.last(), pay).joinToString(" · "),
             notes = TripContent.notesText(trip, pin = null),
