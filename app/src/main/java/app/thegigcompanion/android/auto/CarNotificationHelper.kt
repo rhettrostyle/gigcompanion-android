@@ -293,6 +293,7 @@ object CarAlertCoordinator {
         pin: DoorstepPinRecord,
         forceSpeak: Boolean = false,
         allowTts: Boolean = true,
+        showNotification: Boolean = true,
     ): Pair<Boolean, Boolean> {
         val spokenText = CarTtsFormatter.formatDoorstepArrivalNote(pin)
         val spoke = if ((allowTts || forceSpeak) && spokenText.isNotEmpty()) {
@@ -300,7 +301,7 @@ object CarAlertCoordinator {
         } else {
             false
         }
-        val posted = CarNotificationHelper.postDoorstepBanner(context, pin)
+        val posted = showNotification && CarNotificationHelper.postDoorstepBanner(context, pin)
         return spoke to posted
     }
 }

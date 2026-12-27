@@ -33,14 +33,22 @@ class GigCompanionCarSession : Session() {
         }
     }
 
+    companion object {
+        @Volatile
+        var isConnected = false
+            private set
+    }
+
     init {
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onCreate(owner: LifecycleOwner) {
+                isConnected = true
                 CarTtsManager.init(carContext)
                 ActiveTripStore.addListener(tripListener)
             }
 
             override fun onDestroy(owner: LifecycleOwner) {
+                isConnected = false
                 ActiveTripStore.removeListener(tripListener)
                 CarNotificationHelper.cancelTripBanner(carContext)
                 CarTtsManager.stop()

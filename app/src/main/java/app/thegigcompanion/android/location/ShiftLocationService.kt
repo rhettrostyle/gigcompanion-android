@@ -21,6 +21,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import app.thegigcompanion.android.R
 import app.thegigcompanion.android.auto.CarAlertCoordinator
+import app.thegigcompanion.android.auto.GigCompanionCarSession
 import app.thegigcompanion.android.auto.TripContent
 import app.thegigcompanion.android.data.DoorstepPinStore
 import app.thegigcompanion.android.twa.GigCompanionBridge
@@ -158,7 +159,7 @@ class ShiftLocationService : Service() {
         val shouldSpeak = ShiftStateStore.isTtsEnabled(this) &&
             ShiftStateStore.isPinApproachTtsEnabled(this) &&
             !alert.spokenText.isNullOrBlank()
-        FloatingPinApproachOverlayManager.show(
+        val cardShown = FloatingPinApproachOverlayManager.show(
             context = this,
             alert = alert,
             isShiftActive = true,
@@ -168,6 +169,8 @@ class ShiftLocationService : Service() {
             context = this,
             pin = alert.pin,
             allowTts = ShiftStateStore.isPinApproachTtsEnabled(this),
+            // The card is the alert. A notification is only for when it cannot show, or for the car screen.
+            showNotification = !cardShown || GigCompanionCarSession.isConnected,
         )
     }
 
@@ -176,6 +179,11 @@ class ShiftLocationService : Service() {
         activeServiceRef = java.lang.ref.WeakReference(this)
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
         ensureNotificationChannel()
+        // Saving a pin is silent now, so its old notification and channel go away.
+        getSystemService(NotificationManager::class.java)?.apply {
+            cancel(1105)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) deleteNotificationChannel("gc_auto_saved_pins")
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

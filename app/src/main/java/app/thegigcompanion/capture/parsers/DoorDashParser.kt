@@ -79,15 +79,7 @@ class DoorDashParser(
 
         // Check DoorDash decline-confirmation dialogs first so "Decline" inside a confirmation
         // popup is classified as IDLE_WAITING (declined) rather than an active OFFER_CARD.
-        val hasDeclineConfirmation = joined.contains("are you sure you want to decline") ||
-            joined.contains("confirm decline") ||
-            joined.contains("decline this offer") ||
-            joined.contains("acceptance rate will drop") ||
-            joined.contains("why are you declining") ||
-            joined.contains("reason for declining")
-        if (hasDeclineConfirmation) {
-            return ScreenState.IDLE_WAITING
-        }
+        if (isDeclineConfirmation(joined)) return ScreenState.IDLE_WAITING
 
         // "Earn by time" explainer: shows "Accept" and dollar amounts but is not an offer.
         if (joined.contains("guaranteed active hourly rate")) return ScreenState.OTHER
@@ -137,6 +129,11 @@ class DoorDashParser(
 
         if (hasActiveTripCue) {
             return ScreenState.ACTIVE_TRIP
+        }
+
+        // "Current dash" can be opened during a delivery, so it says nothing about the order.
+        if ((joined.contains("current dash") || joined.contains("end dash")) && SEARCHING_CUES.none { joined.contains(it) }) {
+            return ScreenState.OTHER
         }
 
         val hasIdleCue = joined.contains("looking for orders") ||
@@ -208,6 +205,7 @@ class DoorDashParser(
             gateCode = gateCode,
             offerType = offerType,
             stopCount = stopCount,
+            orderCount = ParserUtils.extractOrderCount(lines),
             itemCount = itemCount,
             isAddOn = isAddOn,
             offerTimeoutSec = offerTimeoutSec,
@@ -275,6 +273,19 @@ class DoorDashParser(
     }
 
     companion object {
+        private val SEARCHING_CUES = listOf("looking for", "searching", "finding orders", "dash now")
+
+        fun isDeclineConfirmation(context: ScreenReadContext): Boolean =
+            isDeclineConfirmation(ParserUtils.collectLines(context).joinToString(" ").lowercase(Locale.US))
+
+        private fun isDeclineConfirmation(joinedLower: String): Boolean =
+            joinedLower.contains("are you sure you want to decline") ||
+                joinedLower.contains("confirm decline") ||
+                joinedLower.contains("decline this offer") ||
+                joinedLower.contains("acceptance rate will drop") ||
+                joinedLower.contains("why are you declining") ||
+                joinedLower.contains("reason for declining")
+
         private const val OTHER_TASK_CUE = "jump to this task"
         private val NEW_ORDER_MERCHANT_REGEX = Regex(
             """(?i)(?:new\s+order\s*[:\-]\s*|go\s+to\s+|pickup\s+at\s+|add\s+to\s+(?:your\s+)?route\s*[:·\-]\s*)([^|\n$]+?)(?:\s+for\s+\$|\s*·|\s*\(|$)""",
@@ -303,6 +314,7 @@ class DoorDashParser(
             "shop & deliver",
             "shop and deliver",
             "red card required",
+            "red card",
             "looking for orders",
             "looking for offers",
             "pickup",

@@ -1248,17 +1248,18 @@ object ShiftStateStore {
     fun applyDoorDashCompletionSummary(
         current: ShiftSnapshot,
         summary: DoorDashCompletionSummary,
+        orderCount: Int = 1,
     ): ShiftSnapshot {
         if (!current.isActive) return current
 
-        val updatedEarnings = when {
-            summary.dashTotal != null -> maxOf(current.earningsUsd, summary.dashTotal.coerceAtLeast(0.0))
-            summary.offerPayout != null -> current.earningsUsd + summary.offerPayout.coerceAtLeast(0.0)
-            else -> current.earningsUsd
-        }
+        // Other apps count too, so the dash total is only a minimum.
+        val updatedEarnings = maxOf(
+            current.earningsUsd + (summary.offerPayout ?: 0.0).coerceAtLeast(0.0),
+            summary.dashTotal ?: 0.0,
+        )
         val updatedAcceptedOrders = summary.offersAccepted
-            ?.let { maxOf(current.acceptedOrders, it.coerceAtLeast(0)) }
-            ?: (current.acceptedOrders + 1)
+            ?.let { maxOf(current.acceptedOrders + orderCount, it) }
+            ?: (current.acceptedOrders + orderCount)
         val updatedNetPerHour = if (
             summary.onlineTimeMinutes != null &&
             summary.onlineTimeMinutes > 0 &&
@@ -1292,6 +1293,8 @@ object ShiftStateStore {
         estimatedMinutes: Int? = null,
         merchantName: String? = null,
         storeDwellSec: Int? = null,
+        reconciledMiles: Double? = null,
+        closedOffers: List<OfferSnapshot>? = null,
     ): ShiftSnapshot {
         val current = read(context)
         if (!current.isActive) return current
@@ -1299,7 +1302,7 @@ object ShiftStateStore {
         val p = prefs(context)
         val seenKeys = (p.getStringSet(KEY_SEEN_COMPLETION_KEYS, emptySet()) ?: emptySet()).toMutableSet()
         val normalized = summary.toOrderCompletionSummary()
-        val bridgedTotal = normalized.payoutUsd ?: summary.dashTotal?.takeIf { it > 0.0 }
+        val bridgedTotal = normalized.payoutUsd
         val isDuplicate = isDuplicateCompletionFingerprint(
             seenFingerprints = seenKeys,
             dedupeKey = summary.dedupeKey,
@@ -1318,22 +1321,20 @@ object ShiftStateStore {
 
         // Consume any previously logged pending accepted offer for this DoorDash delivery so
         // the same order is never counted twice on Android or bridged twice to the TWA cockpit.
-        val consumedAccepted = ShiftPendingActionsStore.consumeMatchingAcceptedOffer(
+        val consumedOffers = ShiftPendingActionsStore.consumeFinishedOffers(
             context = context,
             shiftId = current.shiftId,
             platform = normalized.platform,
             payoutUsd = bridgedTotal,
+            closedPayouts = closedOffers?.mapNotNull { it.payoutUsd },
         )
-        val adjustedCurrent = if (consumedAccepted != null) {
-            current.copy(
-                earningsUsd = (current.earningsUsd - consumedAccepted.payoutUsd).coerceAtLeast(0.0),
-                acceptedOrders = (current.acceptedOrders - 1).coerceAtLeast(0),
-            )
-        } else {
-            current
-        }
+        val consumedAccepted = consumedOffers.lastOrNull()
+        val adjustedCurrent = current.copy(
+            earningsUsd = (current.earningsUsd - consumedOffers.sumOf { it.payoutUsd }).coerceAtLeast(0.0),
+            acceptedOrders = (current.acceptedOrders - consumedOffers.size).coerceAtLeast(0),
+        )
 
-        val updated = applyDoorDashCompletionSummary(adjustedCurrent, summary)
+        val updated = applyDoorDashCompletionSummary(adjustedCurrent, summary, consumedOffers.size.coerceAtLeast(1))
         val fp = buildCompletionFingerprint(
             platform = normalized.platform,
             payoutUsd = bridgedTotal,
@@ -1372,11 +1373,13 @@ object ShiftStateStore {
                     totalPay = bridgedTotal,
                     basePay = normalized.basePayUsd,
                     tip = normalized.tipUsd,
-                    distanceMiles = consumedAccepted?.miles
+                    distanceMiles = reconciledMiles
+                        ?: consumedAccepted?.miles
                         ?: current.activeOffer
                             ?.takeIf { it.platform.equals("DoorDash", ignoreCase = true) && it.miles > 0.0 }
                             ?.miles,
-                    orderCount = normalized.orderCount,
+                    orderCount = maxOf(normalized.orderCount, consumedOffers.size),
+                    offerIds = consumedOffers.map { it.id },
                     completedAt = summary.capturedAtMs,
                     updatedAt = summary.capturedAtMs,
                     actualMinutes = resolvedActualMinutes,
@@ -1433,6 +1436,7 @@ object ShiftStateStore {
         estimatedMinutes: Int? = null,
         merchantName: String? = null,
         storeDwellSec: Int? = null,
+        closedOffers: List<OfferSnapshot>? = null,
     ): ShiftSnapshot {
         val current = read(context)
         if (!current.isActive) return current
@@ -1454,20 +1458,18 @@ object ShiftStateStore {
             return current
         }
 
-        val consumedAccepted = ShiftPendingActionsStore.consumeMatchingAcceptedOffer(
+        val consumedOffers = ShiftPendingActionsStore.consumeFinishedOffers(
             context = context,
             shiftId = current.shiftId,
             platform = summary.platform,
             payoutUsd = bridgedTotal,
+            closedPayouts = closedOffers?.mapNotNull { it.payoutUsd },
         )
-        val adjustedCurrent = if (consumedAccepted != null) {
-            current.copy(
-                earningsUsd = (current.earningsUsd - consumedAccepted.payoutUsd).coerceAtLeast(0.0),
-                acceptedOrders = (current.acceptedOrders - 1).coerceAtLeast(0),
-            )
-        } else {
-            current
-        }
+        val consumedAccepted = consumedOffers.lastOrNull()
+        val adjustedCurrent = current.copy(
+            earningsUsd = (current.earningsUsd - consumedOffers.sumOf { it.payoutUsd }).coerceAtLeast(0.0),
+            acceptedOrders = (current.acceptedOrders - consumedOffers.size).coerceAtLeast(0),
+        )
 
         val updated = applyOrderCompletionSummary(adjustedCurrent, summary)
         val fp = buildCompletionFingerprint(
@@ -1512,6 +1514,7 @@ object ShiftStateStore {
                     tip = summary.tipUsd,
                     distanceMiles = summary.distanceMiles ?: reconciledMiles ?: consumedAccepted?.miles,
                     orderCount = summary.orderCount,
+                    offerIds = consumedOffers.map { it.id },
                     completedAt = summary.capturedAtMs,
                     updatedAt = summary.capturedAtMs,
                     actualMinutes = resolvedActualMinutes,
@@ -1541,6 +1544,18 @@ object ShiftStateStore {
             ?: summary.basePayUsd?.let { it + (summary.tipUsd ?: 0.0) }
             ?: return
         if (bridgedTotal <= 0.0) return
+        // Only updates an order already in the log. Adding one here would count the same delivery twice.
+        val logged = ShiftPendingActionsStore.readCompletedOrdersForShift(context, current.shiftId)
+            .firstOrNull { it.dedupeKey == dedupeKey } ?: return
+        val change = bridgedTotal - logged.totalPay
+        if (kotlin.math.abs(change) >= 0.01) {
+            val earnings = (current.earningsUsd + change).coerceAtLeast(0.0)
+            val hours = (updatedAtMs - current.startedAtMs).coerceAtLeast(300_000L) / 3_600_000.0
+            prefs(context).edit()
+                .putLong(KEY_EARNINGS_BITS, earnings.toRawBits())
+                .putLong(KEY_NET_PER_HR_BITS, (earnings / hours).toRawBits())
+                .apply()
+        }
         ShiftPendingActionsStore.upsertCompletedOrder(
             context = context,
             item = BridgedOrderCompletionAction(
