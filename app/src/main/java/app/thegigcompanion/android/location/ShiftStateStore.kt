@@ -2,6 +2,7 @@ package app.thegigcompanion.android.location
 
 import android.content.Context
 import android.content.SharedPreferences
+import app.thegigcompanion.capture.ActiveTripStore
 import app.thegigcompanion.capture.CancelPay
 import app.thegigcompanion.capture.DoorDashCompletionSummary
 import app.thegigcompanion.capture.OfferSnapshot
@@ -125,10 +126,14 @@ object ShiftStateStore {
     const val DEFAULT_OFFER_TTS_ENABLED = true
     const val DEFAULT_AUTO_SAVE_PRIVATE_PIN_ON_DROP_OFF = false
 
+    /** Off until the driver opts in: the original consent screen did not cover names or addresses. */
+    const val DEFAULT_CAR_CUSTOMER_DETAILS_ENABLED = false
+
     private const val KEY_FIX_COUNT = "fix_count"
     private const val KEY_TTS_ENABLED = "tts_enabled"
     private const val KEY_PIN_APPROACH_TTS_ENABLED = "pin_approach_tts_enabled"
     private const val KEY_OFFER_TTS_ENABLED = "offer_tts_enabled"
+    private const val KEY_CAR_CUSTOMER_DETAILS_ENABLED = "car_customer_details_enabled"
     private const val KEY_AUTO_SAVE_PRIVATE_PIN_ON_DROP_OFF = "auto_save_private_pin_on_drop_off"
     private const val KEY_ADVANCED_DEBUG_MODE = "advanced_debug_mode"
     private const val KEY_PROMPT_SHIFT_ON_GIG_APP_OPEN = "prompt_shift_on_gig_app_open"
@@ -511,6 +516,19 @@ object ShiftStateStore {
         prefs(context).edit()
             .putBoolean(KEY_OFFER_TTS_ENABLED, enabled)
             .apply()
+        return enabled
+    }
+
+    fun isCarCustomerDetailsEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_CAR_CUSTOMER_DETAILS_ENABLED, DEFAULT_CAR_CUSTOMER_DETAILS_ENABLED)
+
+    @Synchronized
+    fun setCarCustomerDetailsEnabled(context: Context, enabled: Boolean): Boolean {
+        prefs(context).edit()
+            .putBoolean(KEY_CAR_CUSTOMER_DETAILS_ENABLED, enabled)
+            .apply()
+        // Forget anything already read; the next gig app screen fills it in again.
+        ActiveTripStore.clear()
         return enabled
     }
 
@@ -1603,6 +1621,7 @@ object ShiftStateStore {
         prefs(context).edit()
             .putBoolean(KEY_ACTIVE, false)
             .apply()
+        ActiveTripStore.clear()
         return read(context)
     }
 

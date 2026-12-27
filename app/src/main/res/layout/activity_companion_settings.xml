@@ -427,7 +427,7 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- Navigation Mode & Floating Bubble Google Maps Toggle Card -->
+        <!-- Google Maps double-tap card -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/cardNavigationAndMaps"
             android:layout_width="match_parent"
@@ -447,54 +447,10 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Navigation &amp; Google Maps"
+                    android:text="@string/card_google_maps_title"
                     android:textColor="@color/gc_text_primary"
                     android:textSize="15sp"
                     android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/tvNavigationModeSummary"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:text="Phone-Only · Keep gig apps and turn-by-turn maps on your phone screen"
-                    android:textColor="@color/gc_text_muted"
-                    android:textSize="12sp" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:orientation="horizontal">
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnNavModePhoneOnly"
-                        style="@style/Widget.Material3.Button.OutlinedButton"
-                        android:layout_width="0dp"
-                        android:layout_height="48dp"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1"
-                        android:text="Phone-Only"
-                        android:textAllCaps="false"
-                        android:textColor="@color/gc_text_primary"
-                        android:textSize="12sp"
-                        app:cornerRadius="10dp"
-                        app:strokeColor="@color/gc_surface_border" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnNavModeAndroidAuto"
-                        style="@style/Widget.Material3.Button.OutlinedButton"
-                        android:layout_width="0dp"
-                        android:layout_height="48dp"
-                        android:layout_marginStart="6dp"
-                        android:layout_weight="1"
-                        android:text="Android Auto / Maps"
-                        android:textAllCaps="false"
-                        android:textColor="@color/gc_text_primary"
-                        android:textSize="12sp"
-                        app:cornerRadius="10dp"
-                        app:strokeColor="@color/gc_surface_border" />
-                </LinearLayout>
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -739,6 +695,25 @@
                     android:text="@string/switch_pin_approach_tts"
                     android:textColor="@color/gc_text_primary"
                     android:textSize="13sp" />
+
+                <!-- Opt-in: customer name and drop-off address on the car screen -->
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchCarCustomerDetails"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:checked="false"
+                    android:minHeight="48dp"
+                    android:text="@string/switch_car_customer_details"
+                    android:textColor="@color/gc_text_primary"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/car_customer_details_note"
+                    android:textColor="@color/gc_text_muted"
+                    android:textSize="11sp" />
 
                 <!-- Settings -> Advanced / Debug Toggle (OFF by default) -->
                 <com.google.android.material.materialswitch.MaterialSwitch

@@ -5,7 +5,22 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 ## [Unreleased]
 
 ### Changed
-- **One Place for IRS Mileage Rates (`MileageRateConfig.kt`):** Offer grades, Settings, and Android Auto now read the rate from one table keyed by country and tax year. The current `$0.76/mi` rate and offer grades do not change. No published 2027 rate was found as of Dec 27, 2026, so the app keeps showing the 2026 rate, labeled 2026, until one is added.
+- **One Place for IRS Mileage Rates (`MileageRateConfig.kt`):** Offer grades, Settings, and Android Auto now read the rate from one table keyed by country and tax year. The current `$0.76/mi` rate and offer grades do not change. No published 2027 rate was found as of Dec 27, 2026, so the app keeps using the 2026 rate until one is added. Settings now shows which year the rate is for.
+
+## [1.3.0-beta.31] (Build 31) — 2026-12-27
+
+### Added
+- **Current Stop on Android Auto (`ActiveTrip.kt`, `CarScreenContent.kt`, `DriverCompanionScreen.kt`):** During an order, an information panel shows where you are going and the drop-off notes, with Navigate if you have a saved pin there. Kept in memory only.
+- **Show Customer Name and Address in the Car (`ShiftStateStore.kt`, `CompanionSettingsActivity.kt`):** Off by default. New local setting `car_customer_details_enabled`, also in Native Setup.
+
+### Changed
+- **Build 31 (`versionCode = 31`, `versionName = "1.3.0"`):** Blank-screen fix, menu beside the floating button, and the Android Auto information panel.
+- **Android Auto Between Orders:** Shows your dash so far as an information panel, in GigCompanion colors.
+- **Navigation Mode Hidden:** It did nothing yet. Saved choices are kept.
+
+### Fixed
+- **Blank Screen After Double-Tap (`TwaLauncherActivity.kt`, `TwaLaunchRecovery.kt`):** The launcher screen now closes once Chrome opens, and a new request always starts a clean one. If Chrome does not open in 4 seconds it retries once, then opens a normal tab.
+- **Menu No Longer Covers the Floating Button (`FloatingButtonGestureController.kt`, `FloatingQuickMenuManager.kt`):** The menu opens beside the button, and the button still works while it is open.
 
 ## [1.3.0-beta.30] (Build 30) — 2026-12-27
 

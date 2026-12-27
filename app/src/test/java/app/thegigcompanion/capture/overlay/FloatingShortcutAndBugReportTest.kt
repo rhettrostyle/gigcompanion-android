@@ -14,6 +14,24 @@ import java.io.File
 class FloatingShortcutAndBugReportTest {
 
     @Test
+    fun quickMenu_neverCoversTheButton_onAnyScreenSizeOrButtonHeight() {
+        val density = 2f
+        val buttonSize = 104
+        for (widthDp in listOf(320, 360, 412, 445)) {
+            for (buttonY in listOf(72, 700, 1100, 1700)) {
+                val screenWidth = (widthDp * density).toInt()
+                val menu = FloatingBubblePositionPolicy.resolveMenuPlacement(
+                    buttonXPx = 0, buttonYPx = buttonY, buttonSizePx = buttonSize,
+                    screenWidthPx = screenWidth, screenHeightPx = 1950, density = density,
+                )
+                assertTrue(menu.xFromRightPx >= buttonSize)
+                assertTrue(menu.xFromRightPx + menu.widthPx <= screenWidth)
+                assertTrue(menu.widthPx >= 240 * density)
+            }
+        }
+    }
+
+    @Test
     fun gestureController_separatesSingleTapDoubleTapAndDragCleanly() {
         var scheduledAction: (() -> Unit)? = null
         var cancelCount = 0

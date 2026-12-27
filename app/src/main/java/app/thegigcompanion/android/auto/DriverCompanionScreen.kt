@@ -3,187 +3,216 @@ package app.thegigcompanion.android.auto
 import android.Manifest
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
 import androidx.car.app.CarContext
 import androidx.car.app.CarToast
 import androidx.car.app.Screen
 import androidx.car.app.model.Action
 import androidx.car.app.model.ActionStrip
-import androidx.car.app.model.CarColor
+import androidx.car.app.model.CarIcon
 import androidx.car.app.model.Pane
 import androidx.car.app.model.PaneTemplate
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import app.thegigcompanion.android.R
+import app.thegigcompanion.android.data.DoorstepPinStore
 import app.thegigcompanion.android.location.ShiftLocationService
-import app.thegigcompanion.android.location.ShiftSnapshot
 import app.thegigcompanion.android.location.ShiftStateStore
-import app.thegigcompanion.android.tax.MileageRateConfig
-import java.util.Locale
+import app.thegigcompanion.capture.ActiveTrip
+import app.thegigcompanion.capture.ActiveTripStore
 
-data class ShiftStatusCarSummary(
-    val statusTitle: String,
-    val statusDetail: String,
-    val earningsTitle: String,
-    val earningsDetail: String,
-    val milesTitle: String,
-    val milesDetail: String,
-) {
-    companion object {
-        fun fromSnapshot(snapshot: ShiftSnapshot): ShiftStatusCarSummary {
-            val statusTitle = if (snapshot.isActive) {
-                "Shift Active · ${snapshot.platform}"
-            } else {
-                "Shift Inactive"
-            }
-            val statusDetail = if (snapshot.isActive) {
-                "Live tracking active · ${snapshot.vehiclePreset.displayName}"
-            } else {
-                "Ready to drive · ${snapshot.vehiclePreset.displayName}"
-            }
-
-            val orderWord = if (snapshot.acceptedOrders == 1) "order" else "orders"
-            val earningsTitle = String.format(
-                Locale.US,
-                "$%.2f earned · %d %s",
-                snapshot.earningsUsd,
-                snapshot.acceptedOrders,
-                orderWord,
-            )
-            val earningsDetail = if (snapshot.netPerHourUsd > 0.0) {
-                String.format(Locale.US, "$%.2f/hr net pace", snapshot.netPerHourUsd)
-            } else if (snapshot.isActive) {
-                "Completed orders sync automatically"
-            } else {
-                "Start a shift to track live earnings"
-            }
-
-            val milesTitle = String.format(Locale.US, "%.2f miles", snapshot.totalMiles)
-            val milesDetail = if (snapshot.isActive) {
-                "Background GPS mileage active"
-            } else {
-                val rate = MileageRateConfig.periodFor()
-                "${rate.taxYear} IRS rate: ${rate.rateLabel}"
-            }
-
-            return ShiftStatusCarSummary(
-                statusTitle = AutoCompanionHelper.truncateForCar(statusTitle, 44),
-                statusDetail = AutoCompanionHelper.truncateForCar(statusDetail, 48),
-                earningsTitle = AutoCompanionHelper.truncateForCar(earningsTitle, 44),
-                earningsDetail = AutoCompanionHelper.truncateForCar(earningsDetail, 48),
-                milesTitle = AutoCompanionHelper.truncateForCar(milesTitle, 44),
-                milesDetail = AutoCompanionHelper.truncateForCar(milesDetail, 48),
-            )
-        }
+internal fun hasCarLocationPermission(carContext: CarContext): Boolean =
+    listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION).any {
+        ContextCompat.checkSelfPermission(carContext, it) == PackageManager.PERMISSION_GRANTED
     }
+
+private fun carIcon(carContext: CarContext, icon: CarRowIcon): CarIcon {
+    val res = when (icon) {
+        CarRowIcon.MONEY -> R.drawable.ic_car_money
+        CarRowIcon.CLOCK -> R.drawable.ic_car_clock
+        CarRowIcon.CHECK -> R.drawable.ic_car_check
+        CarRowIcon.PLACE -> R.drawable.ic_shift_location
+        CarRowIcon.PERSON -> R.drawable.ic_car_person
+        CarRowIcon.NOTES -> R.drawable.ic_car_notes
+    }
+    return CarIcon.Builder(IconCompat.createWithResource(carContext, res)).setTint(CarBrand.EMERALD).build()
+}
+
+private fun CarRow.toBuilder(carContext: CarContext): Row.Builder {
+    val builder = Row.Builder().setTitle(title)
+    lines.forEach { builder.addText(it) }
+    builder.setImage(carIcon(carContext, icon), Row.IMAGE_TYPE_ICON)
+    return builder
 }
 
 /**
- * Android Auto `IOT` root screen (`PaneTemplate`) showing live shift status:
- * active/inactive state, earnings, tracked miles, and completed order count
- * from [ShiftStateStore].
+ * Android Auto home screen: an information panel with the dash so far. It has no map of its own; Android
+ * Auto decides whether to show it next to Google Maps.
+ * Opens [TripScreen] by itself when an order starts, and comes back when it ends.
  */
 class DriverCompanionScreen(carContext: CarContext) : Screen(carContext) {
 
-    private val stateListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-        invalidate()
-    }
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var lastOpenedTripId: Long? = null
+    private var shownRows: List<CarRow>? = null
+
+    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refreshIfChanged() }
+    private val tripListener = ActiveTripStore.Listener { mainHandler.post { onTripMaybeChanged() } }
 
     init {
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
-                ShiftStateStore.registerListener(carContext, stateListener)
+                ShiftStateStore.registerListener(carContext, prefsListener)
+                ActiveTripStore.addListener(tripListener)
                 invalidate()
+                mainHandler.post { openNewTrip() }
             }
 
             override fun onStop(owner: LifecycleOwner) {
-                ShiftStateStore.unregisterListener(carContext, stateListener)
+                ShiftStateStore.unregisterListener(carContext, prefsListener)
+                ActiveTripStore.removeListener(tripListener)
+                mainHandler.removeCallbacksAndMessages(null)
             }
         })
     }
 
-    override fun onGetTemplate(): Template {
-        val snapshot = ShiftStateStore.read(carContext)
-        val summary = ShiftStatusCarSummary.fromSnapshot(snapshot)
+    private fun currentRows(): List<CarRow> = DashReviewContent.rows(
+        snapshot = ShiftStateStore.read(carContext),
+        nowMs = System.currentTimeMillis(),
+    )
 
-        val toggleShiftAction = Action.Builder()
-            .setTitle(if (snapshot.isActive) "End Shift" else "Start Shift")
-            .setBackgroundColor(if (snapshot.isActive) CarColor.RED else CarColor.GREEN)
-            .setOnClickListener {
-                if (snapshot.isActive) {
-                    ShiftLocationService.stop(carContext)
-                    CarToast.makeText(carContext, "Shift ended", CarToast.LENGTH_SHORT).show()
-                    invalidate()
-                } else if (hasLocationPermission()) {
-                    ShiftLocationService.start(carContext, snapshot.platform)
-                    CarToast.makeText(carContext, "Shift started", CarToast.LENGTH_SHORT).show()
-                    invalidate()
-                } else {
-                    CarToast.makeText(
-                        carContext,
-                        "Allow Location on your phone to start tracking",
-                        CarToast.LENGTH_LONG,
-                    ).show()
-                }
-            }
-            .build()
-
-        val savedPinsAction = Action.Builder()
-            .setTitle("Saved Pins")
-            .setOnClickListener {
-                screenManager.push(DoorstepPinListScreen(carContext))
-            }
-            .build()
-
-        val actionStrip = ActionStrip.Builder()
-            .addAction(
-                Action.Builder()
-                    .setTitle("Refresh")
-                    .setOnClickListener { invalidate() }
-                    .build(),
-            )
-            .build()
-
-        val pane = Pane.Builder()
-            .addRow(
-                Row.Builder()
-                    .setTitle(summary.statusTitle)
-                    .addText(summary.statusDetail)
-                    .build(),
-            )
-            .addRow(
-                Row.Builder()
-                    .setTitle(summary.earningsTitle)
-                    .addText(summary.earningsDetail)
-                    .build(),
-            )
-            .addRow(
-                Row.Builder()
-                    .setTitle(summary.milesTitle)
-                    .addText(summary.milesDetail)
-                    .build(),
-            )
-            .addAction(toggleShiftAction)
-            .addAction(savedPinsAction)
-            .build()
-
-        return PaneTemplate.Builder(pane)
-            .setTitle("GigCompanion")
-            .setHeaderAction(Action.APP_ICON)
-            .setActionStrip(actionStrip)
-            .build()
+    /** GPS writes state every few seconds; only redraw when the driver would see a difference. */
+    private fun refreshIfChanged() {
+        if (currentRows() != shownRows) invalidate()
     }
 
-    private fun hasLocationPermission(): Boolean {
-        val fine = ContextCompat.checkSelfPermission(
-            carContext,
-            Manifest.permission.ACCESS_FINE_LOCATION,
-        ) == PackageManager.PERMISSION_GRANTED
-        val coarse = ContextCompat.checkSelfPermission(
-            carContext,
-            Manifest.permission.ACCESS_COARSE_LOCATION,
-        ) == PackageManager.PERMISSION_GRANTED
-        return fine || coarse
+    private fun onTripMaybeChanged() {
+        invalidate()
+        openNewTrip()
+    }
+
+    /** Opens each trip once, so a driver who taps Back is not pulled in again. */
+    private fun openNewTrip() {
+        val trip = ActiveTripStore.current() ?: return
+        if (trip.tripId == lastOpenedTripId || screenManager.top !== this) return
+        openTrip(trip)
+    }
+
+    private fun openTrip(trip: ActiveTrip) {
+        lastOpenedTripId = trip.tripId
+        screenManager.push(TripScreen(carContext, trip))
+    }
+
+    override fun onGetTemplate(): Template {
+        val rows = currentRows()
+        shownRows = rows
+        val isShiftActive = ShiftStateStore.read(carContext).isActive
+        val trip = ActiveTripStore.current()
+
+        val pane = Pane.Builder()
+        rows.forEach { pane.addRow(it.toBuilder(carContext).build()) }
+        pane.addAction(
+            Action.Builder()
+                .setTitle(if (isShiftActive) CarCopy.SHIFT_DETAILS else CarCopy.START_SHIFT)
+                .setBackgroundColor(CarBrand.EMERALD)
+                .setOnClickListener {
+                    if (isShiftActive) screenManager.push(ShiftDetailScreen(carContext)) else startShift()
+                }
+                .build(),
+        )
+        pane.addAction(
+            Action.Builder()
+                .setTitle(CarCopy.SAVED_PINS)
+                .setOnClickListener { screenManager.push(DoorstepPinListScreen(carContext)) }
+                .build(),
+        )
+
+        val template = PaneTemplate.Builder(pane.build())
+            .setTitle(CarCopy.APP_TITLE)
+            .setHeaderAction(Action.APP_ICON)
+        if (trip != null) {
+            val open = Action.Builder().setTitle(CarCopy.CURRENT_ORDER).setOnClickListener {
+                ActiveTripStore.current()?.let { openTrip(it) }
+            }
+            template.setActionStrip(ActionStrip.Builder().addAction(open.build()).build())
+        }
+        return template.build()
+    }
+
+    private fun startShift() {
+        val message = if (hasCarLocationPermission(carContext)) {
+            ShiftLocationService.start(carContext, ShiftStateStore.read(carContext).platform)
+            "Shift started"
+        } else {
+            "When parked, allow Location on your phone"
+        }
+        CarToast.makeText(carContext, message, CarToast.LENGTH_LONG).show()
+        invalidate()
+    }
+}
+
+/** The current stop: where to, who for, and notes. Follows the live trip and closes when it ends. */
+class TripScreen(carContext: CarContext, private var trip: ActiveTrip) : Screen(carContext) {
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val tripListener = ActiveTripStore.Listener { mainHandler.post { sync() } }
+
+    init {
+        lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) {
+                ActiveTripStore.addListener(tripListener)
+                mainHandler.post { sync() }
+            }
+
+            override fun onStop(owner: LifecycleOwner) {
+                ActiveTripStore.removeListener(tripListener)
+                mainHandler.removeCallbacksAndMessages(null)
+            }
+        })
+    }
+
+    private fun sync() {
+        val latest = ActiveTripStore.current()
+        if (latest == null || latest.tripId != trip.tripId) {
+            finish()
+        } else if (latest != trip) {
+            trip = latest
+            invalidate()
+        }
+    }
+
+    override fun onGetTemplate(): Template {
+        val pin = TripContent.matchingPin(trip, DoorstepPinStore.readSavedPins(carContext))
+        val showCustomer = ShiftStateStore.isCarCustomerDetailsEnabled(carContext)
+        val pane = Pane.Builder()
+        TripContent.rows(trip, pin, showCustomer).forEach { pane.addRow(it.toBuilder(carContext).build()) }
+        if (pin != null) {
+            pane.addAction(
+                Action.Builder()
+                    .setTitle(CarCopy.NAVIGATE)
+                    .setBackgroundColor(CarBrand.EMERALD)
+                    .setOnClickListener {
+                        AutoCompanionHelper.launchCarNavigation(carContext, "your saved pin", pin.lat, pin.lng)
+                    }
+                    .build(),
+            )
+        }
+        TripContent.notesText(trip, pin)?.let { notes ->
+            pane.addAction(
+                Action.Builder()
+                    .setTitle(CarCopy.READ_ALOUD)
+                    .setOnClickListener { CarTtsManager.speak(carContext, notes, ignoreUserToggle = true) }
+                    .build(),
+            )
+        }
+        return PaneTemplate.Builder(pane.build())
+            .setTitle(CarCopy.CURRENT_ORDER)
+            .setHeaderAction(Action.BACK)
+            .build()
     }
 }

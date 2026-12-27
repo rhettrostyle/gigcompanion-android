@@ -3,7 +3,11 @@ package app.thegigcompanion.android.twa
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
+import androidx.browser.customtabs.CustomTabsCallback
+import androidx.browser.trusted.TrustedWebActivityIntentBuilder
 import app.thegigcompanion.android.auto.CarAlertCoordinator
 import app.thegigcompanion.android.data.DoorstepPinStore
 import app.thegigcompanion.android.location.ActiveOfferSnapshot
@@ -12,6 +16,10 @@ import app.thegigcompanion.android.location.NativeLocationHelper
 import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.capture.overlay.FloatingQuickMenuManager
 import com.google.androidbrowserhelper.trusted.LauncherActivity
+import com.google.androidbrowserhelper.trusted.SessionStore
+import com.google.androidbrowserhelper.trusted.SharedPreferencesTokenStore
+import com.google.androidbrowserhelper.trusted.TwaLauncher
+import com.google.androidbrowserhelper.trusted.splashscreens.SplashScreenStrategy
 
 /**
  * Full-screen Trusted Web Activity (TWA) host wrapping `https://thegigcompanion.app/` (Shift tab).
@@ -32,6 +40,10 @@ class TwaLauncherActivity : LauncherActivity() {
     private var pendingQuickAction: String? = null
     private var awaitingNativeGpsFetch: Boolean = false
     private var handledExternalDownload: Boolean = false
+    private var browserLaunched: Boolean = false
+    private var lastQuickAction: String? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val launchTimeout = Runnable { recoverStuckLaunch() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val incomingUrl = intent?.dataString
@@ -51,6 +63,9 @@ class TwaLauncherActivity : LauncherActivity() {
             pendingQuickAction = dispatched.quickAction
         }
         awaitingNativeGpsFetch = isGpsRefreshIntent(intent)
+        // Before launching, so the first URL already says the floating button is showing. A second
+        // sync launch right after this one would race it.
+        showFloatingButtonIfOnShift()
         super.onCreate(savedInstanceState)
 
         if (awaitingNativeGpsFetch) {
@@ -74,23 +89,102 @@ class TwaLauncherActivity : LauncherActivity() {
             GigCompanionBridge.openExternalApkDownload(this, incomingUrl)
             return
         }
-        setIntent(intent)
+        // This instance has already used up its one launch, so it would stay blank (or close itself).
+        // Hand the request to a clean one.
+        restartFresh(intent, attempt = 0)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        mainHandler.removeCallbacks(launchTimeout)
+        if (!browserLaunched && !isFinishing) {
+            mainHandler.postDelayed(launchTimeout, TwaLaunchRecovery.LAUNCH_TIMEOUT_MS)
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        mainHandler.removeCallbacks(launchTimeout)
+        // Chrome is on screen now. Leaving this empty screen underneath is what the shortcut button
+        // could land on later.
+        if (browserLaunched && !isFinishing) finish()
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacks(launchTimeout)
+        super.onDestroy()
+    }
+
+    override fun createTwaLauncher(): TwaLauncher = object : TwaLauncher(
+        this,
+        null,
+        SessionStore.makeSessionId(taskId),
+        SharedPreferencesTokenStore(this),
+    ) {
+        override fun launch(
+            twaBuilder: TrustedWebActivityIntentBuilder,
+            customTabsCallback: CustomTabsCallback,
+            splashScreenStrategy: SplashScreenStrategy?,
+            completionCallback: Runnable?,
+            fallbackStrategy: FallbackStrategy,
+        ) {
+            super.launch(
+                twaBuilder,
+                customTabsCallback,
+                splashScreenStrategy,
+                {
+                    onBrowserLaunched()
+                    completionCallback?.run()
+                },
+                fallbackStrategy,
+            )
+        }
+    }
+
+    private fun onBrowserLaunched() {
+        browserLaunched = true
+        mainHandler.removeCallbacks(launchTimeout)
+    }
+
+    private fun recoverStuckLaunch() {
+        if (browserLaunched || isFinishing || isDestroyed) return
+        if (awaitingNativeGpsFetch) {
+            // Still waiting on GPS, which has its own time limit, so Chrome has not been asked yet.
+            mainHandler.postDelayed(launchTimeout, TwaLaunchRecovery.LAUNCH_TIMEOUT_MS)
+            return
+        }
+        val attempt = intent?.getIntExtra(EXTRA_LAUNCH_ATTEMPT, 0) ?: 0
+        when (TwaLaunchRecovery.afterTimeout(attempt)) {
+            TwaLaunchRecovery.RETRY -> restartFresh(intent, attempt + 1)
+            TwaLaunchRecovery.BROWSER_TAB -> openInBrowser(getLaunchingUrl())
+        }
+    }
+
+    private fun restartFresh(source: Intent?, attempt: Int) {
+        val next = Intent(source ?: Intent()).apply {
+            setClass(this@TwaLauncherActivity, TwaLauncherActivity::class.java)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            if (data == null) data = Uri.parse(GigCompanionBridge.PWA_APP_URL)
+            putExtra(EXTRA_LAUNCH_ATTEMPT, attempt)
+            if (attempt > 0) lastQuickAction?.let { putExtra(GigCompanionBridge.EXTRA_QUICK_ACTION, it) }
+        }
+        finish()
+        startActivity(next)
+        @Suppress("DEPRECATION")
+        overridePendingTransition(0, 0)
     }
 
     override fun onResume() {
         super.onResume()
         FloatingQuickMenuManager.markGigCompanionForegrounded()
-        val snap = ShiftStateStore.read(this)
-        if (snap.isActive) {
-            try {
-                FloatingQuickMenuManager.show(
-                    this,
-                    isShiftActive = true,
-                    syncToTwaIfForeground = true,
-                )
-            } catch (_: Exception) {
-                // Optional overlay; web bubble remains visible when gc_overlay_active=0
-            }
+    }
+
+    private fun showFloatingButtonIfOnShift() {
+        if (!ShiftStateStore.read(this).isActive) return
+        try {
+            FloatingQuickMenuManager.show(this, isShiftActive = true)
+        } catch (_: Exception) {
+            // Optional overlay; web bubble remains visible when gc_overlay_active=0
         }
     }
 
@@ -108,30 +202,35 @@ class TwaLauncherActivity : LauncherActivity() {
             } catch (_: Exception) {
                 Uri.parse(GigCompanionBridge.PWA_APP_URL)
             }
-            val browserIntent = Intent(Intent.ACTION_VIEW, fallbackUri).apply {
-                addCategory(Intent.CATEGORY_BROWSABLE)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            val resolved = packageManager
-                .queryIntentActivities(browserIntent, 0)
-                .firstOrNull { it.activityInfo?.packageName != packageName }
-            if (resolved != null) {
-                browserIntent.setPackage(resolved.activityInfo.packageName)
-                try {
-                    startActivity(browserIntent)
-                    finish()
-                    return
-                } catch (_: Exception) {
-                    // Fall through to toast
-                }
-            }
-            Toast.makeText(
-                this,
-                "Please enable Chrome or a web browser to open GigCompanion",
-                Toast.LENGTH_LONG,
-            ).show()
-            finish()
+            openInBrowser(fallbackUri)
         }
+    }
+
+    private fun openInBrowser(url: Uri) {
+        val browserIntent = Intent(Intent.ACTION_VIEW, url).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val resolved = packageManager
+            .queryIntentActivities(browserIntent, 0)
+            .firstOrNull { it.activityInfo?.packageName != packageName }
+        if (resolved != null) {
+            browserIntent.setPackage(resolved.activityInfo.packageName)
+            try {
+                startActivity(browserIntent)
+                onBrowserLaunched()
+                finish()
+                return
+            } catch (_: Exception) {
+                // Fall through to toast
+            }
+        }
+        Toast.makeText(
+            this,
+            "Please enable Chrome or a web browser to open GigCompanion",
+            Toast.LENGTH_LONG,
+        ).show()
+        finish()
     }
 
     override fun getLaunchingUrl(): Uri {
@@ -144,6 +243,7 @@ class TwaLauncherActivity : LauncherActivity() {
         }
         val quickAction = pendingQuickAction ?: extraQuickAction ?: baseUri.getQueryParameter("gc_action")
         pendingQuickAction = null
+        lastQuickAction = quickAction
         return ShiftBridgeActionProcessor.buildNativeBridgeUri(
             context = this,
             baseUri = baseUri,
@@ -232,5 +332,9 @@ class TwaLauncherActivity : LauncherActivity() {
                 acceptedOrders = orders,
             )
         }
+    }
+
+    private companion object {
+        const val EXTRA_LAUNCH_ATTEMPT = "gc_launch_attempt"
     }
 }

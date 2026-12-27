@@ -675,6 +675,7 @@ object FloatingQuickMenuManager {
                 MotionEvent.ACTION_MOVE -> {
                     val outcome = controller.onMove(event.rawX, event.rawY, touchSlopPx)
                     if (outcome == FloatingButtonGestureOutcome.DRAGGING) {
+                        if (isMenuExpanded) collapseMenuInternal()
                         isDraggingBubble = true
                         val dm = context.resources.displayMetrics
                         val dx = event.rawX - downRawX
@@ -766,11 +767,25 @@ object FloatingQuickMenuManager {
             )
             wm.addView(scrim, scrimParams)
             scrimView = scrim
+            raiseButtonAboveScrim(wm)
 
             val menuCard = buildPopoverMenuCard(ctx, snapshot, density)
-            val widthPx = (288f * density).toInt()
+            val dm = ctx.resources.displayMetrics
+            val buttonParams = iconParams
+            val placement = FloatingBubblePositionPolicy.resolveMenuPlacement(
+                buttonXPx = buttonParams?.x ?: FloatingBubblePositionPolicy.RIGHT_EDGE_X_PX,
+                buttonYPx = buttonParams?.y ?: FloatingBubblePositionPolicy.resolveBubbleYOffsetPx(
+                    savedYPx = null,
+                    screenHeightPx = dm.heightPixels,
+                    density = density,
+                ),
+                buttonSizePx = buttonParams?.width ?: (FloatingBubblePositionPolicy.BUBBLE_SIZE_DP * density).toInt(),
+                screenWidthPx = dm.widthPixels,
+                screenHeightPx = dm.heightPixels,
+                density = density,
+            )
             val menuParams = WindowManager.LayoutParams(
-                widthPx,
+                placement.widthPx,
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 windowType,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -778,23 +793,13 @@ object FloatingQuickMenuManager {
                 PixelFormat.TRANSLUCENT,
             ).apply {
                 gravity = Gravity.TOP or Gravity.END
-                x = (12f * density).toInt()
-                val liveFg = GigScreenReaderService.getActiveInstance()?.getCurrentForegroundPackage()
-                val positionPkg = doubleTapToggleController.resolveEffectivePositionPackage(liveFg)
-                val defaultBubbleY = FloatingBubblePositionPolicy.resolveBubbleYOffsetPx(
-                    savedYPx = null,
-                    screenHeightPx = ctx.resources.displayMetrics.heightPixels,
-                    density = density,
-                    packageName = positionPkg,
-                )
-                val iconY = iconParams?.y ?: defaultBubbleY
-                y = (iconY + (58f * density).toInt()).coerceAtMost(
-                    (ctx.resources.displayMetrics.heightPixels * 0.42f).toInt(),
-                )
+                x = placement.xFromRightPx
+                y = placement.yPx
             }
             menuCard.setOnTouchListener { _, event ->
                 if (event.action == MotionEvent.ACTION_OUTSIDE) {
-                    collapseMenuInternal()
+                    // The button closes the menu itself; closing here first would make it reopen.
+                    if (!isTouchOnButton(event)) collapseMenuInternal()
                     true
                 } else {
                     false
@@ -810,6 +815,21 @@ object FloatingQuickMenuManager {
         } catch (_: Exception) {
             collapseMenuInternal()
         }
+    }
+
+    /** Keeps the button visible and tappable while the menu is open. */
+    private fun raiseButtonAboveScrim(wm: WindowManager) {
+        val button = iconView ?: return
+        val params = iconParams ?: return
+        wm.removeViewImmediate(button)
+        wm.addView(button, params)
+    }
+
+    private fun isTouchOnButton(event: MotionEvent): Boolean {
+        val button = iconView ?: return false
+        val origin = IntArray(2).also { button.getLocationOnScreen(it) }
+        return event.rawX >= origin[0] && event.rawX <= origin[0] + button.width &&
+            event.rawY >= origin[1] && event.rawY <= origin[1] + button.height
     }
 
     private fun buildPopoverMenuCard(

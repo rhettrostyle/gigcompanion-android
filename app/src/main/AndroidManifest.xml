@@ -74,6 +74,9 @@
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />
         <meta-data
+            android:name="androidx.car.app.theme"
+            android:resource="@style/Theme.GigCompanion.Car" />
+        <meta-data
             android:name="androidx.car.app.minCarApiLevel"
             android:value="1" />
 
@@ -238,7 +241,7 @@
             android:name=".location.ShiftLaunchPromptReceiver"
             android:exported="false" />
 
-        <!-- Android Auto Car App Service (IOT Category — PaneTemplate Shift Status) -->
+        <!-- Android Auto Car App Service (IOT category: information panel, no map of its own) -->
         <service
             android:name=".auto.GigCompanionCarAppService"
             android:exported="true"
