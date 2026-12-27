@@ -55,6 +55,7 @@ object CapturedOfferAnnouncer {
             ),
             // Wait for a gate code or pin note that is already being read
             queueMode = TextToSpeech.QUEUE_ADD,
+            isOffer = true,
         )
     }
 

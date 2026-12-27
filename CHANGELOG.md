@@ -7,6 +7,14 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 ### Changed
 - **One Place for IRS Mileage Rates (`MileageRateConfig.kt`):** Offer grades, Settings, and Android Auto now read the rate from one table keyed by country and tax year. The current `$0.76/mi` rate and offer grades do not change. No published 2027 rate was found as of Dec 27, 2026, so the app keeps using the 2026 rate until one is added. Settings now shows which year the rate is for.
 
+## [1.3.0-beta.33] (Build 33) — 2026-12-27
+
+### Added
+- **Let Screen Recorders Hear Offers (`CarTtsManager.kt`, `CompanionSettingsActivity.kt`):** Optional switch, off by default, that plays offer speech as media so internal-audio recordings pick it up. Gate codes and notes are never included. Also in Native Setup.
+
+### Changed
+- **Build 33 (`versionCode = 33`, `versionName = "1.3.0"`):** Optional recordable offer speech.
+
 ## [1.3.0-beta.32] (Build 32) — 2026-12-27
 
 ### Added

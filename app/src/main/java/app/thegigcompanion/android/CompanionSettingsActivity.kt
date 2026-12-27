@@ -96,6 +96,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
     private lateinit var switchPromptOnGigAppOpen: MaterialSwitch
     private lateinit var switchAutoSavePrivatePin: MaterialSwitch
     private lateinit var switchOfferTts: MaterialSwitch
+    private lateinit var switchRecordableOfferTts: MaterialSwitch
     private lateinit var switchCarCustomerDetails: MaterialSwitch
     private lateinit var switchPinApproachTts: MaterialSwitch
     private lateinit var etLocalDisplayName: EditText
@@ -205,6 +206,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
         switchPromptOnGigAppOpen = findViewById(R.id.switchPromptOnGigAppOpen)
         switchAutoSavePrivatePin = findViewById(R.id.switchAutoSavePrivatePin)
         switchOfferTts = findViewById(R.id.switchOfferTts)
+        switchRecordableOfferTts = findViewById(R.id.switchRecordableOfferTts)
         switchCarCustomerDetails = findViewById(R.id.switchCarCustomerDetails)
         switchPinApproachTts = findViewById(R.id.switchPinApproachTts)
         etLocalDisplayName = findViewById(R.id.etLocalDisplayName)
@@ -333,6 +335,20 @@ class CompanionSettingsActivity : AppCompatActivity() {
             }
         }
 
+        switchRecordableOfferTts.setOnCheckedChangeListener { _, isChecked ->
+            if (ShiftStateStore.isRecordableOfferTtsEnabled(this) != isChecked) {
+                ShiftStateStore.setRecordableOfferTtsEnabled(this, isChecked)
+                // Said out loud so the driver can check a test recording without waiting for an offer
+                if (isChecked) {
+                    CarTtsManager.speak(
+                        this,
+                        getString(R.string.recordable_offer_tts_sample),
+                        ignoreUserToggle = true,
+                        isOffer = true,
+                    )
+                }
+            }
+        }
         switchOfferTts.setOnCheckedChangeListener { _, isChecked ->
             if (ShiftStateStore.isOfferTtsEnabled(this) != isChecked) {
                 ShiftStateStore.setOfferTtsEnabled(this, isChecked)
@@ -726,6 +742,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
         if (switchAutoSavePrivatePin.isChecked != autoSavePrivatePin) {
             switchAutoSavePrivatePin.isChecked = autoSavePrivatePin
         }
+        switchRecordableOfferTts.isChecked = ShiftStateStore.isRecordableOfferTtsEnabled(this)
         val offerTts = ShiftStateStore.isOfferTtsEnabled(this)
         if (switchOfferTts.isChecked != offerTts) {
             switchOfferTts.isChecked = offerTts
@@ -1376,6 +1393,11 @@ class CompanionSettingsActivity : AppCompatActivity() {
                     R.string.switch_offer_tts,
                     ShiftStateStore.isOfferTtsEnabled(this),
                 ) { switchOfferTts.isChecked = it }
+                addSwitch(
+                    R.string.switch_recordable_offer_tts,
+                    ShiftStateStore.isRecordableOfferTtsEnabled(this),
+                ) { switchRecordableOfferTts.isChecked = it }
+                addText(getString(R.string.recordable_offer_tts_note))
                 addSwitch(
                     R.string.switch_pin_approach_tts,
                     ShiftStateStore.isPinApproachTtsEnabled(this),

@@ -41,6 +41,7 @@ under **Shift → Shift Offer Log**. Crop out customer names, addresses, and pho
 - [ ] **Leave the offer on screen:** it does not repeat.
 - [ ] **Music or Google Maps playing:** the sound dips, then comes back.
 - [ ] **On a phone call:** nothing is spoken.
+- [ ] **Let screen recorders hear offers on:** start recording with internal audio, then turn the switch on. The sample is in the recording. Then try a real offer.
 - [ ] **Read new offers aloud off:** offers are silent, and pin notes still speak.
 - [ ] **Double-tap with Google Maps on:** goes gig app, Google Maps, GigCompanion, then your gig app. The icon always shows the next one.
 - [ ] **Double-tap with Google Maps off:** goes between your gig app and GigCompanion.
