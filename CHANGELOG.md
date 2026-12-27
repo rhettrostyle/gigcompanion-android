@@ -4,7 +4,10 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 
 ## [Unreleased]
 
+## [1.3.0-beta.37] (Build 37) — 2026-12-27
+
 ### Changed
+- **Build 37 (`versionCode = 37`, `versionName = "1.3.0"`):** Four offer colors, matching $/hr, learned store times, and better DoorDash store names.
 - **Four Offer Colors (`OfferEvaluator.kt`, `OfferOverlayMapper.kt`, `FloatingOfferOverlayManager.kt`, `AutoCompanionHelper.kt`):** Rainbow for S and A offers, green for B, yellow for C, and red for D and F. B offers now say ACCEPT instead of CAUTION, and must pay at least your minimum per mile. Offers below it are yellow, even when the hourly pay is good. Android Auto shows rainbow offers in green, because car screens allow one color.
 
 ### Fixed
