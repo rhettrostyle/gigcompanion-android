@@ -4,6 +4,10 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 
 ## [Unreleased]
 
+### Fixed
+- **Canceled Orders No Longer Lower Completion Rate (`OfferStateTracker.kt`):** Orders canceled by the customer, store, or app are removed without a penalty, including DoorDash's "is being canceled due to a customer issue" screen.
+- **Worry-Free & Missed Unassigns (`OfferStateTracker.kt`):** Recognizes DoorDash's long-wait "Worry-free unassign with no pay" option. Returning to the searching screen within a minute of "Confirm your unassign" now logs an unassign instead of a paid delivery.
+
 ## [1.3.0-beta.27] (Build 27) — 2026-12-27
 
 ### Changed

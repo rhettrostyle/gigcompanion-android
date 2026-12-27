@@ -72,6 +72,7 @@ class OfferStateTracker(
         val pickupConfirmedAtMs: Long? = null,
         val deliveryCompletedCueAtMs: Long? = null,
         val worryFreeUnassignSeen: Boolean = false,
+        val unassignConfirmScreenAtMs: Long? = null,
     )
 
     private data class RecordedCompletionWindow(
@@ -130,26 +131,21 @@ class OfferStateTracker(
             val activeAccepted = activeAcceptedByPlatform[platform]
             if (activeAccepted != null) {
                 val worryFreeSeen = activeAccepted.worryFreeUnassignSeen || hasWorryFreeUnassignCue(context)
-                if (hasUnassignConfirmation(context)) {
-                    activeAcceptedByPlatform.remove(platform)
-                    val dwellSec = computeStoreDwellSec(
-                        arrivedAtMs = activeAccepted.arrivedAtStoreAtMs,
-                        endAtMs = activeAccepted.pickupConfirmedAtMs ?: context.capturedAtMs,
-                    )
-                    val cleanOffer = activeAccepted.offer.copy(
-                        merchantName = ParserUtils.sanitizeMerchantName(activeAccepted.offer.merchantName),
-                    )
-                    return ResolvedOfferEvent(
-                        offer = cleanOffer,
-                        outcome = OfferOutcome.UNASSIGNED,
-                        resolvedAtMs = context.capturedAtMs,
-                        elapsedSinceSeenMs = (context.capturedAtMs - activeAccepted.acceptedAtMs).coerceAtLeast(0L),
-                        storeDwellSec = dwellSec,
-                        unassignPenalized = !worryFreeSeen,
+                // Orders canceled by the customer, store, or app never affect Completion Rate.
+                val canceled = hasCancellationConfirmation(context)
+                if (canceled || hasUnassignConfirmation(context)) {
+                    return resolveUnassigned(
+                        platform = platform,
+                        accepted = activeAccepted,
+                        atMs = context.capturedAtMs,
+                        penalized = !canceled && !worryFreeSeen,
                     )
                 }
 
                 var updatedAccepted = activeAccepted
+                if (hasUnassignConfirmScreen(context)) {
+                    updatedAccepted = updatedAccepted.copy(unassignConfirmScreenAtMs = context.capturedAtMs)
+                }
                 if (worryFreeSeen && !updatedAccepted.worryFreeUnassignSeen) {
                     updatedAccepted = updatedAccepted.copy(worryFreeUnassignSeen = true)
                 }
@@ -203,6 +199,10 @@ class OfferStateTracker(
                     if (isShiftActive && nextAccepted.arrivedAtStoreAtMs == null && hasArrivalCue(context)) {
                         nextAccepted = nextAccepted.copy(arrivedAtStoreAtMs = context.capturedAtMs)
                     }
+                    // Back on the trip after opening the unassign screen: the driver kept the order.
+                    if (nextAccepted.unassignConfirmScreenAtMs != null && !hasUnassignConfirmScreen(context)) {
+                        nextAccepted = nextAccepted.copy(unassignConfirmScreenAtMs = null)
+                    }
                     if (nextAccepted !== existingAccepted) {
                         activeAcceptedByPlatform[platform] = nextAccepted
                     }
@@ -214,7 +214,8 @@ class OfferStateTracker(
                 if (pendingResolved != null) {
                     pendingResolved
                 } else if (isShiftActive) {
-                    maybeReconcileActiveTripReturnedToIdle(platform, context.capturedAtMs)
+                    maybeResolveUnassignReturnedToIdle(platform, context.capturedAtMs)
+                        ?: maybeReconcileActiveTripReturnedToIdle(platform, context.capturedAtMs)
                 } else {
                     null
                 }
@@ -854,9 +855,59 @@ class OfferStateTracker(
         return PICKUP_CONFIRMED_CUES.any { cue -> joined.contains(cue) }
     }
 
+    private fun resolveUnassigned(
+        platform: GigPlatform,
+        accepted: AcceptedEntry,
+        atMs: Long,
+        penalized: Boolean,
+    ): ResolvedOfferEvent {
+        activeAcceptedByPlatform.remove(platform)
+        return ResolvedOfferEvent(
+            offer = accepted.offer.copy(
+                merchantName = ParserUtils.sanitizeMerchantName(accepted.offer.merchantName),
+            ),
+            outcome = OfferOutcome.UNASSIGNED,
+            resolvedAtMs = atMs,
+            elapsedSinceSeenMs = (atMs - accepted.acceptedAtMs).coerceAtLeast(0L),
+            storeDwellSec = computeStoreDwellSec(
+                arrivedAtMs = accepted.arrivedAtStoreAtMs,
+                endAtMs = accepted.pickupConfirmedAtMs ?: atMs,
+            ),
+            unassignPenalized = penalized,
+        )
+    }
+
     /**
-     * True only when a line states that the order was already unassigned or canceled. Help menus,
-     * buttons, and "are you sure" prompts that merely offer to unassign or cancel do not count.
+     * Landing on the searching screen right after "Confirm your unassign" means the unassign went
+     * through, even if its confirmation message was missed. Without this, the order would be
+     * logged as a paid delivery.
+     */
+    private fun maybeResolveUnassignReturnedToIdle(
+        platform: GigPlatform,
+        idleObservedAtMs: Long,
+    ): ResolvedOfferEvent? {
+        val accepted = activeAcceptedByPlatform[platform] ?: return null
+        val confirmScreenAtMs = accepted.unassignConfirmScreenAtMs ?: return null
+        if (accepted.deliveryCompletedCueAtMs != null) return null
+        if (idleObservedAtMs - confirmScreenAtMs !in 0L..UNASSIGN_TO_IDLE_WINDOW_MS) return null
+        return resolveUnassigned(
+            platform = platform,
+            accepted = accepted,
+            atMs = idleObservedAtMs,
+            penalized = !accepted.worryFreeUnassignSeen,
+        )
+    }
+
+    private fun hasUnassignConfirmScreen(context: ScreenReadContext): Boolean =
+        ParserUtils.collectLines(context).any { it.equals("confirm your unassign", ignoreCase = true) }
+
+    /** True only when a line states that the order was, or is being, canceled. */
+    private fun hasCancellationConfirmation(context: ScreenReadContext): Boolean =
+        ParserUtils.collectLines(context).any { CANCELLATION_CONFIRMATION_REGEX.matches(it) }
+
+    /**
+     * True only when a line states that the order was already unassigned. Help menus,
+     * buttons, and "are you sure" prompts that merely offer to unassign do not count.
      */
     private fun hasUnassignConfirmation(context: ScreenReadContext): Boolean =
         ParserUtils.collectLines(context).any { line ->
@@ -866,7 +917,7 @@ class OfferStateTracker(
     /** Only decides penalized vs. worry-free once an unassign is confirmed; never triggers one. */
     private fun hasWorryFreeUnassignCue(context: ScreenReadContext): Boolean {
         val joined = ParserUtils.collectLines(context).joinToString(" ").lowercase(Locale.US)
-        return joined.contains("worry-free unassign") || joined.contains("worry free unassign")
+        return WORRY_FREE_CUE_REGEX.containsMatchIn(joined)
     }
 
     private fun computeStoreDwellSec(arrivedAtMs: Long?, endAtMs: Long?): Int? {
@@ -923,6 +974,14 @@ class OfferStateTracker(
         const val COMPLETION_DEDUPE_WINDOW_MS = 120_000L
         const val MIN_IDLE_COMPLETION_ELAPSED_MS = 120_000L
         const val MAX_STORE_DWELL_SEC = 7_200
+        const val UNASSIGN_TO_IDLE_WINDOW_MS = 60_000L
+
+        // DoorDash renders "Worry-free" with different dash characters across screens.
+        private val WORRY_FREE_CUE_REGEX = Regex(
+            "worry[-\u2010-\u2015\\s]free unassign|" +
+                "completion rate (?:will not|won['\u2019]t) be affected",
+            RegexOption.IGNORE_CASE,
+        )
 
         private val ARRIVAL_CUES = listOf(
             "arrived at store",
@@ -938,10 +997,16 @@ class OfferStateTracker(
 
         // Matched against a whole line, so "Order canceled by store?" or "If your order was
         // canceled..." help copy never counts as a confirmation.
+        private val CANCELLATION_CONFIRMATION_REGEX = Regex(
+            "(?:(?:your|this|the) )?(?:order|delivery)(?: has been| was| is being| is)?(?: successfully)? " +
+                "cancell?ed(?: successfully)?(?: due to [^?]+)?(?:[.!].*)?",
+            RegexOption.IGNORE_CASE,
+        )
+
         private val UNASSIGN_CONFIRMATION_REGEXES = listOf(
             Regex(
                 "(?:(?:your|this|the) )?(?:order|delivery)(?: has been| was| is)?(?: successfully)? " +
-                    "(?:unassigned|cancell?ed)(?: successfully)?(?:[.!].*)?",
+                    "unassigned(?: successfully)?(?:[.!].*)?",
                 RegexOption.IGNORE_CASE,
             ),
             Regex(

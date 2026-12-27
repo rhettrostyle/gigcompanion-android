@@ -16,6 +16,9 @@
 
 - [x] **Auto-Detected Unassigns Update Completion Rate (Build 27):** Penalized unassigns lower it and worry-free ones never do; the calculation runs in the web cockpit (`applyNativeUnassignsToTierMap`).
 
+- [x] **Cancellation & Unassign Accuracy (needs next build):** Canceled orders never lower Completion Rate; DoorDash worry-free and confirm-unassign screens are recognized.
+- [ ] **Half pay on canceled orders:** Canceled orders are logged with $0; DoorDash can still pay half.
+
 ## Upcoming Milestones (v1.4+)
 - [ ] **On-Device Pre-Submission QA & Play Store Internal Track Launch:** Complete `cap-1`–`cap-7`, `pol-1`–`pol-4`, `core-3` 2+ hr recovery QA, Accessibility declaration video, and Play Console Data Safety submission.
 - [ ] **Internationalization & Multi-Region Parser Expansion:** Add `country_code`, `currency`, and `units` (`imperial`/`metric`) preferences to `AndroidOnboardingFlow` + `ShiftStateStore` and modular regional parsers (`skipthedishes`, `deliveroo`, `justeat`, `menulog`).
