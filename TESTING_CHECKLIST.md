@@ -13,7 +13,7 @@ under **Shift → Shift Offer Log**. Crop out customer names, addresses, and pho
 - [ ] Note your DoorDash Completion Rate.
 - [ ] Start a shift.
 
-## Test now (Build 29)
+## Test now (Build 30)
 
 - [ ] **Normal order:** accept one and deliver it. It shows once, with the right store and pay.
 - [ ] **Declined offer:** shows as `Declined` and adds no pay.
@@ -34,6 +34,20 @@ under **Shift → Shift Offer Log**. Crop out customer names, addresses, and pho
 - [ ] **Compare with DoorDash:** find the canceled order in your DoorDash earnings. Does its pay match?
 - [ ] **No double count:** the canceled order's pay shows only once in the Shift Offer Log.
 - [ ] **Canceled order with no pay:** shows `No pay` and adds nothing.
+
+## Setup and spoken offers (Build 30)
+
+- [ ] **New offer during a shift:** it is read aloud once, with the right pay and miles.
+- [ ] **Leave the offer on screen:** it does not repeat.
+- [ ] **Music or Google Maps playing:** the sound dips, then comes back.
+- [ ] **On a phone call:** nothing is spoken.
+- [ ] **Read new offers aloud off:** offers are silent, and pin notes still speak.
+- [ ] **Double-tap with Google Maps on:** goes gig app, Google Maps, GigCompanion, then your gig app. The icon always shows the next one.
+- [ ] **Double-tap with Google Maps off:** goes between your gig app and GigCompanion.
+- [ ] **Open each app yourself** (home screen or recent apps): the icon updates within about a second.
+- [ ] **Rerun native setup:** go through it, then skip it. Your settings, pins, and shifts are unchanged.
+- [ ] **Android Auto:** does GigCompanion show in your car? Note whether you installed it from the website or Google Play.
+- [ ] **Continue in app (last step):** opens the rest of the walkthrough in GigCompanion.
 
 ## Screenshots we need
 

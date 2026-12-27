@@ -296,9 +296,9 @@ object AndroidOnboardingFlow {
             step = step,
             title = "Ready to Drive",
             heading = "Android permissions ready",
-            body = "Head to your dashboard to set offer minimums, navigation mode, and your optional Leaderboard @handle — or review native Android settings anytime.",
+            body = "Head to your dashboard to set offer minimums, navigation mode, and your optional Leaderboard @handle — or walk through what each setting does.",
             primaryCta = "Done — Go to Dashboard",
-            secondaryCta = "Review Native Settings",
+            secondaryCta = "Explain My Settings",
         )
     }
 }

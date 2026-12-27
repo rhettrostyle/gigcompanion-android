@@ -109,6 +109,7 @@ class WelcomeLaunchAndNoBounceTest {
             "rowPermNotificationListener",
             "rowPermOverlayFallback",
             "btnRerunInitialSetup",
+            "btnRerunNativeSetup",
             "etLocalDisplayName",
             "tvAndroidAutoGmapsTip",
         )

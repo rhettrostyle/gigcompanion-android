@@ -83,6 +83,12 @@ class GigNotificationListenerService : NotificationListenerService() {
             return
         }
 
+        CapturedOfferAnnouncer.announce(
+            context = this,
+            offer = offer,
+            evaluation = evaluation,
+            isShiftActive = shiftSnapshot.isActive,
+        )
         val overlayState = OfferOverlayMapper.toOverlayState(
             offer = offer,
             evaluation = evaluation,

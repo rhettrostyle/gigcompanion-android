@@ -49,6 +49,10 @@ object GigCompanionBridge {
     const val EXTRA_QUICK_ACTION = "gc_quick_action"
     const val OPEN_MODE_PERMISSIONS = "permissions"
     const val OPEN_MODE_RERUN_SETUP = "rerun_setup"
+    const val OPEN_MODE_NATIVE_SETUP = "native_setup"
+
+    /** Opens the web half of the Native Setup walkthrough. Older web versions ignore the query. */
+    const val PWA_NATIVE_SETUP_URL = "https://thegigcompanion.app/?setup=native"
     const val FRAGMENT_LAT_KEY = "gc_lat"
     const val FRAGMENT_LNG_KEY = "gc_lng"
     const val FRAGMENT_ACC_KEY = "gc_acc"

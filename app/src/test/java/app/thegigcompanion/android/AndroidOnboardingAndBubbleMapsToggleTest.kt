@@ -11,6 +11,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class AndroidOnboardingAndBubbleMapsToggleTest {
 
@@ -153,7 +154,7 @@ class AndroidOnboardingAndBubbleMapsToggleTest {
 
         val copy = AndroidOnboardingFlow.copyFor(AndroidOnboardingStep.IN_APP_SETTINGS_HANDOFF)
         assertEquals("Done — Go to Dashboard", copy.primaryCta)
-        assertEquals("Review Native Settings", copy.secondaryCta)
+        assertEquals("Explain My Settings", copy.secondaryCta)
     }
 
     @Test
@@ -163,70 +164,106 @@ class AndroidOnboardingAndBubbleMapsToggleTest {
         assertEquals(NavigationMode.ANDROID_AUTO_EXTERNAL_MAPS, NavigationMode.fromWireValue("android_auto"))
     }
 
-    @Test
-    fun doubleTapToggleReturnsToGoogleMapsWhenEnabledAndComingFromMaps() {
-        var now = 10_000L
-        val controller = DoubleTapAppToggleController(clockMs = { now })
+    private val gig = "com.doordash.driverapp"
+    private val maps = FloatingBubblePositionPolicy.GOOGLE_MAPS_PACKAGE
+    private val companion = DoubleTapAppToggleController.GIGCOMPANION_PACKAGE
 
-        // Driver starts in DoorDash, then switches to Google Maps for navigation
-        controller.onForegroundPackageChanged("com.doordash.driverapp", true, now)
-        now += 2_000L
-        controller.onForegroundPackageChanged(FloatingBubblePositionPolicy.GOOGLE_MAPS_PACKAGE, true, now)
-        assertTrue(controller.lastExternalWasGoogleMaps)
-
-        // Double-tap from Google Maps opens GigCompanion
-        now += 2_000L
-        val openAction = controller.onDoubleTap(
-            currentForegroundPackage = FloatingBubblePositionPolicy.GOOGLE_MAPS_PACKAGE,
-            preferredPlatformName = "DoorDash",
-            nowMs = now,
-            googleMapsToggleEnabled = true,
-        )
-        assertEquals(DoubleTapToggleAction.OpenGigCompanion, openAction)
-
-        // Visual state inside GigCompanion shows Google Maps return badge
-        val visual = controller.resolveVisualState(
-            currentForegroundPackage = DoubleTapAppToggleController.GIGCOMPANION_PACKAGE,
-            preferredPlatformName = "DoorDash",
-            nowMs = now + 500L,
-            googleMapsToggleEnabled = true,
-        )
-        assertEquals(FloatingButtonVisualMode.RETURN_TO_GOOGLE_MAPS, visual.mode)
-        assertEquals(listOf(FloatingBubblePositionPolicy.GOOGLE_MAPS_PACKAGE), visual.targetGigAppCandidates)
-
-        // Double-tap inside GigCompanion returns straight to Google Maps
-        val returnAction = controller.onDoubleTap(
-            currentForegroundPackage = DoubleTapAppToggleController.GIGCOMPANION_PACKAGE,
-            preferredPlatformName = "DoorDash",
-            nowMs = now + 2_000L,
-            googleMapsToggleEnabled = true,
-        )
-        assertTrue(returnAction is DoubleTapToggleAction.OpenGoogleMaps)
+    /** Checks that the icon shows the same app the double-tap then opens. */
+    private fun tapAndCheckIcon(
+        controller: DoubleTapAppToggleController,
+        live: String?,
+        mapsOn: Boolean,
+        nowMs: Long,
+    ): FloatingButtonVisualMode {
+        val icon = controller.resolveVisualState(live, "DoorDash", nowMs, mapsOn)
+        val opened = when (val action = controller.onDoubleTap(live, "DoorDash", nowMs, mapsOn)) {
+            is DoubleTapToggleAction.OpenGigCompanion -> FloatingButtonVisualMode.GIGCOMPANION_DEFAULT
+            is DoubleTapToggleAction.OpenGoogleMaps -> {
+                controller.onGoogleMapsLaunched(nowMs)
+                FloatingButtonVisualMode.OPEN_GOOGLE_MAPS
+            }
+            is DoubleTapToggleAction.ReturnToGigApp -> {
+                assertEquals(gig, action.targetPackages.first())
+                controller.onGigAppLaunched(action.targetPackages.first(), nowMs)
+                FloatingButtonVisualMode.RETURN_TO_GIG_APP
+            }
+        }
+        assertEquals("icon must match the app that opens", opened, icon.mode)
+        return opened
     }
 
     @Test
-    fun doubleTapToggleStaysOnGigAppWhenGoogleMapsToggleDisabled() {
+    fun doubleTapCyclesGigAppMapsAndGigCompanionWithMatchingIcon() {
+        // live == null covers drivers without the Screen Reader
+        for (packages in listOf(listOf(gig, maps, companion), listOf(gig, maps, "com.android.chrome"), listOf(null, null, null))) {
+            var now = 10_000L
+            val controller = DoubleTapAppToggleController(clockMs = { now })
+            controller.onForegroundPackageChanged(gig, true, now)
+            repeat(2) {
+                now += 5_000L
+                assertEquals(FloatingButtonVisualMode.OPEN_GOOGLE_MAPS, tapAndCheckIcon(controller, packages[0], true, now))
+                now += 5_000L
+                assertEquals(FloatingButtonVisualMode.GIGCOMPANION_DEFAULT, tapAndCheckIcon(controller, packages[1], true, now))
+                now += 5_000L
+                assertEquals(FloatingButtonVisualMode.RETURN_TO_GIG_APP, tapAndCheckIcon(controller, packages[2], true, now))
+            }
+        }
+    }
+
+    @Test
+    fun doubleTapSkipsMapsWhenSwitchedOff() {
         var now = 20_000L
         val controller = DoubleTapAppToggleController(clockMs = { now })
+        controller.onForegroundPackageChanged(gig, true, now)
+        now += 5_000L
+        assertEquals(FloatingButtonVisualMode.GIGCOMPANION_DEFAULT, tapAndCheckIcon(controller, gig, false, now))
+        now += 5_000L
+        assertEquals(FloatingButtonVisualMode.RETURN_TO_GIG_APP, tapAndCheckIcon(controller, companion, false, now))
+        // Opened by hand, Maps still leads to GigCompanion
+        now += 5_000L
+        assertEquals(FloatingButtonVisualMode.GIGCOMPANION_DEFAULT, tapAndCheckIcon(controller, maps, false, now))
+    }
 
-        controller.onForegroundPackageChanged("com.doordash.driverapp", true, now)
-        now += 2_000L
-        controller.onForegroundPackageChanged(FloatingBubblePositionPolicy.GOOGLE_MAPS_PACKAGE, true, now)
-        now += 2_000L
-        controller.onDoubleTap(
-            currentForegroundPackage = FloatingBubblePositionPolicy.GOOGLE_MAPS_PACKAGE,
-            preferredPlatformName = "DoorDash",
-            nowMs = now,
-            googleMapsToggleEnabled = false,
+    @Test
+    fun iconFollowsAppsOpenedByHand() {
+        var now = 30_000L
+        val controller = DoubleTapAppToggleController(clockMs = { now })
+        val expected = listOf(
+            gig to FloatingButtonVisualMode.OPEN_GOOGLE_MAPS,
+            maps to FloatingButtonVisualMode.GIGCOMPANION_DEFAULT,
+            companion to FloatingButtonVisualMode.RETURN_TO_GIG_APP,
+            maps to FloatingButtonVisualMode.GIGCOMPANION_DEFAULT,
+            gig to FloatingButtonVisualMode.OPEN_GOOGLE_MAPS,
         )
+        for ((pkg, mode) in expected) {
+            now += 5_000L
+            controller.onForegroundPackageChanged(pkg, true, now)
+            assertEquals(pkg, mode, controller.resolveVisualState(pkg, null, now, true).mode)
+        }
+    }
 
-        val returnAction = controller.onDoubleTap(
-            currentForegroundPackage = DoubleTapAppToggleController.GIGCOMPANION_PACKAGE,
-            preferredPlatformName = "DoorDash",
-            nowMs = now + 2_000L,
-            googleMapsToggleEnabled = false,
-        )
-        assertTrue(returnAction is DoubleTapToggleAction.ReturnToGigApp)
+    @Test
+    fun iconIsRightWhileAndroidStillReportsThePreviousApp() {
+        var now = 40_000L
+        val controller = DoubleTapAppToggleController(clockMs = { now })
+        controller.onForegroundPackageChanged(gig, true, now)
+        now += 5_000L
+        assertEquals(FloatingButtonVisualMode.OPEN_GOOGLE_MAPS, tapAndCheckIcon(controller, gig, true, now))
+        // Maps is opening: the gig app is still reported and sends a last content change
+        now += 200L
+        assertTrue(controller.isSwitchSettling(now))
+        controller.onForegroundPackageChanged(gig, false, now)
+        assertEquals(FloatingButtonVisualMode.GIGCOMPANION_DEFAULT, tapAndCheckIcon(controller, gig, true, now))
+        now += 5_000L
+        assertFalse(controller.isSwitchSettling(now))
+    }
+
+    @Test
+    fun floatingButtonWatchesTheOpenAppWhileShowing() {
+        val path = "src/main/java/app/thegigcompanion/capture/overlay/FloatingQuickMenuManager.kt"
+        val source = listOf(File(path), File("app", path)).first { it.exists() }.readText()
+        assertTrue(source.contains("mainHandler.postDelayed(foregroundWatchRunnable"))
+        assertTrue(source.contains("mainHandler.removeCallbacks(foregroundWatchRunnable)"))
     }
 
     @Test

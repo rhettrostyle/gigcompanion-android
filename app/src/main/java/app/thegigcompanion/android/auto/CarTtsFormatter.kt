@@ -18,16 +18,15 @@ object CarTtsFormatter {
         return ignoreUserToggle || ttsEnabled
     }
 
-    fun formatOfferVerdict(offer: ActiveOfferSnapshot): String {
-        val grade = offer.gradeLetter.trim().uppercase(Locale.US)
-        val prefix = when (grade) {
+    private fun spokenGrade(gradeLetter: String, netPerHourUsd: Double): String =
+        when (gradeLetter.trim().uppercase(Locale.US)) {
             "S" -> "S-Tier offer"
             "A" -> "A-Tier offer"
             "B" -> "B-Tier offer"
             "C" -> "Caution offer"
             "D", "F" -> "Low value offer"
             else -> {
-                when (AutoCompanionHelper.resolveTierColorKey(null, offer.netPerHourUsd)) {
+                when (AutoCompanionHelper.resolveTierColorKey(null, netPerHourUsd)) {
                     TierColorKey.GREEN -> "High paying offer"
                     TierColorKey.YELLOW -> "Moderate offer"
                     TierColorKey.RED -> "Low value offer"
@@ -35,13 +34,37 @@ object CarTtsFormatter {
             }
         }
 
-        val netHrRounded = offer.netPerHourUsd.roundToInt()
-        val milesClean = offer.miles.coerceAtLeast(0.0)
-        val milesText = if (abs(milesClean - 1.0) < 0.05) {
+    private fun spokenMiles(miles: Double): String {
+        val milesClean = miles.coerceAtLeast(0.0)
+        return if (abs(milesClean - 1.0) < 0.05) {
             "1 mile"
         } else {
             String.format(Locale.US, "%.1f miles", milesClean)
         }
+    }
+
+    /** Spoken once when auto-capture reads a new offer. Leaves out anything it could not read. */
+    fun formatCapturedOffer(
+        platformName: String,
+        payoutUsd: Double,
+        miles: Double?,
+        netPerHourUsd: Double,
+        gradeLetter: String,
+    ): String {
+        val pay = String.format(Locale.US, "$%.2f", payoutUsd)
+        val distance = miles?.let { " for ${spokenMiles(it)}" }.orEmpty()
+        val hourly = netPerHourUsd.roundToInt()
+        val rate = if (hourly > 0) ", $$hourly per hour net" else ""
+        return cleanSpokenText(
+            "$platformName, $pay$distance. ${spokenGrade(gradeLetter, netPerHourUsd)}$rate.",
+            MAX_SPOKEN_CHARS,
+        )
+    }
+
+    fun formatOfferVerdict(offer: ActiveOfferSnapshot): String {
+        val prefix = spokenGrade(offer.gradeLetter, offer.netPerHourUsd)
+        val netHrRounded = offer.netPerHourUsd.roundToInt()
+        val milesText = spokenMiles(offer.miles)
 
         val sentence = String.format(
             Locale.US,

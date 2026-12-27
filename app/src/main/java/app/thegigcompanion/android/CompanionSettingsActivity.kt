@@ -16,6 +16,8 @@ import android.view.View
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -88,9 +90,11 @@ class CompanionSettingsActivity : AppCompatActivity() {
     private lateinit var btnTestVoiceBanner: MaterialButton
     private lateinit var btnSendFeedback: MaterialButton
     private lateinit var btnRerunInitialSetup: MaterialButton
+    private lateinit var btnRerunNativeSetup: MaterialButton
     private lateinit var switchAdvancedDebug: MaterialSwitch
     private lateinit var switchPromptOnGigAppOpen: MaterialSwitch
     private lateinit var switchAutoSavePrivatePin: MaterialSwitch
+    private lateinit var switchOfferTts: MaterialSwitch
     private lateinit var switchPinApproachTts: MaterialSwitch
     private lateinit var etLocalDisplayName: EditText
     private lateinit var btnSaveDisplayName: MaterialButton
@@ -116,6 +120,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
     private lateinit var switchBubbleMapsToggle: MaterialSwitch
 
     private var diagnosticsExpanded = false
+    private var nativeSetupDialog: AlertDialog? = null
     private var activeSetupSession: PermissionSetupSession? = null
     private var activeOnboardingSession: AndroidOnboardingSession? = null
     private var awaitingSettingsReturnForSetup = false
@@ -195,9 +200,11 @@ class CompanionSettingsActivity : AppCompatActivity() {
         btnTestVoiceBanner = findViewById(R.id.btnTestVoiceBanner)
         btnSendFeedback = findViewById(R.id.btnSendFeedback)
         btnRerunInitialSetup = findViewById(R.id.btnRerunInitialSetup)
+        btnRerunNativeSetup = findViewById(R.id.btnRerunNativeSetup)
         switchAdvancedDebug = findViewById(R.id.switchAdvancedDebug)
         switchPromptOnGigAppOpen = findViewById(R.id.switchPromptOnGigAppOpen)
         switchAutoSavePrivatePin = findViewById(R.id.switchAutoSavePrivatePin)
+        switchOfferTts = findViewById(R.id.switchOfferTts)
         switchPinApproachTts = findViewById(R.id.switchPinApproachTts)
         etLocalDisplayName = findViewById(R.id.etLocalDisplayName)
         btnSaveDisplayName = findViewById(R.id.btnSaveDisplayName)
@@ -290,6 +297,9 @@ class CompanionSettingsActivity : AppCompatActivity() {
         btnRerunInitialSetup.setOnClickListener {
             startRerunInitialSetup()
         }
+        btnRerunNativeSetup.setOnClickListener {
+            startNativeSetup()
+        }
 
         rowPermLocation.setOnClickListener {
             FeaturePermissionRegistry.findById(FeaturePermissionRegistry.ID_LOCATION)?.let {
@@ -321,6 +331,13 @@ class CompanionSettingsActivity : AppCompatActivity() {
                 ShiftStateStore.setAdvancedDebugMode(this, isChecked)
                 renderDebugAndVoiceControls()
                 renderAutoCaptureDiagnostics()
+            }
+        }
+
+        switchOfferTts.setOnCheckedChangeListener { _, isChecked ->
+            if (ShiftStateStore.isOfferTtsEnabled(this) != isChecked) {
+                ShiftStateStore.setOfferTtsEnabled(this, isChecked)
+                if (!isChecked) CarTtsManager.stop()
             }
         }
 
@@ -586,6 +603,11 @@ class CompanionSettingsActivity : AppCompatActivity() {
         }
     }
 
+    override fun onDestroy() {
+        nativeSetupDialog?.dismiss()
+        super.onDestroy()
+    }
+
     override fun onStop() {
         ShiftStateStore.unregisterListener(this, shiftPrefListener)
         super.onStop()
@@ -724,6 +746,10 @@ class CompanionSettingsActivity : AppCompatActivity() {
         if (switchAutoSavePrivatePin.isChecked != autoSavePrivatePin) {
             switchAutoSavePrivatePin.isChecked = autoSavePrivatePin
         }
+        val offerTts = ShiftStateStore.isOfferTtsEnabled(this)
+        if (switchOfferTts.isChecked != offerTts) {
+            switchOfferTts.isChecked = offerTts
+        }
         val pinApproachTts = ShiftStateStore.isPinApproachTtsEnabled(this)
         if (switchPinApproachTts.isChecked != pinApproachTts) {
             switchPinApproachTts.isChecked = pinApproachTts
@@ -851,6 +877,10 @@ class CompanionSettingsActivity : AppCompatActivity() {
                     modeParam == GigCompanionBridge.OPEN_MODE_RERUN_SETUP) -> {
                 focusPermissionsCard()
                 settingsScrollView.post { startRerunInitialSetup() }
+            }
+            GigCompanionBridge.isPermissionsUri(data.scheme, data.host) &&
+                modeParam == GigCompanionBridge.OPEN_MODE_NATIVE_SETUP -> {
+                settingsScrollView.post { startNativeSetup(startedFromWeb = true) }
             }
             GigCompanionBridge.isPermissionsUri(data.scheme, data.host) && !gateParam.isNullOrEmpty() -> {
                 focusPermissionsCard()
@@ -1211,7 +1241,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
                     }
                     .setNegativeButton(copy.secondaryCta) { dialog, _ ->
                         dialog.dismiss()
-                        activeOnboardingSession = null
+                        startNativeSetup()
                     }
                     .setOnCancelListener {
                         activeOnboardingSession = null
@@ -1219,6 +1249,160 @@ class CompanionSettingsActivity : AppCompatActivity() {
                     .show()
             }
         }
+    }
+
+    private fun startNativeSetup(startedFromWeb: Boolean = false) {
+        activeSetupSession = null
+        activeOnboardingSession = null
+        awaitingSettingsReturnForSetup = false
+        awaitingSettingsReturnForOnboarding = false
+        nativeSetupDialog?.dismiss()
+        showNativeSetupStep(NativeSetupSession(startedFromWeb = startedFromWeb))
+    }
+
+    private fun showNativeSetupStep(session: NativeSetupSession) {
+        val step = session.currentStep
+        val builder = MaterialAlertDialogBuilder(this)
+            .setTitle(
+                getString(
+                    R.string.native_setup_step_title,
+                    session.stepNumber,
+                    session.totalSteps,
+                    getString(step.titleRes),
+                ),
+            )
+            .setView(buildNativeSetupStepView(step))
+            .setPositiveButton(
+                if (session.isLast) R.string.native_setup_continue_in_app else R.string.native_setup_next,
+            ) { _, _ ->
+                if (session.isLast) finishNativeSetup(session) else showNativeSetupStep(session.next())
+            }
+            .setNeutralButton(R.string.native_setup_skip, null)
+        if (!session.isFirst) {
+            builder.setNegativeButton(R.string.native_setup_back) { _, _ ->
+                showNativeSetupStep(session.back())
+            }
+        }
+        nativeSetupDialog = builder.show()
+    }
+
+    private fun finishNativeSetup(session: NativeSetupSession) {
+        if (session.finishAction == NativeSetupFinishAction.OPEN_WEB_WALKTHROUGH) {
+            GigCompanionBridge.openTwa(
+                context = this,
+                uri = Uri.parse(GigCompanionBridge.PWA_NATIVE_SETUP_URL),
+                nativeFix = NativeLocationHelper.readCachedShiftFix(this),
+            )
+        }
+        finish()
+    }
+
+    /**
+     * Each control starts at the saved value and drives the matching control on this screen, so
+     * saving and permission prompts work exactly as they do outside the walkthrough.
+     */
+    private fun buildNativeSetupStepView(step: NativeSetupStep): View {
+        val density = resources.displayMetrics.density
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((24 * density).toInt(), (8 * density).toInt(), (24 * density).toInt(), 0)
+        }
+
+        fun addText(text: String) {
+            container.addView(
+                TextView(this).apply {
+                    this.text = text
+                    textSize = 14f
+                    setTextColor(ContextCompat.getColor(context, R.color.gc_text_primary))
+                    setPadding(0, 0, 0, (10 * density).toInt())
+                },
+            )
+        }
+
+        fun addSwitch(label: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
+            container.addView(
+                MaterialSwitch(this).apply {
+                    setText(label)
+                    textSize = 14f
+                    minimumHeight = (48 * density).toInt()
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    )
+                    isChecked = checked
+                    setOnCheckedChangeListener { _, isChecked -> onChange(isChecked) }
+                },
+            )
+        }
+
+        addText(getString(step.bodyRes))
+        when (step) {
+            NativeSetupStep.AUTO_CAPTURE -> {
+                val readerOn = AutoCaptureConsentManager.isAccessibilityServiceEnabled(this)
+                addText(
+                    getString(
+                        if (readerOn) R.string.native_setup_capture_on else R.string.native_setup_capture_off,
+                    ),
+                )
+                addSwitch(
+                    R.string.switch_prompt_on_gig_app_open,
+                    ShiftStateStore.isPromptShiftOnGigAppOpenEnabled(this),
+                ) { switchPromptOnGigAppOpen.isChecked = it }
+            }
+            NativeSetupStep.FLOATING_BUTTON -> {
+                addSwitch(
+                    R.string.native_setup_bubble_switch,
+                    ShiftStateStore.isBubbleMapsToggleEnabled(this),
+                ) { switchBubbleMapsToggle.isChecked = it }
+                if (!AutoCaptureConsentManager.isAccessibilityServiceEnabled(this)) {
+                    addText(getString(R.string.native_setup_bubble_reader_off))
+                }
+            }
+            NativeSetupStep.OFFER_CARD -> {
+                val saved = ShiftStateStore.getVehiclePreset(this)
+                val group = RadioGroup(this)
+                for (preset in SimpleVehiclePreset.entries) {
+                    group.addView(
+                        RadioButton(this).apply {
+                            id = View.generateViewId()
+                            text = preset.displayName
+                            textSize = 14f
+                            minimumHeight = (48 * density).toInt()
+                            isChecked = preset == saved
+                            setOnClickListener {
+                                if (ShiftStateStore.getVehiclePreset(context) != preset) {
+                                    selectVehiclePreset(preset)
+                                }
+                            }
+                        },
+                    )
+                }
+                container.addView(group)
+            }
+            NativeSetupStep.PRIVATE_PINS -> addSwitch(
+                R.string.switch_auto_save_private_pin,
+                ShiftStateStore.isAutoSavePrivatePinOnDropOffEnabled(this),
+            ) { switchAutoSavePrivatePin.isChecked = it }
+            NativeSetupStep.VOICE_ALERTS -> {
+                addSwitch(
+                    R.string.native_setup_voice_switch,
+                    ShiftStateStore.isTtsEnabled(this),
+                ) { if (ShiftStateStore.isTtsEnabled(this) != it) btnToggleTts.performClick() }
+                addSwitch(
+                    R.string.switch_offer_tts,
+                    ShiftStateStore.isOfferTtsEnabled(this),
+                ) { switchOfferTts.isChecked = it }
+                addSwitch(
+                    R.string.switch_pin_approach_tts,
+                    ShiftStateStore.isPinApproachTtsEnabled(this),
+                ) { switchPinApproachTts.isChecked = it }
+            }
+            NativeSetupStep.MAPS_AND_AUTO -> if (AndroidOnboardingFlow.isSideloadedBuild(this)) {
+                addText(getString(R.string.native_setup_maps_beta))
+            }
+            NativeSetupStep.APP_SETTINGS -> Unit
+        }
+        return ScrollView(this).apply { addView(container) }
     }
 
     private fun advanceSetupSessionAndShowNext() {

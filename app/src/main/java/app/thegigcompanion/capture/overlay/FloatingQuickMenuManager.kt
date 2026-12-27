@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.text.InputType
 import android.view.Choreographer
 import android.view.Gravity
@@ -90,6 +91,8 @@ object FloatingQuickMenuManager {
     private var lastOverlaySyncToTwaAtMs: Long = 0L
     private val doubleTapToggleController = DoubleTapAppToggleController()
     private val appIconCache = ConcurrentHashMap<String, Drawable>()
+    private var lastWatchedForegroundPkg: String? = null
+    private var lastRenderedVisual: FloatingButtonVisualState? = null
 
     val lastGigAppPackage: String?
         get() = doubleTapToggleController.lastGigAppPackage
@@ -159,6 +162,46 @@ object FloatingQuickMenuManager {
         return null
     }
 
+    /** Google Maps joins the double-tap order only when switched on and installed. */
+    private fun isGoogleMapsInCycle(context: Context): Boolean =
+        ShiftStateStore.isBubbleMapsToggleEnabled(context) &&
+            context.packageManager.getLaunchIntentForPackage(MultiAppLauncher.GOOGLE_MAPS_PACKAGE) != null
+
+    private fun resolveButtonVisual(context: Context, liveForegroundPkg: String?): FloatingButtonVisualState =
+        doubleTapToggleController.resolveVisualState(
+            currentForegroundPackage = liveForegroundPkg,
+            preferredPlatformName = ShiftStateStore.read(context).platform,
+            googleMapsToggleEnabled = isGoogleMapsInCycle(context),
+        )
+
+    /**
+     * Keeps the icon matched to the open app. The screen reader only gets events from gig apps, so
+     * opening Google Maps, GigCompanion, or the home screen by hand would otherwise leave an old
+     * icon. Reads only the name of the open app, never its content.
+     */
+    private val foregroundWatchRunnable = object : Runnable {
+        override fun run() {
+            if (iconView == null) return
+            mainHandler.postDelayed(this, FOREGROUND_WATCH_INTERVAL_MS)
+            val ctx = activeContext ?: return
+            // Our own menu or note box can look like the open app
+            if (isMenuExpanded || inlineModalView != null || isCapturingBugReport || isDraggingBubble) return
+            if (ctx.getSystemService(PowerManager::class.java)?.isInteractive == false) return
+            val live = GigScreenReaderService.getActiveInstance()?.getCurrentForegroundPackage()
+            val isTracked = live == DoubleTapAppToggleController.GIGCOMPANION_PACKAGE ||
+                live == MultiAppLauncher.GOOGLE_MAPS_PACKAGE ||
+                app.thegigcompanion.capture.GigPlatform.isAllowed(live)
+            if (isTracked && live != lastWatchedForegroundPkg && !doubleTapToggleController.isSwitchSettling()) {
+                doubleTapToggleController.onForegroundPackageChanged(live)
+                lastWatchedForegroundPkg = live
+                refreshFloatingButtonIconInternal()
+                return
+            }
+            if (!isTracked) lastWatchedForegroundPkg = live
+            if (resolveButtonVisual(ctx, live) != lastRenderedVisual) refreshFloatingButtonIconInternal()
+        }
+    }
+
     fun refreshFloatingButtonIcon() {
         if (iconView == null) return
         mainHandler.post {
@@ -172,19 +215,14 @@ object FloatingQuickMenuManager {
         val img = iconImageView ?: return
         val density = ctx.resources.displayMetrics.density
         doubleTapToggleController.hydrateRecentGigApps(ShiftStateStore.getRecentGigAppPackages(ctx))
-        val preferredPlatform = ShiftStateStore.read(ctx).platform
         val liveForegroundPkg = GigScreenReaderService.getActiveInstance()?.getCurrentForegroundPackage()
-        val bubbleMapsToggleEnabled = ShiftStateStore.isBubbleMapsToggleEnabled(ctx)
-        val visual = doubleTapToggleController.resolveVisualState(
-            currentForegroundPackage = liveForegroundPkg,
-            preferredPlatformName = preferredPlatform,
-            googleMapsToggleEnabled = bubbleMapsToggleEnabled,
-        )
+        val visual = resolveButtonVisual(ctx, liveForegroundPkg)
+        lastRenderedVisual = visual
 
         container.contentDescription = visual.contentDescription
 
         if (visual.mode == FloatingButtonVisualMode.RETURN_TO_GIG_APP ||
-            visual.mode == FloatingButtonVisualMode.RETURN_TO_GOOGLE_MAPS
+            visual.mode == FloatingButtonVisualMode.OPEN_GOOGLE_MAPS
         ) {
             val dynamicIcon = resolveDynamicGigAppIcon(ctx, visual.targetGigAppCandidates)
             if (dynamicIcon != null) {
@@ -197,7 +235,7 @@ object FloatingQuickMenuManager {
                 img.scaleType = ImageView.ScaleType.FIT_CENTER
                 img.setImageResource(R.drawable.ic_return_gig_app)
             }
-            val ringColor = if (visual.mode == FloatingButtonVisualMode.RETURN_TO_GOOGLE_MAPS) {
+            val ringColor = if (visual.mode == FloatingButtonVisualMode.OPEN_GOOGLE_MAPS) {
                 0xFF34D399.toInt()
             } else {
                 0xFF38BDF8.toInt()
@@ -414,12 +452,11 @@ object FloatingQuickMenuManager {
         doubleTapToggleController.hydrateRecentGigApps(ShiftStateStore.getRecentGigAppPackages(context))
         val preferredPlatform = ShiftStateStore.read(context).platform
         val liveForegroundPkg = GigScreenReaderService.getActiveInstance()?.getCurrentForegroundPackage()
-        val bubbleMapsToggleEnabled = ShiftStateStore.isBubbleMapsToggleEnabled(context)
         when (
             val action = doubleTapToggleController.onDoubleTap(
                 currentForegroundPackage = liveForegroundPkg,
                 preferredPlatformName = preferredPlatform,
-                googleMapsToggleEnabled = bubbleMapsToggleEnabled,
+                googleMapsToggleEnabled = isGoogleMapsInCycle(context),
             )
         ) {
             is DoubleTapToggleAction.OpenGigCompanion -> {
@@ -438,7 +475,8 @@ object FloatingQuickMenuManager {
             is DoubleTapToggleAction.OpenGoogleMaps -> {
                 val launched = MultiAppLauncher.launchGoogleMaps(context)
                 if (!launched) {
-                    doubleTapToggleController.onGigCompanionForegrounded()
+                    // Still in the gig app
+                    doubleTapToggleController.onForegroundPackageChanged(doubleTapToggleController.lastGigAppPackage)
                     refreshFloatingButtonIconInternal()
                     Toast.makeText(
                         context,
@@ -525,6 +563,8 @@ object FloatingQuickMenuManager {
             iconView = bubble
             iconParams = params
             refreshFloatingButtonIconInternal()
+            mainHandler.removeCallbacks(foregroundWatchRunnable)
+            mainHandler.postDelayed(foregroundWatchRunnable, FOREGROUND_WATCH_INTERVAL_MS)
         } catch (_: Exception) {
             dismissInternal()
         }
@@ -2094,6 +2134,9 @@ object FloatingQuickMenuManager {
     }
 
     private fun dismissInternal() {
+        mainHandler.removeCallbacks(foregroundWatchRunnable)
+        lastWatchedForegroundPkg = null
+        lastRenderedVisual = null
         isCapturingBugReport = false
         isDraggingBubble = false
         FloatingOfferOverlayManager.setTemporarilyHidden(false)
@@ -2120,6 +2163,7 @@ object FloatingQuickMenuManager {
         }
     }
 
+    private const val FOREGROUND_WATCH_INTERVAL_MS = 750L
     private const val SCREENSHOT_FRAME_SETTLE_MS = 60L
     private const val OVERLAY_SYNC_COOLDOWN_MS = 2_000L
 }

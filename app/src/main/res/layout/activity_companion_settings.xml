@@ -359,6 +359,37 @@
                     app:cornerRadius="10dp"
                     app:strokeColor="@color/gc_emerald" />
 
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:text="@string/cta_rerun_initial_setup_note"
+                    android:textColor="@color/gc_text_muted"
+                    android:textSize="11sp" />
+
+                <!-- Explains the in-app switches below; never resets them -->
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnRerunNativeSetup"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="12dp"
+                    android:text="@string/cta_rerun_native_setup"
+                    android:textAllCaps="false"
+                    android:textColor="@color/gc_emerald"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    app:cornerRadius="10dp"
+                    app:strokeColor="@color/gc_emerald" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:text="@string/cta_rerun_native_setup_note"
+                    android:textColor="@color/gc_text_muted"
+                    android:textSize="11sp" />
+
                 <!-- Collapsible Auto-Capture Diagnostics (Debug builds or Advanced / Debug mode only) -->
                 <LinearLayout
                     android:id="@+id/autoCaptureDiagnosticsContainer"
@@ -483,7 +514,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Toggle to Google Maps while navigating"
+                            android:text="@string/bubble_maps_title"
                             android:textColor="@color/gc_text_primary"
                             android:textSize="13sp"
                             android:textStyle="bold" />
@@ -491,7 +522,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Double-tap the floating bubble or tap Maps in Quick Actions to jump back to Google Maps"
+                            android:text="@string/bubble_maps_note"
                             android:textColor="@color/gc_text_muted"
                             android:textSize="11sp" />
                     </LinearLayout>
@@ -686,6 +717,17 @@
                         app:backgroundTint="@color/gc_emerald"
                         app:cornerRadius="10dp" />
                 </LinearLayout>
+
+                <!-- Reads each captured offer aloud once during a shift -->
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchOfferTts"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:checked="true"
+                    android:text="@string/switch_offer_tts"
+                    android:textColor="@color/gc_text_primary"
+                    android:textSize="13sp" />
 
                 <!-- Optional Pin-Approach Spoken Note Read-Out (TTS) Toggle -->
                 <com.google.android.material.materialswitch.MaterialSwitch

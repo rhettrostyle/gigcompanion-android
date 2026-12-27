@@ -29,7 +29,7 @@ Native Android Kotlin companion for **GigCompanion** ([thegigcompanion.app](http
 - **Permanent Onboarding Sync Rule:** Whenever a new feature requires an **OS permission**, **navigation / Android Auto setting**, or **initial user preference**, the first-time onboarding / initial setup flow (`app/src/main/java/app/thegigcompanion/android/AndroidOnboardingFlow.kt` + `FeaturePermissionRegistry.DEFAULT_SPECS` and the web `OnboardingWizard.tsx`) **MUST be updated in the same PR**.
 - Adding a new `FeaturePermissionSpec` to `DEFAULT_SPECS` automatically surfaces it in:
   1. **In-App & Native Settings** (`SettingsDrawer` → **Auto-Capture & Permissions** → `gigcompanion://gc-permissions` → `CompanionSettingsActivity` live ON/OFF controls), and
-  2. **Rerun Initial Setup** (`gigcompanion://gc-rerun-setup` & native `Rerun Initial Setup` button), which clears prior `dismissed` flags and walks through the 5-step `AndroidOnboardingFlow` (`RESTRICTED_SETTINGS` [sideloaded Android 13+ only] → `OVERLAY_AND_ACCESSIBILITY` → `LOCATION_AND_BATTERY` → `NAVIGATION_AND_ANDROID_AUTO` → `IN_APP_SETTINGS_HANDOFF`) while keeping manual Offer Check and Doorstep Pins 100% functional if skipped.
+  2. **Rerun Initial Setup** (`gigcompanion://gc-rerun-setup` & native `Rerun phone setup` button), which clears prior `dismissed` flags and walks through the 4-step `AndroidOnboardingFlow` (`RESTRICTED_SETTINGS` [sideloaded Android 13+ only] → `OVERLAY_AND_ACCESSIBILITY` → `LOCATION_AND_BATTERY` → `IN_APP_SETTINGS_HANDOFF`) while keeping manual Offer Check and Doorstep Pins 100% functional if skipped.
 
 ## Prerequisites & Mandatory Build / Deploy Command
 - **JDK 21** (for Gradle 8.13; Java 17 bytecode target) and **Android SDK Platform 36** (`local.properties` sets `sdk.dir`).
@@ -52,7 +52,7 @@ Native Android Kotlin companion for **GigCompanion** ([thegigcompanion.app](http
   ```bash
   adb install -r app/build/outputs/apk/debug/app-debug.apk
   ```
-- Test Android Auto on Google's **Desktop Head Unit (DHU)** or on-device via **Android Auto -> Settings -> tap Version 10x -> Developer Settings -> Unknown sources**.
+- Test Android Auto on Google's **Desktop Head Unit (DHU)**. In a real car, install from Google Play (Internal Testing or Internal App Sharing): the **Unknown sources** option [does not apply](https://developer.android.com/training/cars/testing) to Car App Library apps like this one.
 
 ## Pairing With the Web / Cloudflare Worker Repo (`~/gigcompanion`)
 1. **Digital Asset Links:** Keep the signing keystore's SHA-256 fingerprint synced with `ANDROID_SHA256_CERT_FINGERPRINTS` in `~/gigcompanion/wrangler.jsonc` and `~/gigcompanion/web/public/.well-known/assetlinks.json`.

@@ -127,11 +127,13 @@ object ShiftStateStore {
     const val DEFAULT_ADVANCED_DEBUG_MODE = false
     const val DEFAULT_PROMPT_SHIFT_ON_GIG_APP_OPEN = false
     const val DEFAULT_PIN_APPROACH_TTS_ENABLED = true
+    const val DEFAULT_OFFER_TTS_ENABLED = true
     const val DEFAULT_AUTO_SAVE_PRIVATE_PIN_ON_DROP_OFF = false
 
     private const val KEY_FIX_COUNT = "fix_count"
     private const val KEY_TTS_ENABLED = "tts_enabled"
     private const val KEY_PIN_APPROACH_TTS_ENABLED = "pin_approach_tts_enabled"
+    private const val KEY_OFFER_TTS_ENABLED = "offer_tts_enabled"
     private const val KEY_AUTO_SAVE_PRIVATE_PIN_ON_DROP_OFF = "auto_save_private_pin_on_drop_off"
     private const val KEY_ADVANCED_DEBUG_MODE = "advanced_debug_mode"
     private const val KEY_PROMPT_SHIFT_ON_GIG_APP_OPEN = "prompt_shift_on_gig_app_open"
@@ -504,6 +506,17 @@ object ShiftStateStore {
     fun toggleTtsEnabled(context: Context): Boolean {
         val next = !isTtsEnabled(context)
         return setTtsEnabled(context, next)
+    }
+
+    fun isOfferTtsEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_OFFER_TTS_ENABLED, DEFAULT_OFFER_TTS_ENABLED)
+
+    @Synchronized
+    fun setOfferTtsEnabled(context: Context, enabled: Boolean): Boolean {
+        prefs(context).edit()
+            .putBoolean(KEY_OFFER_TTS_ENABLED, enabled)
+            .apply()
+        return enabled
     }
 
     fun isPinApproachTtsEnabled(context: Context): Boolean =

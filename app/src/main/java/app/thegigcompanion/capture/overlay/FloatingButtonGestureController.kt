@@ -5,10 +5,8 @@ import java.util.Locale
 import kotlin.math.abs
 
 /**
- * Outcome of double-tapping the floating shortcut button:
- * - [OpenGigCompanion]: bring `MainActivity` to the foreground when outside GigCompanion.
- * - [ReturnToGigApp]: launch the previously active gig app (or most recently used / enabled fallback)
- *   when inside GigCompanion.
+ * The app a double-tap opens next. The order is gig app -> Google Maps (when switched on) ->
+ * GigCompanion -> gig app. Any other app goes to GigCompanion.
  */
 sealed class DoubleTapToggleAction {
     data object OpenGigCompanion : DoubleTapToggleAction()
@@ -21,7 +19,7 @@ sealed class DoubleTapToggleAction {
 enum class FloatingButtonVisualMode {
     GIGCOMPANION_DEFAULT,
     RETURN_TO_GIG_APP,
-    RETURN_TO_GOOGLE_MAPS,
+    OPEN_GOOGLE_MAPS,
 }
 
 data class FloatingButtonVisualState(
@@ -31,6 +29,7 @@ data class FloatingButtonVisualState(
 )
 
 private enum class ToggleDirection {
+    OPEN_GOOGLE_MAPS,
     OPEN_GIG_COMPANION,
     RETURN_TO_GIG_APP,
 }
@@ -138,10 +137,6 @@ class DoubleTapAppToggleController(
     @Volatile
     private var preToggleForegroundPackage: String? = null
 
-    @Volatile
-    var lastExternalWasGoogleMaps: Boolean = false
-        private set
-
     @Synchronized
     fun getRecentGigAppPackages(): List<String> = recentGigApps.toList()
 
@@ -201,7 +196,11 @@ class DoubleTapAppToggleController(
                 return
             }
             recordGigAppMru(normalized)
-            lastExternalWasGoogleMaps = false
+            // Trailing content change from the gig app while Google Maps is coming up
+            val withinOpenMapsGrace = !isWindowStateChanged &&
+                lastToggleTarget == ToggleDirection.OPEN_GOOGLE_MAPS &&
+                (nowMs - lastToggleAtMs) in 0L until TRANSITION_GRACE_MS
+            if (withinOpenMapsGrace) return
             isGigCompanionSessionForeground = false
             currentForegroundPackage = normalized
             if (lastToggleTarget == ToggleDirection.RETURN_TO_GIG_APP && isWindowStateChanged) {
@@ -223,13 +222,6 @@ class DoubleTapAppToggleController(
         if (isWindowStateChanged || !isGigCompanionSessionForeground) {
             isGigCompanionSessionForeground = false
             currentForegroundPackage = normalized
-            lastExternalWasGoogleMaps = normalized.equals(
-                FloatingBubblePositionPolicy.GOOGLE_MAPS_PACKAGE,
-                ignoreCase = true,
-            )
-            if (lastExternalWasGoogleMaps && lastToggleTarget == ToggleDirection.RETURN_TO_GIG_APP && isWindowStateChanged) {
-                lastToggleTarget = null
-            }
         }
     }
 
@@ -250,7 +242,6 @@ class DoubleTapAppToggleController(
             recordGigAppMru(normalized)
             currentForegroundPackage = normalized
         }
-        lastExternalWasGoogleMaps = false
         isGigCompanionSessionForeground = false
         lastToggleTarget = ToggleDirection.RETURN_TO_GIG_APP
         lastToggleAtMs = nowMs
@@ -258,10 +249,9 @@ class DoubleTapAppToggleController(
 
     @Synchronized
     fun onGoogleMapsLaunched(nowMs: Long = clockMs()) {
-        lastExternalWasGoogleMaps = true
         currentForegroundPackage = FloatingBubblePositionPolicy.GOOGLE_MAPS_PACKAGE
         isGigCompanionSessionForeground = false
-        lastToggleTarget = ToggleDirection.RETURN_TO_GIG_APP
+        lastToggleTarget = ToggleDirection.OPEN_GOOGLE_MAPS
         lastToggleAtMs = nowMs
     }
 
@@ -340,34 +330,67 @@ class DoubleTapAppToggleController(
         return ordered.toList()
     }
 
+    /** True while an app switch is settling and Android may still report the previous app. */
+    @Synchronized
+    fun isSwitchSettling(nowMs: Long = clockMs()): Boolean =
+        (nowMs - maxOf(lastToggleAtMs, lastTransitionToGigCompanionAtMs)) in 0L until TRANSITION_GRACE_MS
+
+    /**
+     * The one rule for where a double-tap goes. The icon and the double-tap both use it, so the
+     * icon always shows the app that opens next.
+     */
+    @Synchronized
+    fun resolveNextAction(
+        currentForegroundPackage: String?,
+        preferredPlatformName: String? = null,
+        nowMs: Long = clockMs(),
+        googleMapsToggleEnabled: Boolean = false,
+    ): DoubleTapToggleAction {
+        val live = currentForegroundPackage?.trim()?.ifEmpty { null }
+        if (isGigCompanionInForeground(live, nowMs)) {
+            return DoubleTapToggleAction.ReturnToGigApp(resolveReturnTargetPackages(preferredPlatformName))
+        }
+        val liveIsStale = live != null &&
+            live == preToggleForegroundPackage &&
+            lastToggleTarget != null &&
+            (nowMs - lastToggleAtMs) in 0L until RAPID_TOGGLE_GRACE_MS
+        val foreground = if (live == null || liveIsStale) this.currentForegroundPackage else live
+        return if (googleMapsToggleEnabled && isKnownGigApp(foreground)) {
+            DoubleTapToggleAction.OpenGoogleMaps()
+        } else {
+            DoubleTapToggleAction.OpenGigCompanion
+        }
+    }
+
     @Synchronized
     fun resolveVisualState(
         currentForegroundPackage: String? = null,
         preferredPlatformName: String? = null,
         nowMs: Long = clockMs(),
         googleMapsToggleEnabled: Boolean = false,
-    ): FloatingButtonVisualState {
-        return if (isGigCompanionInForeground(currentForegroundPackage, nowMs)) {
-            if (googleMapsToggleEnabled && lastExternalWasGoogleMaps) {
-                FloatingButtonVisualState(
-                    mode = FloatingButtonVisualMode.RETURN_TO_GOOGLE_MAPS,
-                    targetGigAppCandidates = listOf(FloatingBubblePositionPolicy.GOOGLE_MAPS_PACKAGE),
-                    contentDescription = CD_RETURN_TO_GOOGLE_MAPS,
-                )
-            } else {
-                FloatingButtonVisualState(
-                    mode = FloatingButtonVisualMode.RETURN_TO_GIG_APP,
-                    targetGigAppCandidates = resolveReturnTargetPackages(preferredPlatformName),
-                    contentDescription = CD_RETURN_TO_GIG_APP,
-                )
-            }
-        } else {
-            FloatingButtonVisualState(
-                mode = FloatingButtonVisualMode.GIGCOMPANION_DEFAULT,
-                targetGigAppCandidates = emptyList(),
-                contentDescription = CD_GIGCOMPANION_QUICK_ACTIONS,
-            )
-        }
+    ): FloatingButtonVisualState = when (
+        val next = resolveNextAction(
+            currentForegroundPackage,
+            preferredPlatformName,
+            nowMs,
+            googleMapsToggleEnabled,
+        )
+    ) {
+        is DoubleTapToggleAction.ReturnToGigApp -> FloatingButtonVisualState(
+            mode = FloatingButtonVisualMode.RETURN_TO_GIG_APP,
+            targetGigAppCandidates = next.targetPackages,
+            contentDescription = CD_RETURN_TO_GIG_APP,
+        )
+        is DoubleTapToggleAction.OpenGoogleMaps -> FloatingButtonVisualState(
+            mode = FloatingButtonVisualMode.OPEN_GOOGLE_MAPS,
+            targetGigAppCandidates = listOf(next.packageName),
+            contentDescription = CD_OPEN_GOOGLE_MAPS,
+        )
+        is DoubleTapToggleAction.OpenGigCompanion -> FloatingButtonVisualState(
+            mode = FloatingButtonVisualMode.GIGCOMPANION_DEFAULT,
+            targetGigAppCandidates = emptyList(),
+            contentDescription = CD_GIGCOMPANION_QUICK_ACTIONS,
+        )
     }
 
     @Synchronized
@@ -377,34 +400,29 @@ class DoubleTapAppToggleController(
         nowMs: Long = clockMs(),
         googleMapsToggleEnabled: Boolean = false,
     ): DoubleTapToggleAction {
-        val normalized = currentForegroundPackage?.trim()?.ifEmpty { null }
-        if (isGigCompanionInForeground(normalized, nowMs)) {
-            preToggleForegroundPackage = normalized
-            lastToggleTarget = ToggleDirection.RETURN_TO_GIG_APP
-            lastToggleAtMs = nowMs
-            isGigCompanionSessionForeground = false
-            if (googleMapsToggleEnabled && lastExternalWasGoogleMaps) {
-                return DoubleTapToggleAction.OpenGoogleMaps()
+        val live = currentForegroundPackage?.trim()?.ifEmpty { null }
+        val action = resolveNextAction(live, preferredPlatformName, nowMs, googleMapsToggleEnabled)
+        when (action) {
+            is DoubleTapToggleAction.ReturnToGigApp -> {
+                isGigCompanionSessionForeground = false
+                lastToggleTarget = ToggleDirection.RETURN_TO_GIG_APP
             }
-            val targets = resolveReturnTargetPackages(preferredPlatformName)
-            return DoubleTapToggleAction.ReturnToGigApp(targets)
-        }
-
-        if (normalized != null && normalized != gigCompanionPackage) {
-            if (normalized.equals(FloatingBubblePositionPolicy.GOOGLE_MAPS_PACKAGE, ignoreCase = true)) {
-                lastExternalWasGoogleMaps = true
-            } else if (isKnownGigApp(normalized)) {
-                recordGigAppMru(normalized)
-                lastExternalWasGoogleMaps = false
+            is DoubleTapToggleAction.OpenGoogleMaps -> {
+                if (live != null && isKnownGigApp(live)) recordGigAppMru(live)
+                this.currentForegroundPackage = action.packageName
+                lastToggleTarget = ToggleDirection.OPEN_GOOGLE_MAPS
+            }
+            is DoubleTapToggleAction.OpenGigCompanion -> {
+                if (live != null && isKnownGigApp(live)) recordGigAppMru(live)
+                isGigCompanionSessionForeground = true
+                this.currentForegroundPackage = gigCompanionPackage
+                lastToggleTarget = ToggleDirection.OPEN_GIG_COMPANION
+                lastTransitionToGigCompanionAtMs = nowMs
             }
         }
-        preToggleForegroundPackage = normalized
-        lastToggleTarget = ToggleDirection.OPEN_GIG_COMPANION
+        preToggleForegroundPackage = live
         lastToggleAtMs = nowMs
-        lastTransitionToGigCompanionAtMs = nowMs
-        isGigCompanionSessionForeground = true
-        this.currentForegroundPackage = gigCompanionPackage
-        return DoubleTapToggleAction.OpenGigCompanion
+        return action
     }
 
     @Synchronized
@@ -413,7 +431,6 @@ class DoubleTapAppToggleController(
         lastGigAppPackage = null
         currentForegroundPackage = null
         isGigCompanionSessionForeground = false
-        lastExternalWasGoogleMaps = false
         lastToggleTarget = null
         lastToggleAtMs = 0L
         lastTransitionToGigCompanionAtMs = 0L
@@ -429,7 +446,7 @@ class DoubleTapAppToggleController(
         const val NO_GOOGLE_MAPS_TOAST = "Google Maps not found on this device"
         const val CD_GIGCOMPANION_QUICK_ACTIONS = "GigCompanion quick actions"
         const val CD_RETURN_TO_GIG_APP = "Double-tap to return to previous gig app"
-        const val CD_RETURN_TO_GOOGLE_MAPS = "Double-tap to return to Google Maps"
+        const val CD_OPEN_GOOGLE_MAPS = "Double-tap to open Google Maps"
         const val TRANSITION_GRACE_MS = 1_500L
         const val RAPID_TOGGLE_GRACE_MS = 1_200L
         private const val MAX_MRU_APPS = 8

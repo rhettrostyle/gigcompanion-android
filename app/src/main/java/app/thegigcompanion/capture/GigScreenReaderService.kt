@@ -410,6 +410,12 @@ class GigScreenReaderService : AccessibilityService() {
                 )
                 val parseReason = AutoCaptureDiagnostics.formatOfferParseReason(activeOffer)
                 if (evaluation != null) {
+                    CapturedOfferAnnouncer.announce(
+                        context = this,
+                        offer = activeOffer,
+                        evaluation = evaluation,
+                        isShiftActive = shiftSnapshot.isActive,
+                    )
                     val overlayState = OfferOverlayMapper.toOverlayState(
                         offer = activeOffer,
                         evaluation = evaluation,
