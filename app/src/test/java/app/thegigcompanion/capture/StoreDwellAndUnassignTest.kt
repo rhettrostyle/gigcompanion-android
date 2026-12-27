@@ -4,6 +4,7 @@ import app.thegigcompanion.android.location.BridgedOrderCompletionAction
 import app.thegigcompanion.android.location.PendingAcceptedOfferAction
 import app.thegigcompanion.android.location.ShiftPendingActionsStore
 import app.thegigcompanion.android.location.ShiftSnapshot
+import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.android.location.SimpleVehiclePreset
 import app.thegigcompanion.android.twa.GigCompanionBridge
 import app.thegigcompanion.capture.parsers.DoorDashParser
@@ -358,5 +359,46 @@ class StoreDwellAndUnassignTest {
         assertEquals("unassigned_worry_free", parsedOffers.first().status)
         assertEquals(660, parsedOffers.first().storeDwellSec)
         assertFalse(parsedOffers.first().merchantName.isNullOrBlank())
+    }
+
+    /** Accept, then unassign through the real tracker, and return the action sent to the web cockpit. */
+    private fun autoDetectUnassign(vararg helpScreen: String): PendingAcceptedOfferAction {
+        val tracker = newTracker()
+        fun read(atMs: Long, vararg texts: String) = tracker.onScreenRead(
+            ScreenReadContext(
+                packageName = "com.doordash.driverapp",
+                capturedAtMs = atMs,
+                visibleTexts = texts.toList(),
+            ),
+            isShiftActive = true,
+        )
+        read(1_000_000L, "Popeyes", "$9.50", "3.2 mi", "Accept", "Decline")
+        assertEquals(OfferOutcome.ACCEPTED, read(1_005_000L, "Head to Popeyes", "Directions")?.outcome)
+        if (helpScreen.isNotEmpty()) read(1_100_000L, *helpScreen)
+        val event = read(1_120_000L, "Order unassigned")
+        assertEquals(OfferOutcome.UNASSIGNED, event?.outcome)
+        return ShiftStateStore.buildUnassignedOfferAction(
+            offer = event!!.offer,
+            shiftId = "shift_1",
+            unassignedAtMs = event.resolvedAtMs,
+            penalized = event.unassignPenalized ?: true,
+            storeDwellSec = event.storeDwellSec,
+        )
+    }
+
+    @Test
+    fun autoDetectedUnassign_isSentAsPenalizedSoCompletionRateUpdates() {
+        val action = autoDetectUnassign()
+        assertEquals("unassigned", action.status)
+        assertEquals("DoorDash", action.platform)
+        // The web cockpit only counts native orders, recognized by this ID prefix
+        assertTrue(action.id.startsWith("ord_nat_"))
+    }
+
+    @Test
+    fun autoDetectedWorryFreeUnassign_isSentAsWorryFreeSoCompletionRateIsUnchanged() {
+        val action = autoDetectUnassign("Worry-free unassign", "Continue")
+        assertEquals("unassigned_worry_free", action.status)
+        assertTrue(action.id.startsWith("ord_nat_"))
     }
 }

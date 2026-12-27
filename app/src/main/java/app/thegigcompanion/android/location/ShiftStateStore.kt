@@ -972,30 +972,49 @@ object ShiftStateStore {
                 .apply()
         }
 
-        val stableKey = OfferOverlayMapper.buildStableOfferKey(offer)
-        val status = if (penalized) "unassigned" else "unassigned_worry_free"
-        val offerId = consumedAccepted?.id
-            ?: "ord_nat_${(current.shiftId ?: "s").takeLast(6)}_${stableKey.hashCode().toUInt().toString(36)}"
-        val resolvedMerchant = ParserUtils.sanitizeMerchantName(
-            offer.merchantName ?: consumedAccepted?.merchantName,
-        )?.take(64)
         ShiftPendingActionsStore.upsertShiftOffer(
             context = context,
-            item = PendingAcceptedOfferAction(
-                id = offerId,
+            item = buildUnassignedOfferAction(
+                offer = offer,
                 shiftId = current.shiftId,
-                platform = offer.platform.displayName,
-                payoutUsd = payout,
-                miles = offer.miles?.takeIf { it.isFinite() && it >= 0.0 } ?: consumedAccepted?.miles,
-                estimatedMinutes = offer.estimatedMinutes?.takeIf { it > 0 } ?: consumedAccepted?.estimatedMinutes,
-                merchantName = resolvedMerchant,
-                acceptedAtMs = unassignedAtMs,
-                status = status,
-                stableKey = stableKey,
-                storeDwellSec = storeDwellSec?.coerceIn(0, 7_200),
+                unassignedAtMs = unassignedAtMs,
+                penalized = penalized,
+                storeDwellSec = storeDwellSec,
+                consumedAccepted = consumedAccepted,
             ),
         )
         return read(context)
+    }
+
+    /**
+     * Ledger entry the web cockpit uses to update Completion Rate: `unassigned` lowers it,
+     * `unassigned_worry_free` never does.
+     */
+    internal fun buildUnassignedOfferAction(
+        offer: OfferSnapshot,
+        shiftId: String?,
+        unassignedAtMs: Long,
+        penalized: Boolean,
+        storeDwellSec: Int?,
+        consumedAccepted: PendingAcceptedOfferAction? = null,
+    ): PendingAcceptedOfferAction {
+        val stableKey = OfferOverlayMapper.buildStableOfferKey(offer)
+        return PendingAcceptedOfferAction(
+            id = consumedAccepted?.id
+                ?: "ord_nat_${(shiftId ?: "s").takeLast(6)}_${stableKey.hashCode().toUInt().toString(36)}",
+            shiftId = shiftId,
+            platform = offer.platform.displayName,
+            payoutUsd = offer.payoutUsd?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0,
+            miles = offer.miles?.takeIf { it.isFinite() && it >= 0.0 } ?: consumedAccepted?.miles,
+            estimatedMinutes = offer.estimatedMinutes?.takeIf { it > 0 } ?: consumedAccepted?.estimatedMinutes,
+            merchantName = ParserUtils.sanitizeMerchantName(
+                offer.merchantName ?: consumedAccepted?.merchantName,
+            )?.take(64),
+            acceptedAtMs = unassignedAtMs,
+            status = if (penalized) "unassigned" else "unassigned_worry_free",
+            stableKey = stableKey,
+            storeDwellSec = storeDwellSec?.coerceIn(0, 7_200),
+        )
     }
 
     fun computeLiveHourlyRate(snapshot: ShiftSnapshot, nowMs: Long = System.currentTimeMillis()): Double {

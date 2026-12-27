@@ -4,6 +4,12 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 
 ## [Unreleased]
 
+## [1.3.0-beta.27] (Build 27) — Unpublished
+
+### Changed
+- **Build 27 (`versionCode = 27`, `versionName = "1.3.0"`):** First build to include store wait-time and unassign detection.
+- **Auto-Detected Unassigns Update Completion Rate (`ShiftStateStore.kt`):** Unassigns captured from the screen now count toward Completion Rate in the web cockpit. Regular unassigns lower it; worry-free ones never do. Needs the matching web update.
+
 ### Added
 - **Local Store Wait-Time (`storeDwellSec`) & Unassign Detection (`OfferParser.kt`, `OfferStateTracker.kt`, `ShiftStateStore.kt`, `ShiftPendingActionsStore.kt`, `GigCompanionBridge.kt`, `GigScreenReaderService.kt`):**
   - Tracked first-seen `"arrived at store"` / `"arrived at restaurant"` / `"arrived at pickup"` and `"confirm pickup"` / `"order picked up"` / `"start delivery"` timestamps on active accepted trips to compute `storeDwellSec` (`0..7200` seconds) and bridge it to the TWA cockpit.
