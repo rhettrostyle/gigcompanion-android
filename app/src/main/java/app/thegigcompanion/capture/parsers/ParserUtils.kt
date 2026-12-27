@@ -25,6 +25,15 @@ internal object ParserUtils {
     private val ITEM_COUNT_REGEX = Regex("""(\d{1,3})\s*(?:items?|units?)\b""", RegexOption.IGNORE_CASE)
     private val STOP_COUNT_REGEX = Regex("""(\d{1,2})\s*(?:stops?|drop-?offs?|drops?|orders?|deliveries)\b""", RegexOption.IGNORE_CASE)
 
+    private val ORDER_COUNT_REGEX = Regex("""\b(\d{1,2})\s*(?:orders?|deliveries)\b""", RegexOption.IGNORE_CASE)
+
+    /** Labels and buttons on offer screens that were once saved as store names. */
+    private val NOT_A_STORE_REGEX = Regex(
+        """\(?incl\.? (?:expected )?tips?\)?|open settings|red card(?: required)?|high[- ]pay(?:ing)? (?:order|offer)!?""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val ICON_PREFIX_REGEX = Regex("""^\[[a-z ]*]\s*""", RegexOption.IGNORE_CASE)
+
     private val COUNTDOWN_MM_SS_REGEX = Regex("""\b0?:([0-5]\d)\b""")
     private val COUNTDOWN_SEC_REGEX = Regex("""\b(\d{1,3})\s*(?:s|sec|secs|seconds?)\b""", RegexOption.IGNORE_CASE)
 
@@ -94,10 +103,11 @@ internal object ParserUtils {
     fun isStreetAddress(line: String): Boolean = STREET_ADDRESS_REGEX.matches(line.trim())
 
     fun sanitizeMerchantName(raw: String?): String? {
-        val trimmed = raw?.trim()?.replace(Regex("""\s+"""), " ").orEmpty()
+        val trimmed = raw?.trim()?.replace(Regex("""\s+"""), " ").orEmpty().replace(ICON_PREFIX_REGEX, "")
         if (trimmed.length < 2) return null
         if (isAndroidClassOrPackageName(trimmed)) return null
         if (STREET_ADDRESS_REGEX.matches(trimmed)) return null
+        if (NOT_A_STORE_REGEX.matches(trimmed)) return null
         return trimmed.take(64)
     }
 
@@ -234,6 +244,10 @@ internal object ParserUtils {
         }
         return null
     }
+
+    /** Orders only. One DoorDash order already has two stops: the store and the customer. */
+    fun extractOrderCount(lines: List<String>): Int? =
+        lines.firstNotNullOfOrNull { ORDER_COUNT_REGEX.find(it)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { n -> n in 1..50 } }
 
     fun extractTimeoutSeconds(lines: List<String>): Int? {
         for (line in lines) {

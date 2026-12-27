@@ -12,7 +12,6 @@ import android.widget.Toast
 import app.thegigcompanion.android.data.DoorstepPinRecord
 import app.thegigcompanion.android.data.DoorstepPinStore
 import app.thegigcompanion.android.feedback.FeedbackAttachment
-import app.thegigcompanion.android.location.AutoSavedPinNotifier
 import app.thegigcompanion.android.location.NativeLocationHelper
 import app.thegigcompanion.android.location.ShiftLaunchPromptNotifier
 import app.thegigcompanion.android.location.ShiftLocationService
@@ -376,10 +375,12 @@ class GigScreenReaderService : AccessibilityService() {
             ShiftStateStore.recordDoorDashCompletion(
                 context = this,
                 summary = resolvedEvent.completionSummary,
+                reconciledMiles = resolvedEvent.offer.miles,
                 actualMinutes = resolvedEvent.actualMinutes,
                 estimatedMinutes = resolvedEvent.estimatedMinutes,
                 merchantName = resolvedEvent.offer.merchantName,
                 storeDwellSec = resolvedEvent.storeDwellSec,
+                closedOffers = resolvedEvent.closedOffers,
             )
             if (FloatingQuickMenuManager.isGigCompanionForegrounded()) {
                 FloatingQuickMenuManager.syncOverlayStateToTwa(this, force = true)
@@ -401,6 +402,7 @@ class GigScreenReaderService : AccessibilityService() {
                 estimatedMinutes = resolvedEvent.estimatedMinutes,
                 merchantName = resolvedEvent.offer.merchantName,
                 storeDwellSec = resolvedEvent.storeDwellSec,
+                closedOffers = resolvedEvent.closedOffers,
             )
             if (FloatingQuickMenuManager.isGigCompanionForegrounded()) {
                 FloatingQuickMenuManager.syncOverlayStateToTwa(this, force = true)
@@ -702,7 +704,6 @@ class GigScreenReaderService : AccessibilityService() {
                         "pin",
                         "Auto-saved private pin (${decision.accuracyMeters.toInt()}m)",
                     )
-                    AutoSavedPinNotifier.notifyAutoSavedPin(this, savedPin)
                     onPassivePrivatePinAutoSaved?.invoke(savedPin)
                 }
                 is PassiveDropOffPinDecision.AddNote ->

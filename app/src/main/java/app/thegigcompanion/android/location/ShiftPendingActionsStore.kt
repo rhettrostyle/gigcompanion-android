@@ -59,6 +59,8 @@ data class BridgedOrderCompletionAction(
     val estimatedMinutes: Int? = null,
     val merchantName: String? = null,
     val storeDwellSec: Int? = null,
+    /** Ids of the accepted offers this order replaces, so the web app never counts them as well. */
+    val offerIds: List<String> = emptyList(),
 )
 
 /**
@@ -215,6 +217,43 @@ object ShiftPendingActionsStore {
             writeAcceptedOffers(context, remaining)
         }
         return matched
+    }
+
+    /** Removes every accepted offer a pay screen finished. See [removeFinishedOffers]. */
+    @Synchronized
+    fun consumeFinishedOffers(
+        context: Context,
+        shiftId: String?,
+        platform: String,
+        payoutUsd: Double?,
+        closedPayouts: List<Double>?,
+    ): List<PendingAcceptedOfferAction> {
+        val (remaining, matched) = removeFinishedOffers(
+            readAcceptedOffers(context), shiftId, platform, payoutUsd, closedPayouts,
+        )
+        if (matched.isNotEmpty()) writeAcceptedOffers(context, remaining)
+        return matched
+    }
+
+    /**
+     * [closedPayouts] are the accepted amounts of the offers that were finished. Null when the reader
+     * restarted and does not know them; then the final pay picks the offer.
+     */
+    fun removeFinishedOffers(
+        items: List<PendingAcceptedOfferAction>,
+        shiftId: String?,
+        platform: String,
+        payoutUsd: Double?,
+        closedPayouts: List<Double>?,
+    ): Pair<List<PendingAcceptedOfferAction>, List<PendingAcceptedOfferAction>> {
+        var remaining = items
+        val matched = ArrayList<PendingAcceptedOfferAction>()
+        for (pay in closedPayouts ?: listOf(payoutUsd)) {
+            val (rest, offer) = removeMatchingAcceptedOffer(remaining, shiftId, platform, pay)
+            remaining = rest
+            if (offer != null) matched.add(offer)
+        }
+        return remaining to matched
     }
 
     /**
@@ -377,6 +416,7 @@ object ShiftPendingActionsStore {
                 estimatedMinutes = incoming.estimatedMinutes ?: prev.estimatedMinutes,
                 merchantName = incoming.merchantName ?: prev.merchantName,
                 storeDwellSec = incoming.storeDwellSec ?: prev.storeDwellSec,
+                offerIds = (prev.offerIds + incoming.offerIds).distinct(),
             )
             list[matchIdx] = merged
         } else {
@@ -408,6 +448,7 @@ object ShiftPendingActionsStore {
                     if (!entry.merchantName.isNullOrBlank()) put("merchantName", entry.merchantName.take(64))
                     if (entry.storeDwellSec != null && entry.storeDwellSec >= 0) put("storeDwellSec", entry.storeDwellSec)
                     put("orderCount", entry.orderCount.coerceAtLeast(1))
+                    if (entry.offerIds.isNotEmpty()) put("offerIds", JSONArray(entry.offerIds))
                     put("completedAt", entry.completedAt)
                     put("updatedAt", entry.updatedAt)
                 },
@@ -475,6 +516,9 @@ object ShiftPendingActionsStore {
                             estimatedMinutes = estimatedMinutes,
                             merchantName = merchantName,
                             storeDwellSec = storeDwellSec,
+                            offerIds = obj.optJSONArray("offerIds")?.let { ids ->
+                                (0 until ids.length()).mapNotNull { ids.optString(it).ifBlank { null } }
+                            }.orEmpty(),
                         ),
                     )
                 }

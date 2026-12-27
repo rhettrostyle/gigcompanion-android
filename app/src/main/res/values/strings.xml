@@ -46,9 +46,7 @@
     <string name="shift_launch_prompt_channel_desc">Optional 1-tap notification to start a GigCompanion shift when a supported delivery app opens.</string>
     <string name="switch_prompt_on_gig_app_open">Prompt to start shift when a gig app opens</string>
     <string name="switch_auto_save_private_pin">Auto-save private pin on drop-off</string>
-    <string name="switch_auto_save_private_pin_desc">Saves the address, spot, gate code, and delivery notes after a drop-off, on this phone only. Never the customer\'s name, never a store, and never shared.</string>
-    <string name="auto_pin_channel_name">Auto-Saved Doorstep Pins</string>
-    <string name="auto_pin_channel_desc">Lightweight confirmation when a private doorstep pin is auto-saved after a drop-off.</string>
+    <string name="switch_auto_save_private_pin_desc">Saves the address, spot, gate code, and delivery notes after a drop-off, on this phone only. Never the customer\'s name, never a store, and never shared. Saves quietly, and only alerts you when you deliver to that address again.</string>
     <string name="car_alert_channel_name">Driver Voice &amp; Heads-Up Alerts</string>
     <string name="car_alert_channel_desc">High-priority offer verdicts and saved doorstep gate notes displayed over Google Maps on Android Auto.</string>
     <string name="cta_test_voice_banner">Test Voice &amp; Banner</string>
