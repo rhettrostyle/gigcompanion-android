@@ -27,7 +27,7 @@
     <string name="card_vehicle_title">What do you drive?</string>
     <string name="card_vehicle_note">Auto-sets fuel estimates &amp; $0.76/mi 2026 IRS tax rate.</string>
     <string name="card_auto_title">Voice &amp; Android Auto</string>
-    <string name="card_auto_note">Plug into Android Auto for glanceable shift status and one-tap Google Maps directions.</string>
+    <string name="card_auto_note">Only if your car has Android Auto: your current stop, notes, and dash so far.</string>
     <string name="android_auto_gmaps_tip">Android Auto Tip: Set your gig app\'s navigation to Google Maps for best compatibility (e.g., DoorDash: Account → Settings → Mapping Service → Google Maps).</string>
     <string name="switch_advanced_debug">Advanced / Debug Mode</string>
     <string name="twa_host" translatable="false">thegigcompanion.app</string>
@@ -52,6 +52,9 @@
     <string name="cta_tts_on">Voice Alerts: On</string>
     <string name="cta_tts_off">Voice Alerts: Muted</string>
     <string name="switch_offer_tts">Read new offers aloud</string>
+    <string name="switch_car_customer_details">Show customer name and address in the car</string>
+    <string name="car_customer_details_note">Android Auto only. Read from your gig app during an order, kept only until it ends, and never saved or sent.</string>
+    <string name="card_google_maps_title">Google Maps</string>
     <string name="switch_pin_approach_tts">Read pinned-location notes aloud on approach</string>
     <string name="card_beta_update_title">Beta App Updates</string>
     <string name="beta_update_badge">BETA</string>
@@ -108,7 +111,7 @@
     <string name="native_setup_voice_body">Reads each new offer once: pay, miles, and grade. Also reads your pin notes as you get close. Switch off Voice alerts to stop all speech.\n\nOffer Notifications is different: it lets GigCompanion read alerts from your gig apps.</string>
     <string name="native_setup_voice_switch">Voice alerts</string>
     <string name="native_setup_maps_title">Maps and Android Auto</string>
-    <string name="native_setup_maps_body">Set your gig apps to use Google Maps for directions. Look for Navigation in each app\'s settings.\n\nIn the car, Android Auto shows your shift and saved pins. Tap a pin for Google Maps directions.</string>
+    <string name="native_setup_maps_body">Set your gig apps to use Google Maps for directions. Look for Navigation in each app\'s settings.\n\nOnly if your car has Android Auto: GigCompanion shows your current stop and notes, then your dash so far between orders.</string>
     <string name="native_setup_maps_beta">You have the beta from our website. Android Auto may only show GigCompanion once you install it from Google Play. Google Maps still works in your car.</string>
     <string name="native_setup_app_title">Offers, gas, and ratings</string>
     <string name="native_setup_app_body">Your offer minimums, gas costs, and Status Cushion are in the main app. Continue there to finish.</string>
@@ -118,17 +121,17 @@
     <string name="disclosure_title">Before Opening Android Settings</string>
     <string name="disclosure_supported_apps">Supported apps only: DoorDash, Uber Eats, Instacart, Grubhub, and Walmart Spark.</string>
     <string name="disclosure_what_is_read_heading">What GigCompanion reads (active shift only)</string>
-    <string name="disclosure_what_is_read_body">Strictly while an active shift is running (Shift Active), GigCompanion reads incoming offer cards, order completion summaries, payouts, miles, estimated time, and drop-off notes or gate codes on DoorDash, Uber Eats, Instacart, Grubhub, and Walmart Spark.</string>
+    <string name="disclosure_what_is_read_body">Strictly while an active shift is running (Shift Active), GigCompanion reads incoming offer cards, order completion summaries, payouts, miles, estimated time, store names and addresses, and drop-off notes or gate codes on DoorDash, Uber Eats, Instacart, Grubhub, and Walmart Spark.</string>
     <string name="disclosure_what_is_not_done_heading">What GigCompanion never does</string>
     <string name="disclosure_what_is_not_done_body">• Zero automated taps, swipes, or gestures — strictly read-only.\n• Zero off-duty screen reading when your shift is off.\n• Unrelated notifications (SMS, OTP codes, banking, personal chats) are ignored and dropped immediately.</string>
     <string name="disclosure_data_handling_heading">Local on-device data handling</string>
-    <string name="disclosure_data_handling_body">Offer details are processed locally on your device to calculate $/mi and $/hr and display the Green / Yellow / Red Offer Overlay. No personal customer data is sold or shared.</string>
+    <string name="disclosure_data_handling_body">Offer details are processed locally on your device to calculate $/mi and $/hr and display the Green / Yellow / Red Offer Overlay. No personal customer data is sold or shared. The customer\'s name and address are used only if you turn on the Android Auto option, and are never saved or sent.</string>
     <string name="disclosure_manual_note">This permission is optional. If you tap Not Now, manual Offer Check and Doorstep Pins remain 100% functional.</string>
     <string name="disclosure_cta_agree">I Agree &amp; Open Settings</string>
     <string name="disclosure_cta_not_now">Not Now</string>
     <string name="diagnostics_toggle_collapsed">Auto-Capture Diagnostics ▸</string>
     <string name="diagnostics_toggle_expanded">Auto-Capture Diagnostics ▾</string>
-    <string name="accessibility_service_description">Read-only offer helper for DoorDash, Uber Eats, Instacart, Grubhub, and Walmart Spark. Reads visible offer payout, mileage, and drop-off notes to calculate net pay and show saved doorstep notes. Never auto-taps buttons and never reads personal messages.</string>
+    <string name="accessibility_service_description">Read-only offer helper for DoorDash, Uber Eats, Instacart, Grubhub, and Walmart Spark. Reads visible offer payout, mileage, and drop-off notes to calculate net pay and show saved doorstep notes. If you turn it on, also shows the customer name and address on your car screen. Never auto-taps buttons and never reads personal messages.</string>
     <string name="asset_statements" translatable="false">[{
         \"relation\": [\"delegate_permission/common.handle_all_urls\"],
         \"target\": {

@@ -17,6 +17,13 @@ import app.thegigcompanion.android.data.DoorstepPinRecord
 import app.thegigcompanion.android.data.DoorstepPinStore
 import java.util.Locale
 
+/** GigCompanion colors for car screens. Each needs a light and dark value; the car may adjust for contrast. */
+object CarBrand {
+    val EMERALD: CarColor = CarColor.createCustom(0xFF047857.toInt(), 0xFF10B981.toInt())
+    val AMBER: CarColor = CarColor.createCustom(0xFFB45309.toInt(), 0xFFF59E0B.toInt())
+    val CRIMSON: CarColor = CarColor.createCustom(0xFFB91C1C.toInt(), 0xFFEF4444.toInt())
+}
+
 enum class TierColorKey {
     GREEN,
     YELLOW,
@@ -158,9 +165,9 @@ object AutoCompanionHelper {
     }
 
     fun toCarColor(key: TierColorKey): CarColor = when (key) {
-        TierColorKey.GREEN -> CarColor.GREEN
-        TierColorKey.YELLOW -> CarColor.YELLOW
-        TierColorKey.RED -> CarColor.RED
+        TierColorKey.GREEN -> CarBrand.EMERALD
+        TierColorKey.YELLOW -> CarBrand.AMBER
+        TierColorKey.RED -> CarBrand.CRIMSON
     }
 
     fun formatPlainOfferVerdict(gradeLetter: String?, netPerHourUsd: Double): String {

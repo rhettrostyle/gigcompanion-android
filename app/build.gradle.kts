@@ -42,7 +42,7 @@ android {
         // Versioning Policy:
         // - Increment `versionCode` by +1 on every APK/AAB build (required for sideload upgrades & Google Play).
         // - Keep `versionName` aligned with SemVer / release milestones (e.g. "1.1.0", "1.1.1", "1.1.2").
-        versionCode = 30
+        versionCode = 31
         versionName = "1.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -114,7 +114,7 @@ dependencies {
     implementation("com.google.androidbrowserhelper:androidbrowserhelper:2.6.2")
     implementation("com.google.androidbrowserhelper:locationdelegation:1.1.2")
 
-    // Android Auto Car App Library (POI category + PlaceListMapTemplate)
+    // Android Auto Car App Library (information panel)
     implementation("androidx.car.app:app:1.7.0")
 
     // Continuous Background Shift GPS (FusedLocationProvider)

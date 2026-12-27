@@ -8,7 +8,6 @@ import androidx.car.app.CarToast
 import androidx.car.app.Screen
 import androidx.car.app.model.Action
 import androidx.car.app.model.ActionStrip
-import androidx.car.app.model.CarColor
 import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.Pane
@@ -95,7 +94,7 @@ class ShiftDetailScreen(carContext: CarContext) : Screen(carContext) {
 
         val toggleAction = Action.Builder()
             .setTitle(if (snapshot.isActive) "End Shift" else "Start Shift")
-            .setBackgroundColor(if (snapshot.isActive) CarColor.RED else CarColor.GREEN)
+            .setBackgroundColor(if (snapshot.isActive) CarBrand.CRIMSON else CarBrand.EMERALD)
             .setOnClickListener {
                 if (snapshot.isActive) {
                     ShiftLocationService.stop(carContext)

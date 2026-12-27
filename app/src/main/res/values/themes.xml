@@ -23,4 +23,11 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
+    <!-- Android Auto colors: first of each pair is for light mode, second for dark -->
+    <style name="Theme.GigCompanion.Car" parent="">
+        <item name="carColorPrimary">#047857</item>
+        <item name="carColorPrimaryDark">@color/gc_emerald</item>
+        <item name="carColorSecondary">#B45309</item>
+        <item name="carColorSecondaryDark">@color/gc_amber</item>
+    </style>
 </resources>

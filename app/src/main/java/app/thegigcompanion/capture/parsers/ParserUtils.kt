@@ -91,6 +91,8 @@ internal object ParserUtils {
         RegexOption.IGNORE_CASE,
     )
 
+    fun isStreetAddress(line: String): Boolean = STREET_ADDRESS_REGEX.matches(line.trim())
+
     fun sanitizeMerchantName(raw: String?): String? {
         val trimmed = raw?.trim()?.replace(Regex("""\s+"""), " ").orEmpty()
         if (trimmed.length < 2) return null

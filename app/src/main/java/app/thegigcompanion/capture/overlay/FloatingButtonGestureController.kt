@@ -92,6 +92,33 @@ object FloatingBubblePositionPolicy {
         val candidate = savedYPx ?: defaultY
         return candidate.coerceIn(minY, maxY)
     }
+
+    /**
+     * Places the menu beside the button, never over it: the strip of screen the button slides along
+     * stays clear at any height. The menu narrows on small phones instead of overlapping.
+     */
+    fun resolveMenuPlacement(
+        buttonXPx: Int,
+        buttonYPx: Int,
+        buttonSizePx: Int,
+        screenWidthPx: Int,
+        screenHeightPx: Int,
+        density: Float,
+    ): MenuPlacement {
+        val gap = (MENU_GAP_DP * density).toInt()
+        val x = buttonXPx + buttonSizePx + gap
+        return MenuPlacement(
+            xFromRightPx = x,
+            yPx = buttonYPx.coerceAtMost((screenHeightPx * MENU_MAX_Y_RATIO).toInt()),
+            widthPx = (MENU_WIDTH_DP * density).toInt().coerceAtMost(screenWidthPx - x - gap),
+        )
+    }
+
+    data class MenuPlacement(val xFromRightPx: Int, val yPx: Int, val widthPx: Int)
+
+    private const val MENU_WIDTH_DP = 288f
+    private const val MENU_GAP_DP = 8f
+    private const val MENU_MAX_Y_RATIO = 0.42f
 }
 
 /**

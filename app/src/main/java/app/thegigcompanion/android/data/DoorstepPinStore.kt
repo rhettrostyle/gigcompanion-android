@@ -73,7 +73,7 @@ data class DoorstepPinRecord(
 
 /**
  * Persistent local store for synced/saved Doorstep Pins shared between the native companion
- * launcher and the Android Auto `POI` companion screen.
+ * launcher and the Android Auto information panel.
  */
 object DoorstepPinStore {
     private const val PREFS_NAME = "gc_doorstep_pins_v1"

@@ -7,20 +7,42 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import app.thegigcompanion.android.data.DoorstepPinStore
 import app.thegigcompanion.android.location.ShiftStateStore
+import app.thegigcompanion.capture.ActiveTripStore
+import app.thegigcompanion.capture.TripStage
 
 /**
- * Android Auto session hosting GigCompanion's POI companion screen, pre-warming
+ * Android Auto session hosting GigCompanion's information panel, pre-warming
  * car-speaker TTS, and routing `CarAppExtender` heads-up banner taps cleanly.
  */
 class GigCompanionCarSession : Session() {
+
+    private var lastBannerTrip: Pair<Long, String?>? = null
+
+    /** Over Google Maps, the only thing Android Auto lets us show is a short banner. One per drop-off. */
+    private val tripListener = ActiveTripStore.Listener { trip ->
+        if (trip == null) {
+            lastBannerTrip = null
+            CarNotificationHelper.cancelTripBanner(carContext)
+        } else if (trip.stage == TripStage.DROPOFF && lastBannerTrip != trip.tripId to trip.address) {
+            val pin = TripContent.matchingPin(trip, DoorstepPinStore.readSavedPins(carContext))
+            val notes = TripContent.notesText(trip, pin)
+            if (notes != null) {
+                lastBannerTrip = trip.tripId to trip.address
+                CarNotificationHelper.postTripBanner(carContext, notes)
+            }
+        }
+    }
 
     init {
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onCreate(owner: LifecycleOwner) {
                 CarTtsManager.init(carContext)
+                ActiveTripStore.addListener(tripListener)
             }
 
             override fun onDestroy(owner: LifecycleOwner) {
+                ActiveTripStore.removeListener(tripListener)
+                CarNotificationHelper.cancelTripBanner(carContext)
                 CarTtsManager.stop()
             }
         })

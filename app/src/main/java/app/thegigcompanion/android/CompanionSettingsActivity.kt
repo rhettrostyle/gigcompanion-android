@@ -95,6 +95,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
     private lateinit var switchPromptOnGigAppOpen: MaterialSwitch
     private lateinit var switchAutoSavePrivatePin: MaterialSwitch
     private lateinit var switchOfferTts: MaterialSwitch
+    private lateinit var switchCarCustomerDetails: MaterialSwitch
     private lateinit var switchPinApproachTts: MaterialSwitch
     private lateinit var etLocalDisplayName: EditText
     private lateinit var btnSaveDisplayName: MaterialButton
@@ -114,9 +115,6 @@ class CompanionSettingsActivity : AppCompatActivity() {
     private lateinit var tvBetaUpdateStatus: TextView
     private lateinit var tvBetaUpdateNotes: TextView
     private lateinit var btnBetaUpdateAction: MaterialButton
-    private lateinit var tvNavigationModeSummary: TextView
-    private lateinit var btnNavModePhoneOnly: MaterialButton
-    private lateinit var btnNavModeAndroidAuto: MaterialButton
     private lateinit var switchBubbleMapsToggle: MaterialSwitch
 
     private var diagnosticsExpanded = false
@@ -205,6 +203,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
         switchPromptOnGigAppOpen = findViewById(R.id.switchPromptOnGigAppOpen)
         switchAutoSavePrivatePin = findViewById(R.id.switchAutoSavePrivatePin)
         switchOfferTts = findViewById(R.id.switchOfferTts)
+        switchCarCustomerDetails = findViewById(R.id.switchCarCustomerDetails)
         switchPinApproachTts = findViewById(R.id.switchPinApproachTts)
         etLocalDisplayName = findViewById(R.id.etLocalDisplayName)
         btnSaveDisplayName = findViewById(R.id.btnSaveDisplayName)
@@ -224,9 +223,6 @@ class CompanionSettingsActivity : AppCompatActivity() {
         tvBetaUpdateStatus = findViewById(R.id.tvBetaUpdateStatus)
         tvBetaUpdateNotes = findViewById(R.id.tvBetaUpdateNotes)
         btnBetaUpdateAction = findViewById(R.id.btnBetaUpdateAction)
-        tvNavigationModeSummary = findViewById(R.id.tvNavigationModeSummary)
-        btnNavModePhoneOnly = findViewById(R.id.btnNavModePhoneOnly)
-        btnNavModeAndroidAuto = findViewById(R.id.btnNavModeAndroidAuto)
         switchBubbleMapsToggle = findViewById(R.id.switchBubbleMapsToggle)
 
         if (BuildConfig.ENABLE_BETA_UPDATER) {
@@ -341,6 +337,12 @@ class CompanionSettingsActivity : AppCompatActivity() {
             }
         }
 
+        switchCarCustomerDetails.setOnCheckedChangeListener { _, isChecked ->
+            if (ShiftStateStore.isCarCustomerDetailsEnabled(this) != isChecked) {
+                ShiftStateStore.setCarCustomerDetailsEnabled(this, isChecked)
+            }
+        }
+
         switchPinApproachTts.setOnCheckedChangeListener { _, isChecked ->
             if (ShiftStateStore.isPinApproachTtsEnabled(this) != isChecked) {
                 ShiftStateStore.setPinApproachTtsEnabled(this, isChecked)
@@ -384,12 +386,6 @@ class CompanionSettingsActivity : AppCompatActivity() {
             }
         }
 
-        btnNavModePhoneOnly.setOnClickListener {
-            selectNavigationMode(NavigationMode.PHONE_ONLY)
-        }
-        btnNavModeAndroidAuto.setOnClickListener {
-            selectNavigationMode(NavigationMode.ANDROID_AUTO_EXTERNAL_MAPS)
-        }
         switchBubbleMapsToggle.setOnCheckedChangeListener { _, isChecked ->
             if (ShiftStateStore.isBubbleMapsToggleEnabled(this) != isChecked) {
                 ShiftStateStore.setBubbleMapsToggleEnabled(this, isChecked)
@@ -701,32 +697,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
         )
     }
 
-    private fun selectNavigationMode(mode: NavigationMode) {
-        ShiftStateStore.setNavigationMode(this, mode)
-        renderNavigationControls()
-        Toast.makeText(
-            this,
-            "Navigation mode: ${mode.displayName}",
-            Toast.LENGTH_SHORT,
-        ).show()
-    }
-
     private fun renderNavigationControls() {
-        val activeMode = ShiftStateStore.getNavigationMode(this)
-        val emerald = ContextCompat.getColor(this, R.color.gc_emerald)
-        val border = ContextCompat.getColor(this, R.color.gc_surface_border)
-        val mutedText = ContextCompat.getColor(this, R.color.gc_text_muted)
-
-        val phoneSelected = activeMode == NavigationMode.PHONE_ONLY
-        btnNavModePhoneOnly.strokeColor = ColorStateList.valueOf(if (phoneSelected) emerald else border)
-        btnNavModePhoneOnly.setTextColor(if (phoneSelected) emerald else mutedText)
-
-        val autoSelected = activeMode == NavigationMode.ANDROID_AUTO_EXTERNAL_MAPS
-        btnNavModeAndroidAuto.strokeColor = ColorStateList.valueOf(if (autoSelected) emerald else border)
-        btnNavModeAndroidAuto.setTextColor(if (autoSelected) emerald else mutedText)
-
-        tvNavigationModeSummary.text = "${activeMode.displayName} · ${activeMode.subtitle}"
-
         val bubbleMapsToggle = ShiftStateStore.isBubbleMapsToggleEnabled(this)
         if (switchBubbleMapsToggle.isChecked != bubbleMapsToggle) {
             switchBubbleMapsToggle.isChecked = bubbleMapsToggle
@@ -749,6 +720,10 @@ class CompanionSettingsActivity : AppCompatActivity() {
         val offerTts = ShiftStateStore.isOfferTtsEnabled(this)
         if (switchOfferTts.isChecked != offerTts) {
             switchOfferTts.isChecked = offerTts
+        }
+        val carCustomerDetails = ShiftStateStore.isCarCustomerDetailsEnabled(this)
+        if (switchCarCustomerDetails.isChecked != carCustomerDetails) {
+            switchCarCustomerDetails.isChecked = carCustomerDetails
         }
         val pinApproachTts = ShiftStateStore.isPinApproachTtsEnabled(this)
         if (switchPinApproachTts.isChecked != pinApproachTts) {
@@ -1397,8 +1372,15 @@ class CompanionSettingsActivity : AppCompatActivity() {
                     ShiftStateStore.isPinApproachTtsEnabled(this),
                 ) { switchPinApproachTts.isChecked = it }
             }
-            NativeSetupStep.MAPS_AND_AUTO -> if (AndroidOnboardingFlow.isSideloadedBuild(this)) {
-                addText(getString(R.string.native_setup_maps_beta))
+            NativeSetupStep.MAPS_AND_AUTO -> {
+                addSwitch(
+                    R.string.switch_car_customer_details,
+                    ShiftStateStore.isCarCustomerDetailsEnabled(this),
+                ) { switchCarCustomerDetails.isChecked = it }
+                addText(getString(R.string.car_customer_details_note))
+                if (AndroidOnboardingFlow.isSideloadedBuild(this)) {
+                    addText(getString(R.string.native_setup_maps_beta))
+                }
             }
             NativeSetupStep.APP_SETTINGS -> Unit
         }
