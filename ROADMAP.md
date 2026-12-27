@@ -29,6 +29,8 @@
 - [x] **Blank screen after double-tap, and menu over the button:** Fixed in code. No schema change.
 - [ ] **Confirm the blank-screen fix on a real phone:** The cause was found in code, not reproduced.
 - [ ] **Check spoken offers and Native Setup on a real phone:** See `TESTING_CHECKLIST.md`.
+- [x] **Android Auto redesign:** Current stop and notes, or dash so far, in an information panel with no map of its own. New local setting `car_customer_details_enabled` (off by default). No schema change.
+- [ ] **Drop-off wording for other apps:** Only DoorDash screens have been seen. Others may show no stop until we have screenshots.
 - [ ] **Android Auto in a real car:** Needs a Google Play install (Internal Testing). Website APKs may not appear there, and "Unknown sources" does not apply to this kind of app.
 - [ ] **Driver testing:** Work through `TESTING_CHECKLIST.md`.
 

@@ -257,6 +257,7 @@ class GigScreenReaderService : AccessibilityService() {
             offerStateTracker.resetShift()
             contentDebouncer.reset()
             lastActiveShiftId = shiftSnapshot.shiftId
+            ActiveTripStore.clear()
         }
 
         val nowMs = System.currentTimeMillis()
@@ -398,6 +399,7 @@ class GigScreenReaderService : AccessibilityService() {
         val parser = parserRegistry.parserFor(platform)
         val detectedState = parser?.detectScreenState(screenContext) ?: ScreenState.OTHER
         lastObservedScreenState = "${platform.displayName}:${detectedState.name}"
+        updateActiveTrip(platform, screenContext, detectedState, resolvedEvent?.outcome)
         if (detectedState == ScreenState.OFFER_CARD) {
             val activeOffer = offerStateTracker.getPendingOffer(platform)
             if (activeOffer == null) {
@@ -482,6 +484,27 @@ class GigScreenReaderService : AccessibilityService() {
                 merchantName = activeOffer?.merchantName,
                 dropoffHint = activeOffer?.dropoffHint,
             )
+        }
+    }
+
+    /** Keeps the car screen's current stop up to date. In memory only; see [ActiveTripStore]. */
+    private fun updateActiveTrip(
+        platform: GigPlatform,
+        screenContext: ScreenReadContext,
+        state: ScreenState,
+        outcome: OfferOutcome?,
+    ) {
+        if (outcome == OfferOutcome.COMPLETED || outcome == OfferOutcome.UNASSIGNED ||
+            state == ScreenState.IDLE_WAITING
+        ) {
+            ActiveTripStore.clear(platform)
+        } else if (state == ScreenState.ACTIVE_TRIP) {
+            TripScreenParser.parse(
+                context = screenContext,
+                platform = platform,
+                acceptedStoreName = offerStateTracker.getActiveAcceptedOffer(platform)?.merchantName,
+                includeCustomerDetails = ShiftStateStore.isCarCustomerDetailsEnabled(this),
+            )?.let { ActiveTripStore.update(it) }
         }
     }
 

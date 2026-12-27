@@ -4,6 +4,14 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 
 ## [Unreleased]
 
+### Added
+- **Current Stop on Android Auto (`ActiveTrip.kt`, `CarScreenContent.kt`, `DriverCompanionScreen.kt`):** During an order, an information panel shows where you are going and the drop-off notes, with Navigate if you have a saved pin there. Kept in memory only.
+- **Show Customer Name and Address in the Car (`ShiftStateStore.kt`, `CompanionSettingsActivity.kt`):** Off by default. New local setting `car_customer_details_enabled`, also in Native Setup.
+
+### Changed
+- **Android Auto Between Orders:** Shows your dash so far as an information panel, in GigCompanion colors.
+- **Navigation Mode Hidden:** It did nothing yet. Saved choices are kept.
+
 ### Fixed
 - **Blank Screen After Double-Tap (`TwaLauncherActivity.kt`, `TwaLaunchRecovery.kt`):** The launcher screen now closes once Chrome opens, and a new request always starts a clean one. If Chrome does not open in 4 seconds it retries once, then opens a normal tab.
 - **Menu No Longer Covers the Floating Button (`FloatingButtonGestureController.kt`, `FloatingQuickMenuManager.kt`):** The menu opens beside the button, and the button still works while it is open.

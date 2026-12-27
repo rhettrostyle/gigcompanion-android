@@ -114,7 +114,7 @@ dependencies {
     implementation("com.google.androidbrowserhelper:androidbrowserhelper:2.6.2")
     implementation("com.google.androidbrowserhelper:locationdelegation:1.1.2")
 
-    // Android Auto Car App Library (POI category + PlaceListMapTemplate)
+    // Android Auto Car App Library (information panel)
     implementation("androidx.car.app:app:1.7.0")
 
     // Continuous Background Shift GPS (FusedLocationProvider)

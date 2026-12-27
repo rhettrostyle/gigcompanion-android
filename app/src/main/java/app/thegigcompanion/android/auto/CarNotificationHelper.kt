@@ -33,6 +33,7 @@ object CarNotificationHelper {
     const val CHANNEL_ID = "gigcompanion_car_alerts"
     const val NOTIFICATION_ID_OFFER = 1201
     const val NOTIFICATION_ID_DOORSTEP = 1202
+    const val NOTIFICATION_ID_TRIP = 1203
 
     const val ACTION_OPEN_CAR_ALERT = "app.thegigcompanion.android.auto.OPEN_CAR_ALERT"
     const val EXTRA_ALERT_TYPE = "extra_alert_type"
@@ -43,6 +44,7 @@ object CarNotificationHelper {
 
     const val ALERT_TYPE_OFFER = "offer"
     const val ALERT_TYPE_DOORSTEP = "doorstep"
+    const val ALERT_TYPE_TRIP = "trip"
 
     fun ensureAlertChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -131,6 +133,23 @@ object CarNotificationHelper {
         )
     }
 
+    /** Drop-off notes on the car screen. The phone copy stays generic so a lock screen shows no gate code. */
+    fun postTripBanner(context: Context, notes: String): Boolean = postCarHeadsUpNotification(
+        context = context,
+        notificationId = NOTIFICATION_ID_TRIP,
+        title = CarCopy.DROP_OFF,
+        text = AutoCompanionHelper.truncateForCar(notes, 68),
+        carColor = CarBrand.EMERALD,
+        alertType = ALERT_TYPE_TRIP,
+        pinId = null,
+        lat = null,
+        lng = null,
+        navLabel = CarCopy.DROP_OFF,
+        phoneText = "Drop-off notes are on your car screen",
+    )
+
+    fun cancelTripBanner(context: Context) = NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID_TRIP)
+
     private fun postCarHeadsUpNotification(
         context: Context,
         notificationId: Int,
@@ -142,6 +161,7 @@ object CarNotificationHelper {
         lat: Double?,
         lng: Double?,
         navLabel: String,
+        phoneText: String = text,
     ): Boolean {
         if (!hasNotificationPermission(context)) return false
         ensureAlertChannel(context)
@@ -198,7 +218,7 @@ object CarNotificationHelper {
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_shift_location)
             .setContentTitle(title)
-            .setContentText(text)
+            .setContentText(phoneText)
             .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

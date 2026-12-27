@@ -48,6 +48,7 @@ under **Shift → Shift Offer Log**. Crop out customer names, addresses, and pho
 - [ ] **Tap the button once:** the menu opens beside it and never covers it. Tap the button again to close it.
 - [ ] **Open each app yourself** (home screen or recent apps): the icon updates within about a second.
 - [ ] **Rerun native setup:** go through it, then skip it. Your settings, pins, and shifts are unchanged.
+- [ ] **Android Auto, only if a car has it:** during an order it shows the stop and notes. Between orders it shows the dash so far.
 - [ ] **Android Auto:** does GigCompanion show in your car? Note whether you installed it from the website or Google Play.
 - [ ] **Continue in app (last step):** opens the rest of the walkthrough in GigCompanion.
 
