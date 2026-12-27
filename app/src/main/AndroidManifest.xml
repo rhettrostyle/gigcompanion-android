@@ -27,6 +27,10 @@
 
     <!-- Android 11+ (API 30+) read-only package visibility for TWA browser discovery, Double-Tap Toggle & Multi-App Jump (never QUERY_ALL_PACKAGES) -->
     <queries>
+        <!-- Voice alerts: lets Android 11+ find the phone's text-to-speech engine -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
         <package android:name="com.doordash.driverapp" />
         <package android:name="com.dd.driver" />
         <package android:name="com.dasher.driver" />

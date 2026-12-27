@@ -153,7 +153,7 @@ class AndroidOnboardingAndBubbleMapsToggleTest {
 
         val copy = AndroidOnboardingFlow.copyFor(AndroidOnboardingStep.IN_APP_SETTINGS_HANDOFF)
         assertEquals("Done — Go to Dashboard", copy.primaryCta)
-        assertEquals("Review Native Settings", copy.secondaryCta)
+        assertEquals("Explain My Settings", copy.secondaryCta)
     }
 
     @Test

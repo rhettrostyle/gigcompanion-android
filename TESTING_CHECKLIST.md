@@ -35,6 +35,16 @@ under **Shift → Shift Offer Log**. Crop out customer names, addresses, and pho
 - [ ] **No double count:** the canceled order's pay shows only once in the Shift Offer Log.
 - [ ] **Canceled order with no pay:** shows `No pay` and adds nothing.
 
+## Setup and spoken offers (needs the build after 29)
+
+- [ ] **New offer during a shift:** it is read aloud once, with the right pay and miles.
+- [ ] **Leave the offer on screen:** it does not repeat.
+- [ ] **Music or Google Maps playing:** the sound dips, then comes back.
+- [ ] **On a phone call:** nothing is spoken.
+- [ ] **Read new offers aloud off:** offers are silent, and pin notes still speak.
+- [ ] **Rerun native setup:** go through it, then skip it. Your settings, pins, and shifts are unchanged.
+- [ ] **Continue in app (last step):** opens the rest of the walkthrough in GigCompanion.
+
 ## Screenshots we need
 
 ### DoorDash (most useful)
