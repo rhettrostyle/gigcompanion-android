@@ -133,6 +133,9 @@ object ShiftStateStore {
     private const val KEY_TTS_ENABLED = "tts_enabled"
     private const val KEY_PIN_APPROACH_TTS_ENABLED = "pin_approach_tts_enabled"
     private const val KEY_OFFER_TTS_ENABLED = "offer_tts_enabled"
+    private const val KEY_MAPS_CARD_ENABLED = "maps_card_enabled"
+    private const val KEY_MAPS_CARD_EXPANDED = "maps_card_expanded"
+    private const val KEY_MAPS_CARD_BOTTOM_PX = "maps_card_bottom_px"
     private const val KEY_CAR_CUSTOMER_DETAILS_ENABLED = "car_customer_details_enabled"
     private const val KEY_AUTO_SAVE_PRIVATE_PIN_ON_DROP_OFF = "auto_save_private_pin_on_drop_off"
     private const val KEY_ADVANCED_DEBUG_MODE = "advanced_debug_mode"
@@ -518,6 +521,23 @@ object ShiftStateStore {
             .apply()
         return enabled
     }
+
+    fun isMapsCardEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_MAPS_CARD_ENABLED, true)
+
+    fun setMapsCardEnabled(context: Context, enabled: Boolean) =
+        prefs(context).edit().putBoolean(KEY_MAPS_CARD_ENABLED, enabled).apply()
+
+    fun isMapsCardExpanded(context: Context): Boolean = prefs(context).getBoolean(KEY_MAPS_CARD_EXPANDED, false)
+
+    fun setMapsCardExpanded(context: Context, expanded: Boolean) =
+        prefs(context).edit().putBoolean(KEY_MAPS_CARD_EXPANDED, expanded).apply()
+
+    /** Where the driver dragged the card, or null for the default spot. */
+    fun getMapsCardBottomPx(context: Context): Int? =
+        prefs(context).getInt(KEY_MAPS_CARD_BOTTOM_PX, -1).takeIf { it >= 0 }
+
+    fun setMapsCardBottomPx(context: Context, bottomPx: Int) =
+        prefs(context).edit().putInt(KEY_MAPS_CARD_BOTTOM_PX, bottomPx).apply()
 
     fun isCarCustomerDetailsEnabled(context: Context): Boolean =
         prefs(context).getBoolean(KEY_CAR_CUSTOMER_DETAILS_ENABLED, DEFAULT_CAR_CUSTOMER_DETAILS_ENABLED)

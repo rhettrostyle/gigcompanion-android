@@ -9,6 +9,7 @@ import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
+import app.thegigcompanion.android.auto.TripContent
 import app.thegigcompanion.android.data.DoorstepPinRecord
 import app.thegigcompanion.android.data.DoorstepPinStore
 import app.thegigcompanion.android.feedback.FeedbackAttachment
@@ -499,12 +500,23 @@ class GigScreenReaderService : AccessibilityService() {
         ) {
             ActiveTripStore.clear(platform)
         } else if (state == ScreenState.ACTIVE_TRIP) {
+            val accepted = offerStateTracker.getActiveAcceptedOffers(platform)
             TripScreenParser.parse(
                 context = screenContext,
                 platform = platform,
-                acceptedStoreName = offerStateTracker.getActiveAcceptedOffer(platform)?.merchantName,
+                acceptedStoreNames = accepted.map { it.merchantName },
                 includeCustomerDetails = ShiftStateStore.isCarCustomerDetailsEnabled(this),
-            )?.let { ActiveTripStore.update(it) }
+                findSavedPinId = { TripContent.pinAtAddress(it, DoorstepPinStore.readSavedPins(this))?.id },
+            )?.let { trip ->
+                // Leave pay out unless every order's pay is known, so the total is never short.
+                val pays = accepted.mapNotNull { it.payoutUsd }
+                ActiveTripStore.update(
+                    trip.copy(
+                        payUsd = pays.sum().takeIf { pays.isNotEmpty() && pays.size == accepted.size },
+                        orderCount = accepted.size.coerceAtLeast(1),
+                    ),
+                )
+            }
         }
     }
 

@@ -7,6 +7,18 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 ### Changed
 - **One Place for IRS Mileage Rates (`MileageRateConfig.kt`):** Offer grades, Settings, and Android Auto now read the rate from one table keyed by country and tax year. The current `$0.76/mi` rate and offer grades do not change. No published 2027 rate was found as of Dec 27, 2026, so the app keeps using the 2026 rate until one is added. Settings now shows which year the rate is for.
 
+## [1.3.0-beta.32] (Build 32) — 2026-12-27
+
+### Added
+- **Info Card Over Google Maps (`FloatingMapsCardManager.kt`, `MapsCardContent.kt`, `FloatingQuickMenuManager.kt`):** During a shift, shows your next stop, gate code and notes, deliver-by time, pay, dash so far, and saved pin note. Buttons: read notes aloud, copy gate code, pin this spot, back to your gig app, and hide. Tap to open, drag to move. On by default, with a switch in Settings and Native Setup.
+
+### Changed
+- **Build 32 (`versionCode = 32`, `versionName = "1.3.0"`):** Info card over Google Maps.
+- **Show Customer Name and Address (`strings.xml`):** The same off-by-default switch now also covers the address on the Google Maps card. Saved pins match with it off.
+
+### Fixed
+- **Stops on Stacked Orders (`ActiveTrip.kt`):** One customer's gate code no longer carries to the next when the switch is off, and a store is named only when it is certain.
+
 ## [1.3.0-beta.31] (Build 31) — 2026-12-27
 
 ### Added

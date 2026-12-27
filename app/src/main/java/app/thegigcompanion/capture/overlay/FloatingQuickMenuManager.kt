@@ -186,8 +186,10 @@ object FloatingQuickMenuManager {
             val ctx = activeContext ?: return
             // Our own menu or note box can look like the open app
             if (isMenuExpanded || inlineModalView != null || isCapturingBugReport || isDraggingBubble) return
+            if (FloatingMapsCardManager.isBeingTouched()) return
             if (ctx.getSystemService(PowerManager::class.java)?.isInteractive == false) return
             val live = GigScreenReaderService.getActiveInstance()?.getCurrentForegroundPackage()
+            activeWindowType?.let { FloatingMapsCardManager.update(ctx, it, live) }
             val isTracked = live == DoubleTapAppToggleController.GIGCOMPANION_PACKAGE ||
                 live == MultiAppLauncher.GOOGLE_MAPS_PACKAGE ||
                 app.thegigcompanion.capture.GigPlatform.isAllowed(live)
@@ -1043,6 +1045,17 @@ object FloatingQuickMenuManager {
         utilityRow.addView(endBtn)
         root.addView(utilityRow)
 
+        if (FloatingMapsCardManager.isHiddenByDriver()) {
+            val showCardRow = LinearLayout(context).apply { setPadding(0, (8f * density).toInt(), 0, 0) }
+            showCardRow.addView(
+                buildActionButton(context, MapsCardCopy.SHOW_CARD, 0xFF10B981.toInt(), density, marginEndDp = 0) {
+                    FloatingMapsCardManager.unhide()
+                    collapseMenuInternal()
+                },
+            )
+            root.addView(showCardRow)
+        }
+
         // 3. Multi-App Jump Strip (Read-Only App Switching)
         val jumpHeader = TextView(context).apply {
             text = "SWITCH APP"
@@ -1109,6 +1122,7 @@ object FloatingQuickMenuManager {
         iconView?.visibility = View.INVISIBLE
         FloatingOfferOverlayManager.setTemporarilyHidden(true)
         FloatingPinApproachOverlayManager.setTemporarilyHidden(true)
+        FloatingMapsCardManager.setTemporarilyHidden(true)
 
         val runCaptureAfterFrame = Runnable {
             val service = GigScreenReaderService.getActiveInstance()
@@ -1156,6 +1170,7 @@ object FloatingQuickMenuManager {
         iconView?.visibility = View.VISIBLE
         FloatingOfferOverlayManager.setTemporarilyHidden(false)
         FloatingPinApproachOverlayManager.setTemporarilyHidden(false)
+        FloatingMapsCardManager.setTemporarilyHidden(false)
     }
 
     /**
@@ -2065,6 +2080,9 @@ object FloatingQuickMenuManager {
         }
     }
 
+    /** Same as Pin in the quick menu. Main thread only. */
+    fun pinThisSpot(context: Context) = handlePinThisSpotWithInlineNote(context)
+
     private fun handlePinThisSpotWithInlineNote(context: Context) {
         collapseMenuInternal()
         val snapshot = ShiftStateStore.read(context)
@@ -2154,6 +2172,8 @@ object FloatingQuickMenuManager {
     }
 
     private fun dismissInternal() {
+        FloatingMapsCardManager.dismiss()
+        FloatingMapsCardManager.unhide()
         mainHandler.removeCallbacks(foregroundWatchRunnable)
         lastWatchedForegroundPkg = null
         lastRenderedVisual = null

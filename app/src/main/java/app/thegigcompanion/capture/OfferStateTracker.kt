@@ -804,6 +804,11 @@ class OfferStateTracker(
 
     fun getPendingOffer(platform: GigPlatform): OfferSnapshot? = pendingByPlatform[platform]?.offer
 
+    /** Every order in progress on [platform], oldest first. */
+    fun getActiveAcceptedOffers(platform: GigPlatform): List<OfferSnapshot> =
+        (earlierAcceptedByPlatform[platform].orEmpty() + listOfNotNull(activeAcceptedByPlatform[platform]))
+            .map { it.offer }
+
     fun getActiveAcceptedOffer(platform: GigPlatform): OfferSnapshot? = activeAcceptedByPlatform[platform]?.offer
 
     fun getCompletedOrderLedger(): List<CompletedOrderLedgerEntry> = completedLedger.toList()

@@ -117,6 +117,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
     private lateinit var tvBetaUpdateNotes: TextView
     private lateinit var btnBetaUpdateAction: MaterialButton
     private lateinit var switchBubbleMapsToggle: MaterialSwitch
+    private lateinit var switchMapsCard: MaterialSwitch
 
     private var diagnosticsExpanded = false
     private var nativeSetupDialog: AlertDialog? = null
@@ -225,6 +226,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
         tvBetaUpdateNotes = findViewById(R.id.tvBetaUpdateNotes)
         btnBetaUpdateAction = findViewById(R.id.btnBetaUpdateAction)
         switchBubbleMapsToggle = findViewById(R.id.switchBubbleMapsToggle)
+        switchMapsCard = findViewById(R.id.switchMapsCard)
 
         if (BuildConfig.ENABLE_BETA_UPDATER) {
             cardBetaUpdates.visibility = View.VISIBLE
@@ -387,6 +389,9 @@ class CompanionSettingsActivity : AppCompatActivity() {
             }
         }
 
+        switchMapsCard.setOnCheckedChangeListener { _, isChecked ->
+            ShiftStateStore.setMapsCardEnabled(this, isChecked)
+        }
         switchBubbleMapsToggle.setOnCheckedChangeListener { _, isChecked ->
             if (ShiftStateStore.isBubbleMapsToggleEnabled(this) != isChecked) {
                 ShiftStateStore.setBubbleMapsToggleEnabled(this, isChecked)
@@ -701,6 +706,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
     }
 
     private fun renderNavigationControls() {
+        switchMapsCard.isChecked = ShiftStateStore.isMapsCardEnabled(this)
         val bubbleMapsToggle = ShiftStateStore.isBubbleMapsToggleEnabled(this)
         if (switchBubbleMapsToggle.isChecked != bubbleMapsToggle) {
             switchBubbleMapsToggle.isChecked = bubbleMapsToggle
@@ -1376,6 +1382,12 @@ class CompanionSettingsActivity : AppCompatActivity() {
                 ) { switchPinApproachTts.isChecked = it }
             }
             NativeSetupStep.MAPS_AND_AUTO -> {
+                addSwitch(R.string.switch_maps_card, ShiftStateStore.isMapsCardEnabled(this)) {
+                    switchMapsCard.isChecked = it
+                }
+                if (!AutoCaptureConsentManager.isAccessibilityServiceEnabled(this)) {
+                    addText(getString(R.string.maps_card_reader_off))
+                }
                 addSwitch(
                     R.string.switch_car_customer_details,
                     ShiftStateStore.isCarCustomerDetailsEnabled(this),
