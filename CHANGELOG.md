@@ -4,7 +4,10 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 
 ## [Unreleased]
 
+## [1.3.0-beta.34] (Build 34) — 2026-12-27
+
 ### Changed
+- **Build 34 (`versionCode = 34`, `versionName = "1.3.0"`):** Address-based drop-off pins.
 - **Drop-off Pins Save the Address and Notes (`DropOffAddress.kt`, `PassiveDropOffPinEvaluator.kt`, `ActiveTrip.kt`):** A pin saved during a delivery now keeps the address, unit, gate code, and useful notes, on the phone only. The customer's name is removed, and shared copies never include the gate code.
 - **Pin Alerts Only for the Right Delivery (`ShiftLocationService.kt`, `CarScreenContent.kt`):** A pin shows or speaks only when its address matches the delivery on screen. Being nearby is no longer enough.
 
