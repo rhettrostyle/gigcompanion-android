@@ -9,7 +9,7 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 - **Pin Alerts Only for the Right Delivery (`ShiftLocationService.kt`, `CarScreenContent.kt`):** A pin shows or speaks only when its address matches the delivery on screen. Being nearby is no longer enough.
 
 ### Fixed
-- **No More Restaurant Pins (`GigScreenReaderService.kt`):** "Complete delivery steps" and "Handed order to customer" are buttons that show before you arrive, so they no longer count as a finished drop-off. Spots where an order was picked up are skipped.
+- **No More Restaurant Pins (`GigScreenReaderService.kt`):** "Complete delivery steps" and "Handed order to customer" are buttons that show before you arrive, so seeing them no longer counts as a finished drop-off. Tapping "Handed order to customer" does, the same as taking a photo. Spots where an order was picked up are skipped.
 - **Offer Card Pins (`OfferOverlayMapper.kt`):** A saved pin no longer shows on every offer from the same store.
 
 ## [1.3.0-beta.33] (Build 33) — 2026-12-27

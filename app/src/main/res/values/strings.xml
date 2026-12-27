@@ -127,7 +127,7 @@
     <string name="disclosure_title">Before Opening Android Settings</string>
     <string name="disclosure_supported_apps">Supported apps only: DoorDash, Uber Eats, Instacart, Grubhub, and Walmart Spark.</string>
     <string name="disclosure_what_is_read_heading">What GigCompanion reads (active shift only)</string>
-    <string name="disclosure_what_is_read_body">Strictly while an active shift is running (Shift Active), GigCompanion reads incoming offer cards, order completion summaries, payouts, miles, estimated time, store names and addresses, and drop-off notes or gate codes on DoorDash, Uber Eats, Instacart, Grubhub, and Walmart Spark.</string>
+    <string name="disclosure_what_is_read_body">Strictly while an active shift is running (Shift Active), GigCompanion reads incoming offer cards, order completion summaries, payouts, miles, estimated time, store names and addresses, drop-off notes or gate codes, and your tap on a hand-off button on DoorDash, Uber Eats, Instacart, Grubhub, and Walmart Spark.</string>
     <string name="disclosure_what_is_not_done_heading">What GigCompanion never does</string>
     <string name="disclosure_what_is_not_done_body">• Zero automated taps, swipes, or gestures — strictly read-only.\n• Zero off-duty screen reading when your shift is off.\n• Unrelated notifications (SMS, OTP codes, banking, personal chats) are ignored and dropped immediately.</string>
     <string name="disclosure_data_handling_heading">Local on-device data handling</string>

@@ -193,13 +193,18 @@ class PassiveDropOffPinAutoSaveTest {
     }
 
     @Test
-    fun onlyFinishedScreensCount_notButtonsThatShowAtTheStore() {
-        fun finished(vararg lines: String) = DropOffFinishedScreen.matches(
+    fun tappingHandedOrderCountsLikeAPhoto_butOnlySeeingTheButtonDoesNot() {
+        fun finished(vararg lines: String) = DropOffFinished.byScreen(
             ScreenReadContext(GigPlatform.DOORDASH.packageName, now, visibleTexts = lines.toList()),
         )
         assertFalse(finished("Deliver to Sam T", "Handed order to customer", "Directions"))
         assertFalse(finished("No-contact delivery", "Complete delivery steps"))
         assertTrue(finished("Submit photo"))
+        assertTrue(DropOffFinished.byTap(listOf("Handed order to customer", null)))
+        assertFalse(DropOffFinished.byTap(listOf("Complete delivery steps")))
+        // The instruction, not the button
+        assertFalse(DropOffFinished.byTap(listOf("Hand it to customer")))
+        assertFalse(DropOffFinished.byTap(listOf("Directions", null)))
         assertTrue(finished("Delivery complete!"))
     }
 

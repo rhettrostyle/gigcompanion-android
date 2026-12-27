@@ -154,16 +154,25 @@ class CompletionGpsTrigger(
 }
 
 /**
- * Screens that only show once an order is handed off. Buttons such as "Complete delivery steps" and
- * "Handed order to customer" are left out: they show on the whole drop-off screen, even at the store.
+ * Tells when an order was handed off: a photo screen, a finished screen, or the driver tapping a button
+ * such as "Handed order to customer". Seeing that button is not enough, since it shows on the whole
+ * drop-off screen, even at the store.
  */
-object DropOffFinishedScreen {
+object DropOffFinished {
+    private val BUTTONS = setOf(
+        "handed order to customer", "handed order directly to customer", "handed to customer",
+        "handed it to customer", "complete delivery", "confirm delivery", "confirm drop-off", "mark as delivered",
+    )
     private val LINES = setOf(
         "submit photo", "photo submitted", "drop-off complete", "delivery complete", "delivery completed",
     )
 
-    fun matches(context: ScreenReadContext): Boolean =
-        ParserUtils.collectLines(context).any { it.trim().trimEnd('!', '.').lowercase(Locale.US) in LINES }
+    fun byScreen(context: ScreenReadContext): Boolean = ParserUtils.collectLines(context).any { clean(it) in LINES }
+
+    /** @param tapped the words on the button the driver just tapped. */
+    fun byTap(tapped: List<CharSequence?>): Boolean = tapped.any { it != null && clean(it.toString()) in BUTTONS }
+
+    private fun clean(text: String): String = text.trim().trimEnd('!', '.').lowercase(Locale.US)
 }
 
 /**
@@ -277,6 +286,14 @@ class GigScreenReaderService : AccessibilityService() {
         }
 
         val nowMs = System.currentTimeMillis()
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+            // Only checks for a hand-off button. Other taps are ignored and nothing is kept.
+            val trip = ActiveTripStore.current(nowMs)
+            if (trip?.platform == platform && DropOffFinished.byTap(event.text + event.contentDescription)) {
+                autoSaveDropOffPin(pkg, trip)
+            }
+            return
+        }
         val isContentBurst = event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
             event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
         if (!contentDebouncer.shouldProcess(pkg, isContentBurst, nowMs)) {
@@ -405,7 +422,7 @@ class GigScreenReaderService : AccessibilityService() {
         lastObservedScreenState = "${platform.displayName}:${detectedState.name}"
         updateActiveTrip(platform, screenContext, detectedState, resolvedEvent?.outcome)
         if (tripBeforeScreen?.platform == platform &&
-            (resolvedEvent?.outcome == OfferOutcome.COMPLETED || DropOffFinishedScreen.matches(screenContext))
+            (resolvedEvent?.outcome == OfferOutcome.COMPLETED || DropOffFinished.byScreen(screenContext))
         ) {
             autoSaveDropOffPin(pkg, tripBeforeScreen)
         }
