@@ -56,7 +56,7 @@
     <string name="maps_card_note">During a shift: your next stop, notes, and pay. Tap it for more, drag it to move it.</string>
     <string name="maps_card_reader_off">Screen Reader is off, so the info card won\'t show. Turn it on with Rerun phone setup.</string>
     <string name="switch_car_customer_details">Show customer name and address</string>
-    <string name="car_customer_details_note">The address shows on the Google Maps card. Both show on Android Auto, if your car has it. Kept only until the order ends, and never saved or sent.</string>
+    <string name="car_customer_details_note">The address shows on the Google Maps card. Both show on Android Auto, if your car has it. This only changes what is shown. The name is never saved or sent. A saved drop-off pin keeps its address, on this phone only.</string>
     <string name="card_google_maps_title">Google Maps</string>
     <string name="switch_recordable_offer_tts">Let screen recorders hear offers</string>
     <string name="recordable_offer_tts_note">Plays a short sample when you turn it on. Record with internal audio. Gate codes and notes are never included.</string>
