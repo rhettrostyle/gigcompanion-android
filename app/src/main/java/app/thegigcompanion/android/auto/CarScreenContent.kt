@@ -1,7 +1,7 @@
 package app.thegigcompanion.android.auto
 
 import app.thegigcompanion.android.data.DoorstepPinRecord
-import app.thegigcompanion.android.data.DoorstepPinStore
+import app.thegigcompanion.android.data.DropOffAddress
 import app.thegigcompanion.android.location.ShiftSnapshot
 import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.capture.ActiveTrip
@@ -117,15 +117,17 @@ object TripContent {
         return parts.joinToString(" · ").ifEmpty { null }
     }
 
-    /** The driver's saved pin for this drop-off, only when the address matches exactly. */
-    fun matchingPin(trip: ActiveTrip, pins: List<DoorstepPinRecord>): DoorstepPinRecord? {
-        if (trip.stage != TripStage.DROPOFF) return null
-        trip.savedPinId?.let { id -> pins.firstOrNull { it.id == id }?.let { return it } }
-        return trip.address?.let { pinAtAddress(it, pins) }
+    /**
+     * The driver's saved pin for this drop-off, only when the address matches. Being close by is never
+     * enough, so stores and neighbors stay quiet.
+     */
+    fun matchingPin(trip: ActiveTrip?, pins: List<DoorstepPinRecord>): DoorstepPinRecord? {
+        if (trip == null || trip.stage != TripStage.DROPOFF) return null
+        return (trip.addressKey ?: trip.address)?.let { pinAtAddress(it, pins) }
     }
 
-    fun pinAtAddress(address: String, pins: List<DoorstepPinRecord>): DoorstepPinRecord? {
-        val key = DoorstepPinStore.normalizeAddressKey(address).ifEmpty { return null }
-        return pins.firstOrNull { !it.isSample && DoorstepPinStore.normalizeAddressKey(it.addressKey) == key }
-    }
+    /** Prefers a pin for the exact unit over one for the whole building. */
+    fun pinAtAddress(address: String, pins: List<DoorstepPinRecord>): DoorstepPinRecord? =
+        pins.filter { !it.isSample && DropOffAddress.matches(it.addressKey, address) }
+            .maxByOrNull { it.addressKey.length }
 }

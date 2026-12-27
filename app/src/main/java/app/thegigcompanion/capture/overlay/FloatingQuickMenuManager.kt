@@ -43,7 +43,9 @@ import app.thegigcompanion.android.location.NativeLocationHelper
 import app.thegigcompanion.android.location.ShiftLocationService
 import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.android.twa.GigCompanionBridge
+import app.thegigcompanion.capture.ActiveTripStore
 import app.thegigcompanion.capture.AutoCaptureDiagnostics
+import app.thegigcompanion.capture.DropOffPinDraft
 import app.thegigcompanion.capture.GigScreenReaderService
 import app.thegigcompanion.capture.OverlayScreenBugCapture
 import java.util.Locale
@@ -2092,11 +2094,14 @@ object FloatingQuickMenuManager {
             DoorstepPinStore.isValidCoordinate(snapshot.lastLat, snapshot.lastLng)
 
         if (hasRecentFix) {
+            val trip = ActiveTripStore.currentDropOff()
             val savedPin = DoorstepPinStore.upsertPin(
                 context = context,
+                addressKey = trip?.addressKey,
                 lat = snapshot.lastLat!!,
                 lng = snapshot.lastLng!!,
                 platform = snapshot.platform,
+                privateNote = trip?.let(DropOffPinDraft::noteFor),
             )
             Toast.makeText(context, "Spot pinned!", Toast.LENGTH_SHORT).show()
             showInlinePinNoteModal(context, savedPin)
@@ -2105,11 +2110,14 @@ object FloatingQuickMenuManager {
 
         NativeLocationHelper.fetchFreshOrCachedFix(context) { fix ->
             if (fix != null && DoorstepPinStore.isValidCoordinate(fix.lat, fix.lng)) {
+                val trip = ActiveTripStore.currentDropOff()
                 val savedPin = DoorstepPinStore.upsertPin(
                     context = context,
+                    addressKey = trip?.addressKey,
                     lat = fix.lat,
                     lng = fix.lng,
                     platform = snapshot.platform,
+                    privateNote = trip?.let(DropOffPinDraft::noteFor),
                 )
                 Toast.makeText(context, "Spot pinned!", Toast.LENGTH_SHORT).show()
                 mainHandler.post {

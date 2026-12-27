@@ -22,8 +22,7 @@ import app.thegigcompanion.capture.overlay.QuickActionDialogActivity
  * Non-intrusive feedback helper for **Optional Passive Auto-Save Private Pin on Drop-Off**.
  *
  * Never displays a blocking dialog or modal on drop-off. Instead:
- * 1. Posts a silent, auto-cancel notification ("Private pin auto-saved" / "Tap to add gate code
- *    or drop-off note") that opens [QuickActionDialogActivity] in [QuickActionDialogActivity.MODE_EDIT_PIN]
+ * 1. Posts a silent, auto-cancel notification ("Drop-off pin saved") that opens [QuickActionDialogActivity] in [QuickActionDialogActivity.MODE_EDIT_PIN]
  *    only if the driver explicitly taps it.
  * 2. Displays a lightweight non-blocking Toast (`PassiveDropOffPinEvaluator.AUTO_SAVED_FEEDBACK_MESSAGE`).
  */
@@ -37,14 +36,9 @@ object AutoSavedPinNotifier {
      * Pure helper returning `(title, body)` for the non-intrusive auto-saved pin notification.
      */
     fun buildNotificationText(pin: DoorstepPinRecord): Pair<String, String> {
-        val title = "Private pin auto-saved"
-        val cleanLabel = pin.label?.trim()?.takeIf { it.isNotEmpty() }
-        val body = if (cleanLabel != null) {
-            "$cleanLabel — tap to add gate code/note"
-        } else {
-            "Tap to add gate code or drop-off note"
-        }
-        return title to body
+        // No address or notes here: this can show on the lock screen
+        val body = if (pin.privateNote.isNullOrBlank()) "Tap to add a gate code or note" else "Saved with delivery notes. Tap to edit."
+        return "Drop-off pin saved" to body
     }
 
     fun ensureChannel(context: Context) {
