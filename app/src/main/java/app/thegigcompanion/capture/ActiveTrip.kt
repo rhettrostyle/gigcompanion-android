@@ -15,6 +15,16 @@ data class ActiveTrip(
     val customerName: String? = null,
     val notes: String? = null,
     val gateCode: String? = null,
+    /** As shown by the gig app, such as "Deliver by 1:50 PM". */
+    val dueBy: String? = null,
+    /** Pay for every order in progress, and how many there are. */
+    val payUsd: Double? = null,
+    val orderCount: Int = 1,
+    /** The driver's own saved pin at this drop-off. */
+    val savedPinId: String? = null,
+    /** Tell one customer from the next without keeping their name or address. */
+    val addressHash: Int? = null,
+    val nameHash: Int? = null,
     val updatedAtMs: Long = 0L,
     /** Stays the same from pickup to drop-off, and changes with each new trip. */
     val tripId: Long = 0L,
@@ -25,6 +35,8 @@ data class ActiveTrip(
  * seen on a real screen; anything it does not recognize is left out instead of guessed.
  */
 object TripScreenParser {
+    private val DUE_BY_REGEX =
+        Regex("""\b(deliver|drop[ -]?off|pick[ -]?up)\s+by\s+(\d{1,2}:\d{2}(?:\s*[ap]\.?m\b)?)""", RegexOption.IGNORE_CASE)
     private const val LEAVE_AT_DOOR = "Leave it at the door"
     private const val OTHER_TASK_CUE = "jump to this task"
     private val PICKUP_CUES = listOf(
@@ -50,8 +62,9 @@ object TripScreenParser {
     fun parse(
         context: ScreenReadContext,
         platform: GigPlatform,
-        acceptedStoreName: String?,
+        acceptedStoreNames: List<String?>,
         includeCustomerDetails: Boolean,
+        findSavedPinId: (address: String) -> String? = { null },
     ): ActiveTrip? {
         val lines = ParserUtils.collectLines(context)
         val joined = lines.joinToString(" ").lowercase(Locale.US)
@@ -61,19 +74,39 @@ object TripScreenParser {
             DROPOFF_CUES.any { joined.contains(it) } -> TripStage.DROPOFF
             else -> return null
         }
+        val address = lines.firstOrNull { ParserUtils.isStreetAddress(it) }?.take(80)
+        val customerName = findCustomerName(lines)
         return ActiveTrip(
             platform = platform,
             stage = stage,
-            storeName = ParserUtils.sanitizeMerchantName(acceptedStoreName),
-            address = lines.firstOrNull { ParserUtils.isStreetAddress(it) }
-                ?.take(80)
-                ?.takeIf { stage == TripStage.PICKUP || includeCustomerDetails },
-            customerName = if (includeCustomerDetails) findCustomerName(lines) else null,
+            storeName = findStoreName(acceptedStoreNames, joined),
+            address = address?.takeIf { stage == TripStage.PICKUP || includeCustomerDetails },
+            customerName = customerName?.takeIf { includeCustomerDetails },
+            dueBy = findDueBy(lines, stage),
+            savedPinId = address?.takeIf { stage == TripStage.DROPOFF }?.let(findSavedPinId),
+            addressHash = address?.lowercase(Locale.US)?.hashCode(),
+            nameHash = customerName?.lowercase(Locale.US)?.hashCode(),
             notes = ParserUtils.extractDeliveryNotes(lines.filterNot { ParserUtils.isStreetAddress(it) })
                 ?: LEAVE_AT_DOOR.takeIf { joined.contains(it.lowercase(Locale.US)) },
             gateCode = ParserUtils.extractGateCode(lines),
             updatedAtMs = context.capturedAtMs,
         )
+    }
+
+    /** With several orders in progress, only a store named on this screen is certain. */
+    private fun findStoreName(accepted: List<String?>, joined: String): String? {
+        val names = accepted.mapNotNull { ParserUtils.sanitizeMerchantName(it) }.distinct()
+        return names.singleOrNull() ?: names.firstOrNull { joined.contains(it.lowercase(Locale.US)) }
+    }
+
+    private fun findDueBy(lines: List<String>, stage: TripStage): String? {
+        val due = lines.mapNotNull { DUE_BY_REGEX.find(it) }.map { match ->
+            val dueStage =
+                if (match.groupValues[1].startsWith("pick", ignoreCase = true)) TripStage.PICKUP else TripStage.DROPOFF
+            dueStage to match.groupValues[2].uppercase(Locale.US)
+        }
+        val (dueStage, time) = due.firstOrNull { it.first == stage } ?: due.firstOrNull() ?: return null
+        return if (dueStage == TripStage.PICKUP) "Pick up by $time" else "Deliver by $time"
     }
 
     private fun findCustomerName(lines: List<String>): String? {
@@ -135,7 +168,9 @@ object ActiveTripStore {
         val sameStop = previous.stage == seen.stage &&
             !differs(previous.address, seen.address) &&
             !differs(previous.customerName, seen.customerName) &&
-            !differs(previous.storeName, seen.storeName)
+            !differs(previous.storeName, seen.storeName) &&
+            !differs(previous.addressHash, seen.addressHash) &&
+            !differs(previous.nameHash, seen.nameHash)
         if (!sameStop) return seen
         return seen.copy(
             storeName = seen.storeName ?: previous.storeName,
@@ -143,11 +178,18 @@ object ActiveTripStore {
             customerName = seen.customerName ?: previous.customerName,
             notes = seen.notes ?: previous.notes,
             gateCode = seen.gateCode ?: previous.gateCode,
+            dueBy = seen.dueBy ?: previous.dueBy,
+            payUsd = seen.payUsd ?: previous.payUsd,
+            savedPinId = seen.savedPinId ?: previous.savedPinId,
+            addressHash = seen.addressHash ?: previous.addressHash,
+            nameHash = seen.nameHash ?: previous.nameHash,
         )
     }
 
     private fun differs(a: String?, b: String?): Boolean =
         a != null && b != null && !a.equals(b, ignoreCase = true)
+
+    private fun differs(a: Int?, b: Int?): Boolean = a != null && b != null && a != b
 
     fun addListener(listener: Listener) {
         listeners.add(listener)

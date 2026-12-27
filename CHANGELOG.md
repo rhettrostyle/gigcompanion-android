@@ -4,6 +4,15 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 
 ## [Unreleased]
 
+### Added
+- **Info Card Over Google Maps (`FloatingMapsCardManager.kt`, `MapsCardContent.kt`, `FloatingQuickMenuManager.kt`):** During a shift, shows your next stop, gate code and notes, deliver-by time, pay, dash so far, and saved pin note. Buttons: read notes aloud, copy gate code, pin this spot, back to your gig app, and hide. Tap to open, drag to move. On by default, with a switch in Settings and Native Setup.
+
+### Changed
+- **Show Customer Name and Address (`strings.xml`):** The same off-by-default switch now also covers the address on the Google Maps card. Saved pins match with it off.
+
+### Fixed
+- **Stops on Stacked Orders (`ActiveTrip.kt`):** One customer's gate code no longer carries to the next when the switch is off, and a store is named only when it is certain.
+
 ## [1.3.0-beta.31] (Build 31) — 2026-12-27
 
 ### Added

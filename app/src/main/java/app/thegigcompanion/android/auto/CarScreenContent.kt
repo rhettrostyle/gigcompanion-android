@@ -120,7 +120,12 @@ object TripContent {
     /** The driver's saved pin for this drop-off, only when the address matches exactly. */
     fun matchingPin(trip: ActiveTrip, pins: List<DoorstepPinRecord>): DoorstepPinRecord? {
         if (trip.stage != TripStage.DROPOFF) return null
-        val key = trip.address?.let { DoorstepPinStore.normalizeAddressKey(it) }?.ifEmpty { null } ?: return null
+        trip.savedPinId?.let { id -> pins.firstOrNull { it.id == id }?.let { return it } }
+        return trip.address?.let { pinAtAddress(it, pins) }
+    }
+
+    fun pinAtAddress(address: String, pins: List<DoorstepPinRecord>): DoorstepPinRecord? {
+        val key = DoorstepPinStore.normalizeAddressKey(address).ifEmpty { return null }
         return pins.firstOrNull { !it.isSample && DoorstepPinStore.normalizeAddressKey(it.addressKey) == key }
     }
 }

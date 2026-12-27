@@ -488,6 +488,26 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content" />
                 </LinearLayout>
+
+                <!-- Info card that floats over Google Maps during a shift -->
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchMapsCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:checked="true"
+                    android:minHeight="48dp"
+                    android:text="@string/switch_maps_card"
+                    android:textColor="@color/gc_text_primary"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/maps_card_note"
+                    android:textColor="@color/gc_text_muted"
+                    android:textSize="11sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
