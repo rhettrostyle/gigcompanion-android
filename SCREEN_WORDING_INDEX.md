@@ -192,7 +192,8 @@ Still open:
 ## Not wired up yet
 
 - Dash Summary, weekly earnings, and ratings screens are recognized as "not an offer" only. They are not imported.
-- Half pay on canceled orders is not recorded.
+- DoorDash half pay is recorded from the amount shown, or as half the offer (estimate). DoorDash does not publish the
+  formula, so this needs checking against a real canceled order. Partial pay in the other apps is not recorded.
 - Spark trip updates do not change the logged offer.
 
 ## Source dates

@@ -323,6 +323,8 @@ class StoreDwellAndUnassignTest {
             status = "unassigned_worry_free",
             stableKey = "dd_wingstop",
             storeDwellSec = 660,
+            cancelPayUsd = 4.13,
+            cancelPayEstimated = true,
         )
         val fragment = GigCompanionBridge.buildNativeShiftFragmentString(
             snapshot = ShiftSnapshot(
@@ -351,13 +353,16 @@ class StoreDwellAndUnassignTest {
         assertTrue(fragment.contains("gc_pending_offers="))
         assertTrue(fragment.contains("unassigned_worry_free"))
         assertTrue(fragment.contains("storeDwellSec"))
+        assertTrue(java.net.URLDecoder.decode(fragment, "UTF-8").contains("\"cancelPay\":4.13,\"cancelPayEstimated\":true"))
 
         val parsedOffers = ShiftPendingActionsStore.parseAcceptedOffersJson(
-            """[{"id":"ord_nat_1","shiftId":"shift_1","platform":"DoorDash","payoutUsd":0.0,"merchantName":"Wingstop","acceptedAtMs":2665000,"status":"unassigned_worry_free","storeDwellSec":660}]""",
+            """[{"id":"ord_nat_1","shiftId":"shift_1","platform":"DoorDash","payoutUsd":0.0,"merchantName":"Wingstop","acceptedAtMs":2665000,"status":"unassigned_worry_free","storeDwellSec":660,"cancelPayUsd":4.13,"cancelPayEstimated":true}]""",
         )
         assertEquals(1, parsedOffers.size)
         assertEquals("unassigned_worry_free", parsedOffers.first().status)
         assertEquals(660, parsedOffers.first().storeDwellSec)
+        assertEquals(4.13, parsedOffers.first().cancelPayUsd!!, 0.001)
+        assertTrue(parsedOffers.first().cancelPayEstimated)
         assertFalse(parsedOffers.first().merchantName.isNullOrBlank())
     }
 

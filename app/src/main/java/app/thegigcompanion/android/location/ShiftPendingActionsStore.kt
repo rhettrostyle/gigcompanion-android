@@ -35,6 +35,8 @@ data class PendingAcceptedOfferAction(
     val status: String = "accepted",
     val stableKey: String? = null,
     val storeDwellSec: Int? = null,
+    val cancelPayUsd: Double? = null,
+    val cancelPayEstimated: Boolean = false,
 )
 
 /**
@@ -254,6 +256,10 @@ object ShiftPendingActionsStore {
                     if (!entry.stableKey.isNullOrBlank()) put("stableKey", entry.stableKey)
                     if (entry.storeDwellSec != null && entry.storeDwellSec >= 0) {
                         put("storeDwellSec", entry.storeDwellSec)
+                    }
+                    if (entry.cancelPayUsd != null) {
+                        put("cancelPayUsd", entry.cancelPayUsd)
+                        put("cancelPayEstimated", entry.cancelPayEstimated)
                     }
                 },
             )
@@ -527,6 +533,8 @@ object ShiftPendingActionsStore {
                             status = status,
                             stableKey = obj.optString("stableKey").ifBlank { null },
                             storeDwellSec = storeDwellSec,
+                            cancelPayUsd = obj.optDouble("cancelPayUsd").takeIf { it.isFinite() && it > 0.0 },
+                            cancelPayEstimated = obj.optBoolean("cancelPayEstimated", false),
                         ),
                     )
                 }

@@ -261,6 +261,10 @@ object GigCompanionBridge {
                     if (item.storeDwellSec != null && item.storeDwellSec >= 0) {
                         append(",\"storeDwellSec\":").append(item.storeDwellSec)
                     }
+                    if (item.cancelPayUsd != null) {
+                        append(",\"cancelPay\":").append(String.format(Locale.US, "%.2f", item.cancelPayUsd))
+                        append(",\"cancelPayEstimated\":").append(item.cancelPayEstimated)
+                    }
                     append(",\"ts\":").append(item.acceptedAtMs)
                     append('}')
                 }
