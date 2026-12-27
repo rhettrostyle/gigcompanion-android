@@ -1,5 +1,6 @@
 package app.thegigcompanion.android
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -21,8 +22,8 @@ import com.google.android.material.button.MaterialButton
 
 /**
  * Minimal Welcome Launch Screen for GigCompanion Android:
- * - Always lands drivers on the clean centered Welcome screen on app open (GigCompanion logo,
- *   local greeting with No Gig-App Login Required note, single "Start Driving" CTA, and top-right gear icon for native
+ * - Always lands drivers on the Welcome screen on app open (GigCompanion logo, local greeting with
+ *   No Gig-App Login Required note, "Start Driving" CTA, Discord link, short feature list, and top-right gear icon for native
  *   [CompanionSettingsActivity]) rather than auto-skipping straight into the full TWA/browser view.
  * - In-shift actions from the web cockpit (`Start Shift`, `Pin This Spot`) and notifications
  *   continue routing via [app.thegigcompanion.android.twa.BridgeDispatchActivity] and
@@ -82,6 +83,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        findViewById<MaterialButton>(R.id.btnJoinDiscord).setOnClickListener { openDiscordInvite() }
+
         btnCompanionSettings.setOnClickListener {
             startActivity(Intent(this, CompanionSettingsActivity::class.java))
         }
@@ -103,6 +106,14 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         FloatingQuickMenuManager.markGigCompanionForegrounded()
         renderGreeting()
+    }
+
+    private fun openDiscordInvite() {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(getString(R.string.discord_invite_url))))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.discord_open_failed, Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun renderGreeting() {

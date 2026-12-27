@@ -4,6 +4,20 @@
     <string name="welcome_greeting_default">Welcome</string>
     <string name="no_gig_app_login_required">No Gig-App Login Required</string>
     <string name="welcome_no_gig_app_login_note">Never asks for your DoorDash, Uber Eats, Instacart, or other gig-app passwords.</string>
+    <string name="cta_join_discord">Join our Discord</string>
+    <string name="discord_invite_url" translatable="false">https://discord.gg/S6EY8CFM3e</string>
+    <string name="discord_open_failed">Could not open Discord. Visit discord.gg/S6EY8CFM3e in your browser.</string>
+    <string name="welcome_features_title">What you can do</string>
+    <string name="welcome_feature_offers"><b>Know what an offer really pays</b>\nSee pay after gas while the offer is on screen, and hear it read aloud.</string>
+    <string name="welcome_feature_shift"><b>Shifts and miles</b>\nTracks your miles in the background and logs your orders and pay.</string>
+    <string name="welcome_feature_pins"><b>Drop-off pins</b>\nRemembers the address, gate code, and notes. They stay on this phone.</string>
+    <string name="welcome_feature_maps"><b>Google Maps and Android Auto</b>\nShows your next stop and notes next to your directions.</string>
+    <string name="welcome_feature_button"><b>One floating button</b>\nDouble-tap to switch between your gig app, Google Maps, and GigCompanion.</string>
+    <string name="welcome_feature_cushion"><b>Status Cushion</b>\nShows how many offers you can pass on before your rating drops too low.</string>
+    <string name="welcome_feature_taxes"><b>Taxes</b>\nAdds up your mileage deduction and what to set aside each quarter.</string>
+    <string name="welcome_feature_recap"><b>Shift recap videos</b>\nShare your night without customer names or addresses.</string>
+    <string name="welcome_feature_leaderboard"><b>Leaderboard</b>\nClaim your @handle and see how your state is doing.</string>
+    <string name="welcome_features_note">Some of these need a permission or a switch in Settings.</string>
     <string name="cta_start_driving">Start Driving</string>
     <string name="cd_companion_settings">Companion Settings</string>
     <string name="cd_back">Back</string>
