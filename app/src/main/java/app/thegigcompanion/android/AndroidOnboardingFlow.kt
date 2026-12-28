@@ -5,23 +5,21 @@ import android.content.Intent
 import android.os.Build
 
 /**
- * 4-step native Android first-run & rerun onboarding flow (OS-level permissions & handoff only).
+ * Short native Android first-run & rerun onboarding flow (OS-level permissions only).
  *
  * - [RESTRICTED_SETTINGS]: shown ONLY for sideloaded APKs on Android 13+ (API 33+);
  *   automatically skipped on Google Play Store builds and Android <= 12.
  * - [OVERLAY_AND_ACCESSIBILITY]: read-only Accessibility, Notification Access, and
  *   optional Display Over Other Apps (always via Play-compliant Prominent Disclosure).
  * - [LOCATION_AND_BATTERY]: Precise Location for Shift GPS + Unrestricted Battery tip.
- * - [IN_APP_SETTINGS_HANDOFF]: hands off cleanly back to the existing dashboard task
- *   (or explicit [MainActivity] with `CLEAR_TOP | SINGLE_TOP`) so the driver can finish
- *   app-level preferences (offer minimums, Navigation Mode, Google Maps bubble toggle,
- *   and optional Leaderboard handle) inside the web cockpit without duplicate prompts.
+ *
+ * After the last step the driver goes straight to the dashboard (see [DashboardHandoffAction]),
+ * where the web setup asks for vehicle, apps, and offer minimums.
  */
 enum class AndroidOnboardingStep {
     RESTRICTED_SETTINGS,
     OVERLAY_AND_ACCESSIBILITY,
     LOCATION_AND_BATTERY,
-    IN_APP_SETTINGS_HANDOFF,
 }
 
 /**
@@ -66,12 +64,13 @@ enum class RestrictedSettingsResumeAction {
 }
 
 /**
- * Handoff navigation strategy for [AndroidOnboardingStep.IN_APP_SETTINGS_HANDOFF]
+ * Where the driver goes when [AndroidOnboardingFlow] finishes, chosen
  * to avoid spawning duplicate Chrome / TWA tasks via raw `ACTION_VIEW` browser intents.
  */
 enum class DashboardHandoffAction {
     FINISH_TO_EXISTING_TASK,
     LAUNCH_MAIN_ACTIVITY_CLEAR_TOP,
+    STAY_IN_SETTINGS,
 }
 
 /**
@@ -124,7 +123,7 @@ data class AndroidOnboardingSession(
 }
 
 /**
- * Pure, unit-testable controller for the 4-step native Android onboarding flow.
+ * Pure, unit-testable controller for the native Android onboarding flow.
  *
  * Permanent Onboarding Sync Rule:
  * Whenever a new feature requires an OS permission, navigation/Android Auto setting,
@@ -165,7 +164,6 @@ object AndroidOnboardingFlow {
         }
         steps.add(AndroidOnboardingStep.OVERLAY_AND_ACCESSIBILITY)
         steps.add(AndroidOnboardingStep.LOCATION_AND_BATTERY)
-        steps.add(AndroidOnboardingStep.IN_APP_SETTINGS_HANDOFF)
         return steps
     }
 
@@ -232,18 +230,21 @@ object AndroidOnboardingFlow {
     }
 
     /**
-     * Resolves how [AndroidOnboardingStep.IN_APP_SETTINGS_HANDOFF] returns to the dashboard:
+     * Resolves where the driver goes after the last onboarding step:
+     * - First run from the Welcome screen: open the dashboard via explicit [MainActivity]
+     *   with `FLAG_ACTIVITY_CLEAR_TOP | FLAG_ACTIVITY_SINGLE_TOP` (never a raw `ACTION_VIEW` URL).
      * - If launched from an existing TWA task, simply finish [CompanionSettingsActivity] to
      *   return cleanly to the existing task without spawning a duplicate Chrome/TWA instance.
-     * - Otherwise (first-run Welcome or standalone Settings), route via explicit [MainActivity]
-     *   with `FLAG_ACTIVITY_CLEAR_TOP | FLAG_ACTIVITY_SINGLE_TOP` (never a raw `ACTION_VIEW` URL).
+     * - Rerun from standalone Settings: stay on the Settings screen.
      */
-    fun resolveDashboardHandoffAction(launchedFromExistingTwa: Boolean): DashboardHandoffAction =
-        if (launchedFromExistingTwa) {
-            DashboardHandoffAction.FINISH_TO_EXISTING_TASK
-        } else {
-            DashboardHandoffAction.LAUNCH_MAIN_ACTIVITY_CLEAR_TOP
-        }
+    fun resolveDashboardHandoffAction(
+        launchedFromWelcome: Boolean,
+        hasReturnUrl: Boolean,
+    ): DashboardHandoffAction = when {
+        launchedFromWelcome -> DashboardHandoffAction.LAUNCH_MAIN_ACTIVITY_CLEAR_TOP
+        hasReturnUrl -> DashboardHandoffAction.FINISH_TO_EXISTING_TASK
+        else -> DashboardHandoffAction.STAY_IN_SETTINGS
+    }
 
     /**
      * Builds an explicit [MainActivity] handoff intent (never a raw `ACTION_VIEW` browser URL)
@@ -291,14 +292,6 @@ object AndroidOnboardingFlow {
             body = "Allow Precise Location for automatic 2026 IRS mileage tracking and exact Doorstep Pins. Setting Battery to Unrestricted prevents Android from pausing your shift GPS when you switch to DoorDash or Google Maps.",
             primaryCta = "Allow Location",
             secondaryCta = "Battery Settings / Next",
-        )
-        AndroidOnboardingStep.IN_APP_SETTINGS_HANDOFF -> AndroidOnboardingStepCopy(
-            step = step,
-            title = "Ready to Drive",
-            heading = "Android permissions ready",
-            body = "Head to your dashboard to set offer minimums, navigation mode, and your optional Leaderboard @handle — or walk through what each setting does.",
-            primaryCta = "Done — Go to Dashboard",
-            secondaryCta = "Explain My Settings",
         )
     }
 }

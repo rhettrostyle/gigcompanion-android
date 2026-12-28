@@ -4,6 +4,9 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 
 ## [Unreleased]
 
+### Changed
+- **Shorter Phone Setup (`AndroidOnboardingFlow.kt`, `CompanionSettingsActivity.kt`):** Removed the "Ready to Drive" screen. After location and battery, first-time setup opens the dashboard. Rerunning from Android Settings stays there. `Rerun native setup` still explains each setting.
+
 ## [1.3.0-beta.40] (Build 40) — 2026-12-28
 
 ### Fixed
