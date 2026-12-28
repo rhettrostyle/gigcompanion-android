@@ -24,6 +24,7 @@ import android.widget.Toast
 import app.thegigcompanion.android.auto.CarTtsManager
 import app.thegigcompanion.android.auto.TripContent
 import app.thegigcompanion.android.data.DoorstepPinStore
+import app.thegigcompanion.android.data.SavedGateCodes
 import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.capture.ActiveTripStore
 import app.thegigcompanion.capture.GigPlatform
@@ -93,13 +94,15 @@ object FloatingMapsCardManager {
             return
         }
         val trip = ActiveTripStore.current()
+        val pins = if (trip == null) emptyList() else DoorstepPinStore.readSavedPins(context)
         val model = MapsCardContent.build(
             snapshot = snapshot,
             trip = trip,
-            pin = trip?.let { TripContent.matchingPin(it, DoorstepPinStore.readSavedPins(context)) },
+            pin = TripContent.matchingPin(trip, pins),
             lastGigApp = ShiftStateStore.getRecentGigAppPackages(context)
                 .firstNotNullOfOrNull { GigPlatform.fromPackage(it) },
             nowMs = System.currentTimeMillis(),
+            nearbyGateCodes = SavedGateCodes.near(trip, pins, snapshot.lastLat, snapshot.lastLng),
         )
         if (model.stopKey == hiddenStopKey) {
             dismiss()
@@ -223,10 +226,12 @@ object FloatingMapsCardManager {
         if (!expanded) {
             // The gate code is what drivers need at the door, so it never takes a tap to see.
             addLine(model.notes, 12.5f, 0xFFFDE68A.toInt(), bold = false, lines = 1)
+            addLine(model.gateCheck, 12.5f, 0xFF6EE7B7.toInt(), bold = true, lines = 2)
             return root
         }
 
         addLine(model.notes, 13f, 0xFFFDE68A.toInt(), bold = true, lines = 4)
+        addLine(model.gateCheck, 13f, 0xFF6EE7B7.toInt(), bold = true, lines = 4)
         addLine(model.pinNote, 13f, 0xFF6EE7B7.toInt(), bold = false, lines = 3)
         addLine(model.dash, 13f, 0xFFCBD5E1.toInt(), bold = false, lines = 1)
 

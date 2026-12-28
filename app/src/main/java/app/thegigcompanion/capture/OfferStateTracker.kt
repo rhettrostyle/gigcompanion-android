@@ -3,6 +3,8 @@ package app.thegigcompanion.capture
 import app.thegigcompanion.capture.parsers.DoorDashCompletionSummaryParser
 import app.thegigcompanion.capture.parsers.DoorDashParser
 import app.thegigcompanion.capture.parsers.ParserUtils
+import app.thegigcompanion.capture.stackpilot.ArrivalTrack
+import app.thegigcompanion.capture.stackpilot.MeasuredPickup
 import java.util.Locale
 
 /**
@@ -79,6 +81,8 @@ class OfferStateTracker(
         val acceptedAtMs: Long,
         val arrivedAtStoreAtMs: Long? = null,
         val pickupConfirmedAtMs: Long? = null,
+        /** The arrive button was on screen. It shows before the driver gets there, so it is never a time. */
+        val storeScreenSeen: Boolean = false,
         val deliveryCompletedCueAtMs: Long? = null,
         val worryFreeUnassignSeen: Boolean = false,
         val unassignConfirmScreenAtMs: Long? = null,
@@ -116,6 +120,9 @@ class OfferStateTracker(
     private val completedLedger = ArrayList<CompletedOrderLedgerEntry>()
     private val orderCompletionLedger = ArrayList<OrderCompletionLedgerEntry>()
     private var activeShiftTotals = ActiveShiftTotals()
+
+    /** Where the driver is by GPS. More exact than on-screen wording, which differs by app. */
+    var currentStay: () -> ArrivalTrack.Stay? = { null }
 
     @Volatile
     var onOrderCompletionEnriched: ((dedupeKey: String, summary: OrderCompletionSummary) -> Unit)? = null
@@ -179,13 +186,8 @@ class OfferStateTracker(
                 if (worryFreeSeen && !unassignMessageShown && !updatedAccepted.worryFreeUnassignSeen) {
                     updatedAccepted = updatedAccepted.copy(worryFreeUnassignSeen = true)
                 }
-                if (updatedAccepted.arrivedAtStoreAtMs == null && hasArrivalCue(context)) {
-                    updatedAccepted = updatedAccepted.copy(arrivedAtStoreAtMs = context.capturedAtMs)
-                } else if (updatedAccepted.arrivedAtStoreAtMs != null &&
-                    updatedAccepted.pickupConfirmedAtMs == null &&
-                    hasPickupConfirmedCue(context)
-                ) {
-                    updatedAccepted = updatedAccepted.copy(pickupConfirmedAtMs = context.capturedAtMs)
+                if (!updatedAccepted.storeScreenSeen && hasArrivalCue(context)) {
+                    updatedAccepted = updatedAccepted.copy(storeScreenSeen = true)
                 }
                 if (hasDropOffCompletionCue(context)) {
                     updatedAccepted = updatedAccepted.copy(deliveryCompletedCueAtMs = context.capturedAtMs)
@@ -234,8 +236,8 @@ class OfferStateTracker(
                     } else {
                         existingAccepted
                     }
-                    if (isShiftActive && nextAccepted.arrivedAtStoreAtMs == null && hasArrivalCue(context)) {
-                        nextAccepted = nextAccepted.copy(arrivedAtStoreAtMs = context.capturedAtMs)
+                    if (isShiftActive && !nextAccepted.storeScreenSeen && hasArrivalCue(context)) {
+                        nextAccepted = nextAccepted.copy(storeScreenSeen = true)
                     }
                     // Back on the trip after opening the unassign screen: the driver kept the order.
                     if (nextAccepted.unassignConfirmScreenAtMs != null && !hasUnassignConfirmScreen(context)) {
@@ -846,6 +848,50 @@ class OfferStateTracker(
 
     fun getPendingOffer(platform: GigPlatform): OfferSnapshot? = pendingByPlatform[platform]?.offer
 
+    /** The driver tapped a button such as "Arrived at store". The first tap starts the wait. */
+    fun recordArrival(platform: GigPlatform, storeName: String?, atMs: Long) =
+        updateAccepted(platform, ordersFrom(platform, storeName)) {
+            if (it.arrivedAtStoreAtMs == null && it.pickupConfirmedAtMs == null) it.copy(arrivedAtStoreAtMs = atMs) else it
+        }
+
+    /**
+     * The driver is done at a store: they tapped a button such as "Confirm pickup", or the drop-off came
+     * up. Times every open order from there, from the arrival tap or else from GPS. Returns null when
+     * the wait could not be measured.
+     */
+    fun recordPickup(platform: GigPlatform, storeName: String?, atMs: Long): MeasuredPickup? {
+        val stay = currentStay()
+        val timed = ordersFrom(platform, storeName)
+            // Opening the pickup screen again later, such as at the customer's door, is not a new pickup
+            .filter { it.pickupConfirmedAtMs == null || (stay != null && stay.sinceMs <= it.pickupConfirmedAtMs) }
+            .mapNotNull { entry ->
+                val since = entry.arrivedAtStoreAtMs?.takeIf { atMs - it in 0..ArrivalTrack.MAX_WAIT_MS }
+                    ?: stay?.waitStart(entry.acceptedAtMs, atMs)
+                since?.let { entry to it }
+            }
+        if (timed.isEmpty()) return null
+        timed.forEach { (entry, since) ->
+            updateAccepted(platform, listOf(entry)) { it.copy(arrivedAtStoreAtMs = since, pickupConfirmedAtMs = atMs) }
+        }
+        // The longest wait of this visit is the store's own
+        val (entry, since) = timed.minBy { it.second }
+        return MeasuredPickup(entry.offer, ((atMs - since) / 1_000L).toInt(), stay)
+    }
+
+    /** Open orders from [storeName]. With an unknown store, only a single open order is certain. */
+    private fun ordersFrom(platform: GigPlatform, storeName: String?): List<AcceptedEntry> {
+        val open = openAccepted(platform)
+        val key = StoreTimes.normalize(storeName)
+        return open.filter { key.isNotEmpty() && StoreTimes.normalize(it.offer.merchantName) == key }
+            .ifEmpty { open.takeIf { it.size == 1 }.orEmpty() }
+    }
+
+    private fun updateAccepted(platform: GigPlatform, targets: List<AcceptedEntry>, change: (AcceptedEntry) -> AcceptedEntry) {
+        fun apply(entry: AcceptedEntry) = if (targets.any { it === entry }) change(entry) else entry
+        activeAcceptedByPlatform[platform]?.let { activeAcceptedByPlatform[platform] = apply(it) }
+        earlierAcceptedByPlatform[platform]?.let { earlierAcceptedByPlatform[platform] = it.map(::apply) }
+    }
+
     /** Every order in progress on [platform], oldest first. */
     fun getActiveAcceptedOffers(platform: GigPlatform): List<OfferSnapshot> =
         (earlierAcceptedByPlatform[platform].orEmpty() + listOfNotNull(activeAcceptedByPlatform[platform]))
@@ -1108,12 +1154,6 @@ class OfferStateTracker(
         return ARRIVAL_CUES.any { cue -> joined.contains(cue) }
     }
 
-    private fun hasPickupConfirmedCue(context: ScreenReadContext): Boolean {
-        val joined = ParserUtils.collectLines(context).joinToString(" ").lowercase(Locale.US)
-        if (joined.isEmpty()) return false
-        return PICKUP_CONFIRMED_CUES.any { cue -> joined.contains(cue) }
-    }
-
     private fun resolveUnassigned(
         platform: GigPlatform,
         accepted: AcceptedEntry,
@@ -1187,7 +1227,8 @@ class OfferStateTracker(
             resolvedAtMs = atMs,
             elapsedSinceSeenMs = (atMs - accepted.acceptedAtMs).coerceAtLeast(0L),
             storeDwellSec = computeStoreDwellSec(
-                arrivedAtMs = accepted.arrivedAtStoreAtMs,
+                arrivedAtMs = accepted.arrivedAtStoreAtMs
+                    ?: currentStay()?.takeIf { accepted.storeScreenSeen }?.waitStart(accepted.acceptedAtMs, atMs),
                 endAtMs = accepted.pickupConfirmedAtMs ?: atMs,
             ),
             unassignPenalized = penalized,
@@ -1328,12 +1369,6 @@ class OfferStateTracker(
             "arrived at store",
             "arrived at restaurant",
             "arrived at pickup",
-        )
-
-        private val PICKUP_CONFIRMED_CUES = listOf(
-            "confirm pickup",
-            "order picked up",
-            "start delivery",
         )
 
         // Matched against a whole line, so "Order canceled by store?" or "If your order was

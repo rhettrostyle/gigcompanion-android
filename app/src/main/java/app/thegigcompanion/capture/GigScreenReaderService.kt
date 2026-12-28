@@ -29,6 +29,8 @@ import app.thegigcompanion.capture.parsers.InstacartParser
 import app.thegigcompanion.capture.parsers.ParserUtils
 import app.thegigcompanion.capture.parsers.SparkParser
 import app.thegigcompanion.capture.parsers.UberEatsParser
+import app.thegigcompanion.capture.stackpilot.StackPilot
+import app.thegigcompanion.capture.stackpilot.TaskListParser
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
@@ -175,6 +177,22 @@ object DropOffFinished {
     private fun clean(text: String): String = text.trim().trimEnd('!', '.').lowercase(Locale.US)
 }
 
+/** The driver's own taps at the store. Seeing these buttons means nothing, since they show before arrival. */
+object StoreTap {
+    private val ARRIVED = setOf(
+        "arrived at store", "arrived at restaurant", "arrived at pickup", "i've arrived", "slide upon arrival",
+    )
+    private val PICKED_UP = setOf("confirm pickup", "order picked up", "start delivery")
+
+    fun arrived(tapped: List<CharSequence?>): Boolean = matches(tapped, ARRIVED)
+
+    fun pickedUp(tapped: List<CharSequence?>): Boolean = matches(tapped, PICKED_UP)
+
+    private fun matches(tapped: List<CharSequence?>, buttons: Set<String>): Boolean = tapped.any {
+        it != null && it.toString().trim().trimEnd('!', '.').replace('\u2019', '\'').lowercase(Locale.US) in buttons
+    }
+}
+
 /**
  * Read-only v1.3 AccessibilityService for DoorDash, Uber Eats, Instacart, Grubhub, and Walmart Spark.
  *
@@ -197,7 +215,9 @@ class GigScreenReaderService : AccessibilityService() {
             SparkParser(),
         ),
     )
-    private val offerStateTracker = OfferStateTracker(registry = parserRegistry)
+    private val offerStateTracker = OfferStateTracker(registry = parserRegistry).apply {
+        currentStay = StackPilot.arrivals::stay
+    }
     private val completionGpsTrigger = CompletionGpsTrigger(registry = parserRegistry)
     private val contentDebouncer = AccessibilityEventDebouncer(
         debounceWindowMs = AccessibilityEventDebouncer.DEFAULT_DEBOUNCE_MS,
@@ -282,15 +302,22 @@ class GigScreenReaderService : AccessibilityService() {
             contentDebouncer.reset()
             lastActiveShiftId = shiftSnapshot.shiftId
             ActiveTripStore.clear()
+            StackPilot.resetShift()
             synchronized(autoPinLock) { pickupSpots.clear() }
         }
 
         val nowMs = System.currentTimeMillis()
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
-            // Only checks for a hand-off button. Other taps are ignored and nothing is kept.
-            val trip = ActiveTripStore.current(nowMs)
-            if (trip?.platform == platform && DropOffFinished.byTap(event.text + event.contentDescription)) {
-                autoSaveDropOffPin(pkg, trip)
+            // Only checks for arrived, picked up, and hand-off buttons. Other taps are ignored and nothing is kept.
+            val trip = ActiveTripStore.current(nowMs)?.takeIf { it.platform == platform }
+            val tapped = event.text + event.contentDescription
+            when {
+                // The same button can show at the customer's door
+                StoreTap.arrived(tapped) -> if (trip?.stage != TripStage.DROPOFF) {
+                    offerStateTracker.recordArrival(platform, trip?.storeName, nowMs)
+                }
+                StoreTap.pickedUp(tapped) -> recordStoreWait(platform, trip, nowMs)
+                trip != null && DropOffFinished.byTap(tapped) -> autoSaveDropOffPin(pkg, trip)
             }
             return
         }
@@ -337,6 +364,7 @@ class GigScreenReaderService : AccessibilityService() {
                 ?.let { String.format(Locale.US, "$%.2f", it) }
                 ?: "offer"
             AutoCaptureDiagnostics.recordAllowlistedEvent(pkg, "a11y", "Accepted logged: $payoutStr")
+            StackPilot.onAccepted(this, resolvedEvent.offer, offerStateTracker.getActiveAcceptedOffers(platform))
         } else if (resolvedEvent?.outcome == OfferOutcome.DECLINED ||
             resolvedEvent?.outcome == OfferOutcome.TIMED_OUT
         ) {
@@ -425,7 +453,18 @@ class GigScreenReaderService : AccessibilityService() {
         val parser = parserRegistry.parserFor(platform)
         val detectedState = parser?.detectScreenState(screenContext) ?: ScreenState.OTHER
         lastObservedScreenState = "${platform.displayName}:${detectedState.name}"
-        updateActiveTrip(platform, screenContext, detectedState, resolvedEvent?.outcome)
+        val openOffers = offerStateTracker.getActiveAcceptedOffers(platform)
+        val taskList = if (platform == GigPlatform.DOORDASH && openOffers.isNotEmpty() && detectedState != ScreenState.OFFER_CARD) {
+            TaskListParser.parse(screenContext, openOffers.map { it.merchantName })
+        } else {
+            null
+        }
+        if (taskList != null) {
+            // Shows every stop, so it says nothing about which one the driver is on
+            StackPilot.onTaskList(this, pkg, taskList, nowMs)
+        } else {
+            updateActiveTrip(platform, screenContext, detectedState, resolvedEvent?.outcome)
+        }
         if (tripBeforeScreen?.platform == platform &&
             (resolvedEvent?.outcome == OfferOutcome.COMPLETED || DropOffFinished.byScreen(screenContext))
         ) {
@@ -529,6 +568,10 @@ class GigScreenReaderService : AccessibilityService() {
                 // Leave pay out unless every order's pay is known, so the total is never short.
                 val pays = accepted.mapNotNull { it.payoutUsd }
                 rememberPickupSpot(leaving = ActiveTripStore.current(), next = trip)
+                val leaving = ActiveTripStore.current()
+                if (leaving?.platform == platform && leaving.stage == TripStage.PICKUP && trip.stage == TripStage.DROPOFF) {
+                    recordStoreWait(platform, leaving, trip.updatedAtMs)
+                }
                 ActiveTripStore.update(
                     trip.copy(
                         payUsd = pays.sum().takeIf { pays.isNotEmpty() && pays.size == accepted.size },
@@ -537,6 +580,13 @@ class GigScreenReaderService : AccessibilityService() {
                 )
             }
         }
+    }
+
+    /** Times every pickup, in every app, so store waits are saved with the order. */
+    private fun recordStoreWait(platform: GigPlatform, trip: ActiveTrip?, nowMs: Long) {
+        val store = trip?.takeIf { it.stage == TripStage.PICKUP }
+        val pickup = offerStateTracker.recordPickup(platform, trip?.storeName, nowMs) ?: return
+        StackPilot.recordVisit(this, pickup, trip?.storeName ?: pickup.offer.merchantName, store?.address, nowMs)
     }
 
     /** The drop-off screen first shows while the driver is still at the store. Never pin that spot. */

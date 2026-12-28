@@ -3,7 +3,7 @@
 > **Sync Policy:** Kept in sync with `gigcompanion/ROADMAP.md` and `GEMINI.md` on every engineering milestone.
 
 ## Live System Snapshot
-- **Package & Target:** `app.thegigcompanion.android` · API 36 (Android 16) / Min SDK 26 · `v1.3.0` (Build 37).
+- **Package & Target:** `app.thegigcompanion.android` · API 36 (Android 16) / Min SDK 26 · `v1.3.0` (Build 38).
 - **Onboarding & Navigation Parity:** 4-step `AndroidOnboardingFlow` (`RESTRICTED_SETTINGS` [sideloaded Android 13+ only] → `OVERLAY_AND_ACCESSIBILITY` → `LOCATION_AND_BATTERY` → `IN_APP_SETTINGS_HANDOFF`) wired to `CompanionSettingsActivity`, `ShiftStateStore`, `GigCompanionBridge`, and the floating bubble Google Maps double-tap toggle (`com.google.android.apps.maps` in `<queries>`).
 - **Single Source of Truth Permissions:** All permission-requiring features register in `FeaturePermissionRegistry.DEFAULT_SPECS` so in-app Settings (`gigcompanion://gc-permissions`) and **Rerun phone setup** (`gigcompanion://gc-rerun-setup`) stay in sync.
 - **Future-Proofing, Internationalization & B2B Data Rules (Permanent):** All new native features, parsers, storage models, and UI screens must stay i18n-ready (no hardcoded `$`/`mi`/`mpg`/`USD`, canonical metric or unit-paired storage, centralized Android string resources), keep read-only offer parsers modular and keyed by `platform_id` and tax/mileage rules keyed by `country_code`, strictly separate PII from k-anonymous operational telemetry (supporting one-click Export/Delete for GDPR/CCPA), preserve nullable `org_id`/`fleet_id` hooks and server-driven tier/regional flags (`free`/`pro`/`fleet`), keep active-driving & double-tap navigation toggles free of intrusive ads, and maintain Web + Android onboarding parity (see `GEMINI.md`).
@@ -36,9 +36,16 @@
 - [x] **Discord link on the Welcome screen:** Next build. No schema change.
 - [x] **Address-based drop-off pins (Build 34):** Saves address, unit, gate code, and notes on the phone. Alerts need an address match. No schema change. Older pins with no address stay saved but quiet.
 - [x] **Quiet pins and earnings fix (Build 36):** Pins save silently and alert only on an address match. Each delivery is paid once, and declined add-ons stay declined. No schema or flag changes.
+- [x] **StackPilot (Pro, unlocked for beta, Build 38):** Suggests a better stop order for stacked DoorDash orders. Flag `PRO_STACK_PILOT_ENABLED = true`, local setting `stack_pilot_enabled`, and a phone-only SQLite file `stack_pilot.db` (store waits and store locations, no customers). No D1 or Alembic change.
+- [ ] **StackPilot needs a real task list screenshot:** The reader was written without one. See the Needed row in `SCREEN_WORDING_INDEX.md`.
+- [ ] **StackPilot stop locations:** It only knows stores and drop-offs saved on this phone, so it stays quiet at new addresses. Looking up an address would send it to an outside service, which needs an owner decision and a privacy page change.
+- [x] **Store wait timer (Build 38):** Starts and ends on the driver's taps, with GPS as backup in every app. Saves to `storeDwellSec` on each order. No schema change.
+- [ ] **Store buttons in other apps:** Only DoorDash's arrived and pickup buttons are known. Others rely on GPS until we have screenshots.
 - [x] **DoorDash store names:** Read from the store's place on the offer card instead of the first text on screen. No schema or flag changes.
 - [ ] **Check store names on a real dash:** Any offer still logged without its store needs a screenshot of the offer card.
 - [ ] **Check earnings on a real dash:** Compare the shift total with DoorDash's "This dash" after a dash with a declined add-on.
+- [x] **Gate check (Build 38):** Shows the driver's own gate codes saved within 0.25 mi when an order has none. No schema, flag, or permission changes.
+- [ ] **Try the gate check at a real gate:** Confirm it shows before the keypad and stays quiet when driving past.
 - [ ] **Try drop-off pins on real deliveries:** Confirm no restaurant pins, one pin per address, and an alert on a repeat delivery.
 - [x] **Recordable offer speech (Build 33):** New local setting `recordable_offer_tts_enabled`, off by default. No schema change. Needs an on-phone test with a screen recorder.
 - [x] **Info card over Google Maps on the phone (Build 32):** Stop, notes, due time, pay, dash, and quick buttons. New local settings `maps_card_enabled` (on), `maps_card_expanded`, `maps_card_bottom_px`. No schema change. Needs an on-phone test.

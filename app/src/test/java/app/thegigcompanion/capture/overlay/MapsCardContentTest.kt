@@ -1,6 +1,7 @@
 package app.thegigcompanion.capture.overlay
 
 import app.thegigcompanion.android.data.DoorstepPinRecord
+import app.thegigcompanion.android.data.NearbyGateCode
 import app.thegigcompanion.android.location.ShiftSnapshot
 import app.thegigcompanion.android.location.SimpleVehiclePreset
 import app.thegigcompanion.capture.ActiveTrip
@@ -43,6 +44,16 @@ class MapsCardContentTest {
         assertEquals("4421", card.gateCode)
         assertEquals("Gate code 4421 · Leave at door · Your pin: Side stairs", card.spokenNotes)
         assertEquals(GigPlatform.DOORDASH, card.backTo)
+    }
+
+    @Test
+    fun noGateCodeOnTheOrder_showsSavedCodesNearby() {
+        val card = MapsCardContent.build(
+            snapshot, trip.copy(gateCode = null), null, null, nowMs = 1L,
+            nearbyGateCodes = listOf(NearbyGateCode("4421", "9 oak ln")),
+        )
+        assertEquals("Saved gate codes nearby: 4421 · 9 oak ln", card.gateCheck)
+        assertNull(card(trip).gateCheck)
     }
 
     @Test

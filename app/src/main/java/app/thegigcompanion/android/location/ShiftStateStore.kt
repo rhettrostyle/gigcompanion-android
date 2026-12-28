@@ -140,6 +140,7 @@ object ShiftStateStore {
     private const val KEY_OFFER_TTS_ENABLED = "offer_tts_enabled"
     private const val KEY_RECORDABLE_OFFER_TTS = "recordable_offer_tts_enabled"
     private const val KEY_MAPS_CARD_ENABLED = "maps_card_enabled"
+    private const val KEY_STACK_PILOT_ENABLED = "stack_pilot_enabled"
     private const val KEY_MAPS_CARD_EXPANDED = "maps_card_expanded"
     private const val KEY_MAPS_CARD_BOTTOM_PX = "maps_card_bottom_px"
     private const val KEY_CAR_CUSTOMER_DETAILS_ENABLED = "car_customer_details_enabled"
@@ -540,6 +541,11 @@ object ShiftStateStore {
 
     fun setMapsCardEnabled(context: Context, enabled: Boolean) =
         prefs(context).edit().putBoolean(KEY_MAPS_CARD_ENABLED, enabled).apply()
+
+    fun isStackPilotEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_STACK_PILOT_ENABLED, true)
+
+    fun setStackPilotEnabled(context: Context, enabled: Boolean) =
+        prefs(context).edit().putBoolean(KEY_STACK_PILOT_ENABLED, enabled).apply()
 
     fun isMapsCardExpanded(context: Context): Boolean = prefs(context).getBoolean(KEY_MAPS_CARD_EXPANDED, false)
 

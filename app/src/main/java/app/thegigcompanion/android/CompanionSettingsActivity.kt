@@ -118,6 +118,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
     private lateinit var btnBetaUpdateAction: MaterialButton
     private lateinit var switchBubbleMapsToggle: MaterialSwitch
     private lateinit var switchMapsCard: MaterialSwitch
+    private lateinit var switchStackPilot: MaterialSwitch
 
     private var diagnosticsExpanded = false
     private var nativeSetupDialog: AlertDialog? = null
@@ -228,6 +229,11 @@ class CompanionSettingsActivity : AppCompatActivity() {
         btnBetaUpdateAction = findViewById(R.id.btnBetaUpdateAction)
         switchBubbleMapsToggle = findViewById(R.id.switchBubbleMapsToggle)
         switchMapsCard = findViewById(R.id.switchMapsCard)
+        switchStackPilot = findViewById(R.id.switchStackPilot)
+        if (!BuildConfig.PRO_STACK_PILOT_ENABLED) {
+            switchStackPilot.visibility = View.GONE
+            findViewById<View>(R.id.tvStackPilotNote).visibility = View.GONE
+        }
 
         if (BuildConfig.ENABLE_BETA_UPDATER) {
             cardBetaUpdates.visibility = View.VISIBLE
@@ -404,6 +410,9 @@ class CompanionSettingsActivity : AppCompatActivity() {
             }
         }
 
+        switchStackPilot.setOnCheckedChangeListener { _, isChecked ->
+            ShiftStateStore.setStackPilotEnabled(this, isChecked)
+        }
         switchMapsCard.setOnCheckedChangeListener { _, isChecked ->
             ShiftStateStore.setMapsCardEnabled(this, isChecked)
         }
@@ -720,6 +729,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
 
     private fun renderNavigationControls() {
         switchMapsCard.isChecked = ShiftStateStore.isMapsCardEnabled(this)
+        switchStackPilot.isChecked = ShiftStateStore.isStackPilotEnabled(this)
         val bubbleMapsToggle = ShiftStateStore.isBubbleMapsToggleEnabled(this)
         if (switchBubbleMapsToggle.isChecked != bubbleMapsToggle) {
             switchBubbleMapsToggle.isChecked = bubbleMapsToggle
@@ -1403,6 +1413,11 @@ class CompanionSettingsActivity : AppCompatActivity() {
             NativeSetupStep.MAPS_AND_AUTO -> {
                 addSwitch(R.string.switch_maps_card, ShiftStateStore.isMapsCardEnabled(this)) {
                     switchMapsCard.isChecked = it
+                }
+                if (BuildConfig.PRO_STACK_PILOT_ENABLED) {
+                    addSwitch(R.string.switch_stack_pilot, ShiftStateStore.isStackPilotEnabled(this)) {
+                        switchStackPilot.isChecked = it
+                    }
                 }
                 if (!AutoCaptureConsentManager.isAccessibilityServiceEnabled(this)) {
                     addText(getString(R.string.maps_card_reader_off))

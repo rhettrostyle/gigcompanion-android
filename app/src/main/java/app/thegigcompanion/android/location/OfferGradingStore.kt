@@ -59,6 +59,8 @@ object OfferGradingStore {
     private fun setting(p: SharedPreferences, name: String): Double? =
         if (p.contains(name)) Math.round(p.getFloat(name, 0f) * 1_000.0) / 1_000.0 else null
 
+    fun pace(context: Context): Double = setting(prefs(context), "pace") ?: OfferEvaluator.DEFAULT_PACE_MULTIPLIER
+
     fun evaluate(context: Context, offer: OfferSnapshot, preset: SimpleVehiclePreset): OfferEvaluation? {
         val p = prefs(context)
         val mpg = setting(p, "mpg")
