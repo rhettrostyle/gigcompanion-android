@@ -16,10 +16,9 @@ class SimpleDriverModeTest {
     }
 
     @Test
-    fun simpleVehiclePresets_populateExpectedNumericDefaultsAnd2026IrsRate() {
+    fun simpleVehiclePresets_populateExpectedNumericDefaults() {
         assertEquals(4, SimpleVehiclePreset.entries.size)
         for (preset in SimpleVehiclePreset.entries) {
-            assertEquals(0.76, preset.irsMileageRate2026H2, 0.0001)
             assertTrue(preset.mpg > 20.0)
             assertTrue(preset.fuelCostPerUnit > 0.0)
             assertTrue(preset.targetHourlyUsd >= 20.0)

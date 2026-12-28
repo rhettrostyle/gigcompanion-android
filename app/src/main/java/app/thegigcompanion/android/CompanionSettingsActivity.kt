@@ -44,6 +44,7 @@ import app.thegigcompanion.android.location.NativeLocationHelper
 import app.thegigcompanion.android.location.ShiftLocationService
 import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.android.location.SimpleVehiclePreset
+import app.thegigcompanion.android.tax.MileageRateConfig
 import app.thegigcompanion.android.twa.GigCompanionBridge
 import app.thegigcompanion.android.update.BetaApkDownloadResult
 import app.thegigcompanion.android.update.BetaManifestFetchResult
@@ -649,7 +650,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
         renderVehiclePresets()
         Toast.makeText(
             this,
-            "${preset.displayName} selected · \$0.76/mi IRS rate active",
+            "${preset.displayName} selected · ${MileageRateConfig.periodFor().rateLabel} IRS rate active",
             Toast.LENGTH_SHORT,
         ).show()
     }
@@ -722,12 +723,14 @@ class CompanionSettingsActivity : AppCompatActivity() {
             btn.setTextColor(if (selected) emerald else mutedText.takeIf { !selected } ?: primaryText)
         }
 
+        val rate = MileageRateConfig.periodFor()
         tvVehiclePresetSummary.text = String.format(
             Locale.US,
-            "%s · %.0f MPG est. · $%.2f/mi IRS · $%.0f/hr target",
+            "%s · %.0f MPG est. · %s IRS %d · $%.0f/hr target",
             active.displayName,
             active.mpg,
-            active.irsMileageRate2026H2,
+            rate.rateLabel,
+            rate.taxYear,
             active.targetHourlyUsd,
         )
     }
