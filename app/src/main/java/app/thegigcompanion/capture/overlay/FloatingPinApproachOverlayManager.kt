@@ -16,6 +16,7 @@ import app.thegigcompanion.android.data.GateCheckCopy
 import app.thegigcompanion.android.data.NearbyGateCode
 import app.thegigcompanion.android.location.PinApproachAlert
 import app.thegigcompanion.android.location.ShiftStateStore
+import app.thegigcompanion.capture.stackpilot.SharedStoreCopy
 import app.thegigcompanion.capture.stackpilot.StackPilotCopy
 
 /**
@@ -92,6 +93,12 @@ object FloatingPinApproachOverlayManager {
                 addLine(title, 15f, TEXT_PRIMARY)
                 details.forEach { addLine(it, 13f, TEXT_ACCENT) }
             }
+        }
+
+    /** The store the driver just reached is usually slow at this time. */
+    fun showBusyStore(context: Context, text: String, dismissAfterMs: Long): Boolean =
+        showCard(context, dismissAfterMs) { host, density ->
+            buildLinesView(host, SharedStoreCopy.BADGE, density) { addLine -> addLine(text, 15f, TEXT_PRIMARY) }
         }
 
     fun isShowing(): Boolean = bannerView != null

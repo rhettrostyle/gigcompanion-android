@@ -37,7 +37,11 @@ object StackPilotCopy {
     }
 
     fun wait(advice: PilotAdvice): String? = advice.waitStore?.let {
-        val pickups = if (it.waitRuns == 1) "1 pickup" else "${it.waitRuns} pickups"
+        val pickups = when {
+            it.waitShared -> "other drivers"
+            it.waitRuns == 1 -> "1 pickup"
+            else -> "${it.waitRuns} pickups"
+        }
         "${it.label}: ${Math.round(it.waitMinutes)} min average wait ($pickups)."
     }
 
@@ -130,6 +134,11 @@ object StackPilot {
 
     fun onTaskList(context: Context, packageName: String, list: TaskList, nowMs: Long) {
         if (!isEnabled(context) || !alerts.shouldCheck(list.ids, nowMs)) return
+        advise(context, packageName, list, nowMs, askOthers = true)
+    }
+
+    /** With [askOthers], stores this phone does not know are looked up first, then this runs once more. */
+    private fun advise(context: Context, packageName: String, list: TaskList, nowMs: Long, askOthers: Boolean) {
         // Counts and reasons only. No store, address, or time is ever logged
         fun log(reason: String) =
             AutoCaptureDiagnostics.recordAllowlistedEvent(packageName, "a11y", "StackPilot: ${list.stops.size} stops, $reason")
@@ -142,16 +151,44 @@ object StackPilot {
         val here = PilotPoint(lat, lng)
         val pins = DoorstepPinStore.readSavedPins(context)
         val bucket = StoreWaits.timeBucket(nowMs)
-        val stops = list.stops.map { stop ->
-            val visits = if (stop.type == StopType.PICKUP) StoreWaitDb.get(context).visits(stop.storeName) else emptyList()
-            val wait = StoreWaits.expected(StoreWaits.sameStore(visits, stop.address), bucket)
+        val visitsByStop = list.stops.map { stop ->
+            if (stop.type == StopType.PICKUP) StoreWaitDb.get(context).visits(stop.storeName) else emptyList()
+        }
+        val waits = list.stops.mapIndexed { i, stop -> StoreWaits.expected(StoreWaits.sameStore(visitsByStop[i], stop.address), bucket) }
+        // Without an address, two branches of a chain cannot be told apart
+        val askAbout = list.stops.indices.filter {
+            list.stops[it].type == StopType.PICKUP && list.stops[it].address != null && waits[it].runs == 0
+        }
+        var waitingFor = 0
+        val shared = askAbout.associateWith { i ->
+            val stop = list.stops[i]
+            if (askOthers) {
+                SharedStoreWaits.near(context, stop.storeName, stop.address, nowMs) {
+                    waitingFor -= 1
+                    val laterMs = System.currentTimeMillis()
+                    if (waitingFor == 0 && laterMs - nowMs < NUDGE_MS && ShiftStateStore.read(context).isActive) {
+                        advise(context, packageName, list, laterMs, askOthers = false)
+                    }
+                }.also { if (it == null) waitingFor += 1 }
+            } else {
+                SharedStoreWaits.near(context, stop.storeName, stop.address, nowMs)
+            }?.singleOrNull()
+        }
+        if (waitingFor > 0) return log("asking for shared store waits")
+        val stops = list.stops.mapIndexed { i, stop ->
+            val visits = visitsByStop[i]
+            val wait = waits[i]
+            val others = shared[i]
             PilotStop(
                 type = stop.type,
                 label = stop.storeName ?: stop.address!!.substringBefore(','),
-                point = StopLocator.locate(stop, visits, pins, here) ?: return log("a stop is not saved on this phone"),
+                point = StopLocator.locate(stop, visits, pins, here)
+                    ?: others?.let { PilotPoint(it.lat, it.lng) }
+                    ?: return log("a stop is not known yet"),
                 dueAtMs = stop.dueAtMs,
-                waitMinutes = wait.minutes,
+                waitMinutes = if (wait.runs > 0) wait.minutes else others?.waitMinutes?.toDouble() ?: 0.0,
                 waitRuns = wait.runs,
+                waitShared = wait.runs == 0 && others?.waitMinutes != null,
                 needs = stop.needs,
             )
         }
@@ -169,11 +206,13 @@ object StackPilot {
         log("suggestion shown")
     }
 
-    /** Saves a finished pickup. Shopping time is not a wait, so shopping orders are left out. */
+    /** Saves and shares a finished pickup. Shopping time is not a wait, so it only counts toward shopping speed. */
     fun recordVisit(context: Context, pickup: MeasuredPickup, storeName: String?, address: String?, nowMs: Long) {
         val key = StoreTimes.normalize(storeName)
         val stay = pickup.stay ?: return
-        if (key.isEmpty() || StoreTimes.shopItems(pickup.offer) != null) return
+        if (key.isEmpty()) return
+        SharedStoreWaits.report(context, pickup, key, address, nowMs)
+        if (StoreTimes.shopItems(pickup.offer) != null) return
         try {
             StoreWaitDb.get(context).add(
                 StoreVisit(

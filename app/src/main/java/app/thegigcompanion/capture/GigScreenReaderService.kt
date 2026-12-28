@@ -29,6 +29,7 @@ import app.thegigcompanion.capture.parsers.InstacartParser
 import app.thegigcompanion.capture.parsers.ParserUtils
 import app.thegigcompanion.capture.parsers.SparkParser
 import app.thegigcompanion.capture.parsers.UberEatsParser
+import app.thegigcompanion.capture.stackpilot.SharedStoreWaits
 import app.thegigcompanion.capture.stackpilot.StackPilot
 import app.thegigcompanion.capture.stackpilot.TaskListParser
 import com.google.android.gms.location.LocationServices
@@ -315,6 +316,7 @@ class GigScreenReaderService : AccessibilityService() {
                 // The same button can show at the customer's door
                 StoreTap.arrived(tapped) -> if (trip?.stage != TripStage.DROPOFF) {
                     offerStateTracker.recordArrival(platform, trip?.storeName, nowMs)
+                    warnIfBusy(platform, trip?.storeName, nowMs)
                 }
                 StoreTap.pickedUp(tapped) -> recordStoreWait(platform, trip, nowMs)
                 trip != null && DropOffFinished.byTap(tapped) -> autoSaveDropOffPin(pkg, trip)
@@ -488,6 +490,7 @@ class GigScreenReaderService : AccessibilityService() {
                         offer = activeOffer,
                         evaluation = evaluation,
                         savedPins = DoorstepPinStore.readSavedPins(this),
+                        storeNote = SharedStoreWaits.offerNote(this, activeOffer, nowMs),
                     )
                     val shown = FloatingOfferOverlayManager.show(
                         context = this,
@@ -580,6 +583,13 @@ class GigScreenReaderService : AccessibilityService() {
                 )
             }
         }
+    }
+
+    /** A shopping order is timed by its items, so a busy counter does not matter there. */
+    private fun warnIfBusy(platform: GigPlatform, storeName: String?, nowMs: Long) {
+        val open = offerStateTracker.getActiveAcceptedOffers(platform)
+        if (open.isEmpty() || open.all { StoreTimes.shopItems(it) != null }) return
+        SharedStoreWaits.onArrived(this, storeName ?: open.singleOrNull()?.merchantName, nowMs)
     }
 
     /** Times every pickup, in every app, so store waits are saved with the order. */

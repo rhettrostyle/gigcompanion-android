@@ -7,6 +7,16 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 ### Changed
 - **One Place for IRS Mileage Rates (`MileageRateConfig.kt`):** Offer grades, Settings, and Android Auto now read the rate from one table keyed by country and tax year. The current `$0.76/mi` rate and offer grades do not change. No published 2027 rate was found as of Dec 27, 2026, so the app keeps using the 2026 rate until one is added. Settings now shows which year the rate is for.
 
+## [1.3.0-beta.39] (Build 39) — 2026-12-28
+
+### Added
+- **Busy Store Alert (`SharedStoreWaits.kt`, `GigScreenReaderService.kt`):** When you tap that you arrived, a card and voice alert tell you if the wait there is usually 10 minutes or more on this day and hour. It uses your own waits first, then other drivers'.
+- **Shared Store Waits and Shopping Speed (`SharedStoreWaits.kt`, `OfferOverlayMapper.kt`, `CompanionSettingsActivity.kt`):** The offer card shows how long drivers usually wait at the store, or how many items a minute they shop. Shared under a random ID, never with your account, pay, or customers. One switch in settings turns off both sending and seeing them.
+
+### Changed
+- **Build 39 (`versionCode = 39`, `versionName = "1.3.0"`):** Busy store alert, and store waits and shopping speed shared between drivers.
+- **StackPilot Knows More Stores (`StackPilot.kt`):** For a store you have not been to, it uses other drivers' waits and the store's location, so it can send you to the quicker store first.
+
 ## [1.3.0-beta.38] (Build 38) — 2026-12-28
 
 ### Added

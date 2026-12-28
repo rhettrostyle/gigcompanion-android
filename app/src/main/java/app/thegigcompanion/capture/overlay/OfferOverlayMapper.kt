@@ -55,7 +55,8 @@ data class OfferOverlayState(
     fun hasNewPopulatedFieldsComparedTo(previous: OfferOverlayState): Boolean {
         if (tint != previous.tint || verdictBadgeText != previous.verdictBadgeText) return true
         if (previous.merchantText.isNullOrBlank() && !merchantText.isNullOrBlank()) return true
-        if (previous.doorstepNoteText.isNullOrBlank() && !doorstepNoteText.isNullOrBlank()) return true
+        // The store wait can arrive a moment after the pin note
+        if (doorstepNoteText.orEmpty().length > previous.doorstepNoteText.orEmpty().length) return true
         if (previous.milesText == "— mi" && milesText != "— mi") return true
         if (previous.grossPerMileText == "—/mi" && grossPerMileText != "—/mi") return true
         if (previous.netPerMileText == "—/mi" && netPerMileText != "—/mi") return true
@@ -166,6 +167,7 @@ object OfferOverlayMapper {
         offer: OfferSnapshot,
         evaluation: OfferEvaluation,
         savedPins: List<DoorstepPinRecord> = emptyList(),
+        storeNote: String? = null,
     ): OfferOverlayState {
         val tint = mapVerdictToTint(evaluation.verdict)
         val badgeLabel = when (tint) {
@@ -184,7 +186,8 @@ object OfferOverlayMapper {
         val netPerHourText = formatSignedPerHour(evaluation.netPerHourUsd)
 
         val matchedPin = findMatchingDoorstepPin(offer, savedPins)
-        val doorstepNote = buildDoorstepNoteLine(offer, matchedPin)
+        val doorstepNote = listOfNotNull(storeNote, buildDoorstepNoteLine(offer, matchedPin))
+            .joinToString("\n").ifEmpty { null }
 
         return OfferOverlayState(
             fingerprint = offer.fingerprint,
