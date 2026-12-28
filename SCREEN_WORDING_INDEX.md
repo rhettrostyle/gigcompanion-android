@@ -45,6 +45,8 @@ listings and help pages is mostly iOS; the Android app can differ.
 | Weekly summary | `Earnings` · `This week` `$82.60` · `Active 9 hrs 46 min` · `Dashed 10 hrs 4 min` · `Earnings history` | Seen [8] |
 | Ratings | `Acceptance rate` · `Completion rate` · `Customer rating` · `On time or early` · `Deliveries last 30 days` · `Lifetime deliveries` | Seen [3] |
 | Overall rating (pilot) | Adds quality rate and a total score | Text [9] |
+| Store buttons | `Arrived at store` to start waiting · `Confirm pickup` when done | Told by driver, Dec 28, 2026 |
+| Task list for a stacked order | Stops with type, store or customer, address, `Pick up by` / `Deliver by`; exact layout unknown | **Needed** for StackPilot |
 | After `Confirm Unassign` | | **Needed** |
 | Store-canceled order | | **Needed** |
 

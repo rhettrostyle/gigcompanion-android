@@ -508,6 +508,26 @@
                     android:text="@string/maps_card_note"
                     android:textColor="@color/gc_text_muted"
                     android:textSize="11sp" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchStackPilot"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:checked="true"
+                    android:minHeight="48dp"
+                    android:text="@string/switch_stack_pilot"
+                    android:textColor="@color/gc_text_primary"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvStackPilotNote"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/stack_pilot_note"
+                    android:textColor="@color/gc_text_muted"
+                    android:textSize="11sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 

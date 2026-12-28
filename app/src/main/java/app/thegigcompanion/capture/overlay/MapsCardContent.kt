@@ -3,6 +3,8 @@ package app.thegigcompanion.capture.overlay
 import app.thegigcompanion.android.auto.CarCopy
 import app.thegigcompanion.android.auto.TripContent
 import app.thegigcompanion.android.data.DoorstepPinRecord
+import app.thegigcompanion.android.data.GateCheckCopy
+import app.thegigcompanion.android.data.NearbyGateCode
 import app.thegigcompanion.android.location.ShiftSnapshot
 import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.capture.ActiveTrip
@@ -42,6 +44,8 @@ data class MapsCardModel(
     val summary: String,
     val notes: String? = null,
     val pinNote: String? = null,
+    /** The driver's own gate codes saved nearby, when this order shows none. */
+    val gateCheck: String? = null,
     val dash: String? = null,
     val gateCode: String? = null,
     val spokenNotes: String? = null,
@@ -55,6 +59,7 @@ object MapsCardContent {
         pin: DoorstepPinRecord?,
         lastGigApp: GigPlatform?,
         nowMs: Long,
+        nearbyGateCodes: List<NearbyGateCode> = emptyList(),
     ): MapsCardModel {
         val totals = MapsCardCopy.dashTotals(snapshot.earningsUsd, ShiftStateStore.computeLiveHourlyRate(snapshot, nowMs))
         if (trip == null) {
@@ -63,11 +68,12 @@ object MapsCardContent {
         val destination = TripContent.destinationLines(trip)
         val pay = trip.payUsd?.let { MapsCardCopy.orderPay(it, trip.orderCount) }
         return MapsCardModel(
-            stopKey = "${trip.tripId}/${trip.stage}/${trip.addressKey ?: trip.nameHash}",
+            stopKey = trip.stopKey,
             title = destination.first(),
             summary = listOfNotNull(trip.dueBy ?: destination.last(), pay).joinToString(" · "),
             notes = TripContent.notesText(trip, pin = null),
             pinNote = (pin?.effectivePrivateNote() ?: pin?.effectiveSharedTip())?.let { MapsCardCopy.yourPin(it) },
+            gateCheck = nearbyGateCodes.takeIf { it.isNotEmpty() }?.let { GateCheckCopy.summary(it) },
             dash = MapsCardCopy.dashLine(totals),
             gateCode = trip.gateCode,
             spokenNotes = TripContent.notesText(trip, pin),

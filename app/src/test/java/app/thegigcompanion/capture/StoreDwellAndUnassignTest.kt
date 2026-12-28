@@ -75,7 +75,8 @@ class StoreDwellAndUnassignTest {
         )
         assertEquals(OfferOutcome.ACCEPTED, accepted?.outcome)
 
-        // 3. Arrived at store (t = 1_125_000)
+        // 3. Driver taps Arrived at store (t = 1_125_000)
+        tracker.recordArrival(GigPlatform.DOORDASH, "Popeyes", 1_125_000L)
         val arrival = tracker.onScreenRead(
             ScreenReadContext(
                 packageName = pkg,
@@ -96,7 +97,8 @@ class StoreDwellAndUnassignTest {
             isShiftActive = true,
         )
 
-        // 4. Confirm pickup 6 minutes (360s) after first arrival
+        // 4. Driver taps Confirm pickup 6 minutes (360s) later
+        tracker.recordPickup(GigPlatform.DOORDASH, "Popeyes", 1_485_000L)
         tracker.onScreenRead(
             ScreenReadContext(
                 packageName = pkg,
@@ -128,6 +130,14 @@ class StoreDwellAndUnassignTest {
     }
 
     @Test
+    fun seeingTheArriveButtonIsNotArriving() {
+        val tracker = newTracker()
+        readDoorDash(tracker, 2_000_000L, "Wingstop", "$8.25", "2.4 mi", "Accept", "Decline")
+        readDoorDash(tracker, 2_005_000L, "Arrived at store", "Wingstop")
+        assertNull(readDoorDash(tracker, 2_665_000L, "Worry-free unassign", "Order unassigned", "Wingstop")!!.storeDwellSec)
+    }
+
+    @Test
     fun offerStateTracker_unassignEmitsUnassignedAndPreventsFalseIdleCompletion() {
         val tracker = newTracker()
         val pkg = "com.doordash.driverapp"
@@ -151,7 +161,8 @@ class StoreDwellAndUnassignTest {
         )
         assertEquals(OfferOutcome.ACCEPTED, accepted?.outcome)
 
-        // 2. Driver waits 11 minutes (660s) then hits Worry-Free Unassign
+        // 2. Driver taps Arrived at store, waits 11 minutes (660s), then hits Worry-Free Unassign
+        tracker.recordArrival(GigPlatform.DOORDASH, "Wingstop", 2_005_000L)
         val unassigned = tracker.onScreenRead(
             ScreenReadContext(
                 packageName = pkg,
