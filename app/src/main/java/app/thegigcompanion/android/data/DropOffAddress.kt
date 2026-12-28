@@ -33,6 +33,9 @@ object DropOffAddress {
     /** The same street address, whatever the unit. */
     fun sameBuilding(a: String, b: String): Boolean = split(a).first.let { it.isNotEmpty() && it == split(b).first }
 
+    /** The street address without its unit, spelled one way. */
+    fun building(raw: String): String = split(raw).first
+
     private fun split(raw: String): Pair<String, String?> {
         val key = DoorstepPinStore.normalizeAddressKey(raw)
         val unit = UNIT_REGEX.find(key)

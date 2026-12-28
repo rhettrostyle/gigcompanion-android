@@ -39,6 +39,8 @@ data class PilotStop(
     /** The driver's usual wait here. 0 when there is no history. */
     val waitMinutes: Double = 0.0,
     val waitRuns: Int = 0,
+    /** The wait comes from other drivers, because this driver has not waited here. */
+    val waitShared: Boolean = false,
     /** Positions of the pickups that must come before this drop-off. */
     val needs: Set<Int> = emptySet(),
 )
