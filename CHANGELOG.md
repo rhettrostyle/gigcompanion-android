@@ -5,7 +5,14 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 ## [Unreleased]
 
 ### Added
+- **StackPilot, Pro and unlocked for beta (`capture/stackpilot/`, `GigScreenReaderService.kt`, `CompanionSettingsActivity.kt`):** With stacked DoorDash orders, open the task menu once. If another stop order saves at least 1 mile or 4 minutes, or keeps a drop-off from being late, a card says which stop to jump to. It never suggests an order that leaves a drop-off less than 5 minutes to spare, and never taps for you. It needs stops already known on this phone. Flag `PRO_STACK_PILOT_ENABLED`; new local setting `stack_pilot_enabled`.
 - **Gate Check (`SavedGateCodes.kt`, `ShiftLocationService.kt`, `FloatingPinApproachOverlayManager.kt`, `FloatingMapsCardManager.kt`):** If an order shows no gate code and you saved one within about a quarter mile, a silent card shows your saved codes when you have nearly stopped, once per delivery. They also stay on the Google Maps card while you are close. Your codes stay on your phone and are never read aloud.
+
+### Changed
+- **Store Wait Timer (`OfferStateTracker.kt`, `GigScreenReaderService.kt`, `StoreWaits.kt`):** Waits now run from your tap on Arrived at store to your tap on Confirm pickup. GPS fills in a missed tap, in every supported app, and each stacked order gets its own store's wait. They save with finished orders as before.
+
+### Fixed
+- **Drive Time Counted as Waiting (`OfferStateTracker.kt`):** The timer used to start as soon as the Arrived at store button was on screen, which can be before you get there.
 
 ## [1.3.0-beta.37] (Build 37) — 2026-12-27
 

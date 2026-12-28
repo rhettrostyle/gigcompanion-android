@@ -31,6 +31,7 @@ import app.thegigcompanion.android.twa.TwaLauncherActivity
 import app.thegigcompanion.capture.ActiveTripStore
 import app.thegigcompanion.capture.overlay.FloatingOfferOverlayManager
 import app.thegigcompanion.capture.overlay.FloatingPinApproachOverlayManager
+import app.thegigcompanion.capture.stackpilot.StackPilot
 import app.thegigcompanion.capture.overlay.FloatingQuickMenuManager
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
@@ -115,6 +116,7 @@ class ShiftLocationService : Service() {
                     lng = loc.longitude,
                     accuracyMeters = loc.accuracy,
                 )
+                StackPilot.arrivals.add(loc.latitude, loc.longitude, System.currentTimeMillis())
                 updateNotification(updated)
                 evaluateAndNotifyReminders(updated)
                 val speedMph = if (loc.hasSpeed()) loc.speed * 2.236936 else null

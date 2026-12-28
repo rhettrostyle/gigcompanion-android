@@ -16,6 +16,7 @@ import app.thegigcompanion.android.data.GateCheckCopy
 import app.thegigcompanion.android.data.NearbyGateCode
 import app.thegigcompanion.android.location.PinApproachAlert
 import app.thegigcompanion.android.location.ShiftStateStore
+import app.thegigcompanion.capture.stackpilot.StackPilotCopy
 
 /**
  * Compact, non-blocking floating overlay card shown over DoorDash / Google Maps when the driver
@@ -34,6 +35,10 @@ object FloatingPinApproachOverlayManager {
     const val GATE_CHECK_DISMISS_MS = 30_000L
     const val TOP_OFFSET_DP = 84f
     const val MAX_CARD_WIDTH_DP = 336f
+
+    private const val TEXT_PRIMARY = 0xFFF8FAFC.toInt()
+    private const val TEXT_ACCENT = 0xFF6EE7B7.toInt()
+    private const val TEXT_MUTED = 0xFF94A3B8.toInt()
 
     private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
     private var windowManager: WindowManager? = null
@@ -72,7 +77,22 @@ object FloatingPinApproachOverlayManager {
 
     /** The driver's own saved gate codes near a stop whose order shows none. */
     fun showGateCheck(context: Context, codes: List<NearbyGateCode>): Boolean =
-        showCard(context, GATE_CHECK_DISMISS_MS) { host, density -> buildGateCheckView(host, codes, density) }
+        showCard(context, GATE_CHECK_DISMISS_MS) { host, density ->
+            buildLinesView(host, GateCheckCopy.BADGE, density) { addLine ->
+                addLine(GateCheckCopy.TITLE, 15f, TEXT_PRIMARY)
+                codes.forEach { addLine(GateCheckCopy.line(it), 18f, TEXT_ACCENT) }
+                addLine(GateCheckCopy.NONE_ON_ORDER, 12f, TEXT_MUTED)
+            }
+        }
+
+    /** A stop order suggestion, or the reminder to open the task menu. */
+    fun showStackPilot(context: Context, title: String, details: List<String>, dismissAfterMs: Long): Boolean =
+        showCard(context, dismissAfterMs) { host, density ->
+            buildLinesView(host, StackPilotCopy.BADGE, density) { addLine ->
+                addLine(title, 15f, TEXT_PRIMARY)
+                details.forEach { addLine(it, 13f, TEXT_ACCENT) }
+            }
+        }
 
     fun isShowing(): Boolean = bannerView != null
 
@@ -146,7 +166,12 @@ object FloatingPinApproachOverlayManager {
         }
     }
 
-    private fun buildGateCheckView(context: Context, codes: List<NearbyGateCode>, density: Float): View {
+    private fun buildLinesView(
+        context: Context,
+        badge: String,
+        density: Float,
+        fill: (addLine: (String, Float, Int) -> Unit) -> Unit,
+    ): View {
         fun dp(value: Float) = (value * density).toInt()
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -159,21 +184,19 @@ object FloatingPinApproachOverlayManager {
             elevation = 12f * density
             setOnClickListener { dismissInternal() }
         }
-        fun addLine(value: String, size: Float, color: Int, bold: Boolean = true) = root.addView(
+        fun addLine(value: String, size: Float, color: Int) = root.addView(
             TextView(context).apply {
                 text = value
                 textSize = size
-                if (bold) setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                if (color != TEXT_MUTED) setTypeface(Typeface.DEFAULT, Typeface.BOLD)
                 setTextColor(color)
-                maxLines = 1
+                maxLines = 3
                 ellipsize = TextUtils.TruncateAt.END
                 setPadding(0, dp(2f), 0, dp(2f))
             },
         )
-        addLine("${GateCheckCopy.BADGE} · Tap to dismiss", 10f, 0xFF34D399.toInt())
-        addLine(GateCheckCopy.TITLE, 15f, 0xFFF8FAFC.toInt())
-        codes.forEach { addLine(GateCheckCopy.line(it), 18f, 0xFF6EE7B7.toInt()) }
-        addLine(GateCheckCopy.NONE_ON_ORDER, 12f, 0xFF94A3B8.toInt(), bold = false)
+        addLine("$badge · Tap to dismiss", 10f, 0xFF34D399.toInt())
+        fill(::addLine)
         return root
     }
 

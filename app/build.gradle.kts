@@ -45,6 +45,9 @@ android {
         versionCode = 37
         versionName = "1.3.0"
 
+        // StackPilot is Pro, and unlocked for everyone during the Founding Beta.
+        buildConfigField("boolean", "PRO_STACK_PILOT_ENABLED", "true")
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

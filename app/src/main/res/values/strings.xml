@@ -55,6 +55,8 @@
     <string name="switch_offer_tts">Read new offers aloud</string>
     <string name="switch_maps_card">Show info card over Google Maps</string>
     <string name="maps_card_note">During a shift: your next stop, notes, and pay. Tap it for more, drag it to move it.</string>
+    <string name="switch_stack_pilot">StackPilot: better order for stacked stops</string>
+    <string name="stack_pilot_note">Pro · Unlocked for Beta. With a stacked DoorDash order, open the task menu once. If another order saves time or miles and keeps drop-offs on time, a card tells you. It needs stops you have been to before, and never taps for you.</string>
     <string name="maps_card_reader_off">Screen Reader is off, so the info card won\'t show. Turn it on with Rerun phone setup.</string>
     <string name="switch_car_customer_details">Show customer name and address</string>
     <string name="car_customer_details_note">The address shows on the Google Maps card. Both show on Android Auto, if your car has it. This only changes what is shown. The name is never saved or sent. A saved drop-off pin keeps its address, on this phone only.</string>
@@ -118,7 +120,7 @@
     <string name="native_setup_voice_body">Reads each new offer once: pay, miles, and grade. Also reads your pin notes when you deliver to that address again. Switch off Voice alerts to stop all speech.\n\nOffer Notifications is different: it lets GigCompanion read alerts from your gig apps.</string>
     <string name="native_setup_voice_switch">Voice alerts</string>
     <string name="native_setup_maps_title">Maps and Android Auto</string>
-    <string name="native_setup_maps_body">Set your gig apps to use Google Maps for directions. Look for Navigation in each app\'s settings.\n\nDuring a shift, an info card over Google Maps shows your stop, notes, and pay. Tap it for more, drag it to move it.\n\nOnly if your car has Android Auto: the same info shows there.</string>
+    <string name="native_setup_maps_body">Set your gig apps to use Google Maps for directions. Look for Navigation in each app\'s settings.\n\nDuring a shift, an info card over Google Maps shows your stop, notes, and pay. Tap it for more, drag it to move it.\n\nWith a stacked DoorDash order, open the task menu once. StackPilot tells you if another order of stops is better.\n\nOnly if your car has Android Auto: the same info shows there.</string>
     <string name="native_setup_maps_beta">You have the beta from our website. Android Auto may only show GigCompanion once you install it from Google Play. Google Maps still works in your car.</string>
     <string name="native_setup_app_title">Offers, gas, and ratings</string>
     <string name="native_setup_app_body">Your offer minimums, gas costs, and Status Cushion are in the main app. Continue there to finish.</string>
@@ -128,7 +130,7 @@
     <string name="disclosure_title">Before Opening Android Settings</string>
     <string name="disclosure_supported_apps">Supported apps only: DoorDash, Uber Eats, Instacart, Grubhub, and Walmart Spark.</string>
     <string name="disclosure_what_is_read_heading">What GigCompanion reads (active shift only)</string>
-    <string name="disclosure_what_is_read_body">Strictly while an active shift is running (Shift Active), GigCompanion reads incoming offer cards, order completion summaries, payouts, miles, estimated time, store names and addresses, drop-off notes or gate codes, and your tap on a hand-off button on DoorDash, Uber Eats, Instacart, Grubhub, and Walmart Spark.</string>
+    <string name="disclosure_what_is_read_body">Strictly while an active shift is running (Shift Active), GigCompanion reads incoming offer cards, order completion summaries, payouts, miles, estimated time, store names and addresses, drop-off notes or gate codes, delivery times and stops in your task list, and your taps on arrived, pickup, and hand-off buttons on DoorDash, Uber Eats, Instacart, Grubhub, and Walmart Spark.</string>
     <string name="disclosure_what_is_not_done_heading">What GigCompanion never does</string>
     <string name="disclosure_what_is_not_done_body">• Zero automated taps, swipes, or gestures — strictly read-only.\n• Zero off-duty screen reading when your shift is off.\n• Unrelated notifications (SMS, OTP codes, banking, personal chats) are ignored and dropped immediately.</string>
     <string name="disclosure_data_handling_heading">Local on-device data handling</string>

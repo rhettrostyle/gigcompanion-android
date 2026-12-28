@@ -36,6 +36,11 @@
 - [x] **Discord link on the Welcome screen:** Next build. No schema change.
 - [x] **Address-based drop-off pins (Build 34):** Saves address, unit, gate code, and notes on the phone. Alerts need an address match. No schema change. Older pins with no address stay saved but quiet.
 - [x] **Quiet pins and earnings fix (Build 36):** Pins save silently and alert only on an address match. Each delivery is paid once, and declined add-ons stay declined. No schema or flag changes.
+- [x] **StackPilot (Pro, unlocked for beta, next build):** Suggests a better stop order for stacked DoorDash orders. Flag `PRO_STACK_PILOT_ENABLED = true`, local setting `stack_pilot_enabled`, and a phone-only SQLite file `stack_pilot.db` (store waits and store locations, no customers). No D1 or Alembic change.
+- [ ] **StackPilot needs a real task list screenshot:** The reader was written without one. See the Needed row in `SCREEN_WORDING_INDEX.md`.
+- [ ] **StackPilot stop locations:** It only knows stores and drop-offs saved on this phone, so it stays quiet at new addresses. Looking up an address would send it to an outside service, which needs an owner decision and a privacy page change.
+- [x] **Store wait timer (next build):** Starts and ends on the driver's taps, with GPS as backup in every app. Saves to `storeDwellSec` on each order. No schema change.
+- [ ] **Store buttons in other apps:** Only DoorDash's arrived and pickup buttons are known. Others rely on GPS until we have screenshots.
 - [x] **DoorDash store names:** Read from the store's place on the offer card instead of the first text on screen. No schema or flag changes.
 - [ ] **Check store names on a real dash:** Any offer still logged without its store needs a screenshot of the offer card.
 - [ ] **Check earnings on a real dash:** Compare the shift total with DoorDash's "This dash" after a dash with a declined add-on.
