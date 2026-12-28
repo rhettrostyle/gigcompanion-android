@@ -11,6 +11,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import app.thegigcompanion.android.data.DoorstepPinStore
 import app.thegigcompanion.android.data.PinContentFilter
+import app.thegigcompanion.android.data.SharedNoteCopy
+import app.thegigcompanion.android.data.SharedNotes
 import app.thegigcompanion.android.location.ShiftStateStore
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.util.Locale
@@ -84,7 +86,7 @@ class QuickActionDialogActivity : AppCompatActivity() {
             setSingleLine(true)
         }
         val sharedTipLabel = android.widget.TextView(this).apply {
-            text = "Shared Delivery Tip (optional · visible to drivers)"
+            text = if (SharedNotes.isEnabled(context)) SharedNoteCopy.SECTION else SharedNoteCopy.SECTION_OFF
             textSize = 11f
             setPadding(0, (10 * density).toInt(), 0, (2 * density).toInt())
         }
@@ -94,7 +96,7 @@ class QuickActionDialogActivity : AppCompatActivity() {
             setSingleLine(true)
         }
         val sharedNudge = android.widget.TextView(this).apply {
-            text = PinContentFilter.SHARED_TIP_HELPER_NUDGE
+            text = if (SharedNotes.isEnabled(context)) SharedNoteCopy.SECTION_HINT else PinContentFilter.SHARED_TIP_HELPER_NUDGE
             textSize = 10f
             setTextColor(0xFF94A3B8.toInt())
             setPadding(0, 0, 0, (8 * density).toInt())
@@ -105,6 +107,7 @@ class QuickActionDialogActivity : AppCompatActivity() {
         container.addView(privateNoteLabel)
         container.addView(privateNoteInput)
         container.addView(sharedTipLabel)
+        val tagChips = if (SharedNotes.isEnabled(this)) NoteTagChips(this, existingPin.tags).also { container.addView(it) } else null
         container.addView(sharedTipInput)
         container.addView(sharedNudge)
 
@@ -136,6 +139,12 @@ class QuickActionDialogActivity : AppCompatActivity() {
                     ).show()
                     return@setOnClickListener
                 }
+                val shareProblem = if (SharedNotes.isEnabled(this)) SharedNotes.problemWith(sharedTipText) else null
+                if (shareProblem != null) {
+                    sharedTipInput.error = shareProblem
+                    Toast.makeText(this, shareProblem, Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
                 val sharedValidation = PinContentFilter.validateSharedTip(sharedTipText)
                 if (!sharedValidation.allowed) {
                     sharedTipInput.error = sharedValidation.errorMessage
@@ -147,14 +156,16 @@ class QuickActionDialogActivity : AppCompatActivity() {
                     return@setOnClickListener
                 }
 
-                DoorstepPinStore.updatePin(
+                val updated = DoorstepPinStore.updatePin(
                     context = this,
                     id = existingPin.id,
                     label = labelText,
-                    sharedTip = sharedTipText.ifBlank { null },
+                    sharedTip = sharedTipText,
                     privateNote = privateNoteText.ifBlank { null },
+                    tags = tagChips?.selected(),
                 )
-                Toast.makeText(this, "Private pin updated", Toast.LENGTH_SHORT).show()
+                val shareResult = updated?.let { SharedNotes.publish(this, it) }
+                Toast.makeText(this, shareResult ?: "Private pin updated", Toast.LENGTH_LONG).show()
                 dialog.dismiss()
                 finish()
             }
@@ -178,7 +189,7 @@ class QuickActionDialogActivity : AppCompatActivity() {
             setSingleLine(true)
         }
         val sharedTipLabel = android.widget.TextView(this).apply {
-            text = "Shared Delivery Tip (optional · visible to drivers)"
+            text = if (SharedNotes.isEnabled(context)) SharedNoteCopy.SECTION else SharedNoteCopy.SECTION_OFF
             textSize = 11f
             setPadding(0, (10 * density).toInt(), 0, (2 * density).toInt())
         }
@@ -187,7 +198,7 @@ class QuickActionDialogActivity : AppCompatActivity() {
             setSingleLine(true)
         }
         val sharedNudge = android.widget.TextView(this).apply {
-            text = PinContentFilter.SHARED_TIP_HELPER_NUDGE
+            text = if (SharedNotes.isEnabled(context)) SharedNoteCopy.SECTION_HINT else PinContentFilter.SHARED_TIP_HELPER_NUDGE
             textSize = 10f
             setTextColor(0xFF94A3B8.toInt())
             setPadding(0, 0, 0, (8 * density).toInt())
@@ -238,6 +249,12 @@ class QuickActionDialogActivity : AppCompatActivity() {
                     ).show()
                     return@setOnClickListener
                 }
+                val shareProblem = if (SharedNotes.isEnabled(this)) SharedNotes.problemWith(sharedTipText) else null
+                if (shareProblem != null) {
+                    sharedTipInput.error = shareProblem
+                    Toast.makeText(this, shareProblem, Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
                 val sharedValidation = PinContentFilter.validateSharedTip(sharedTipText)
                 if (!sharedValidation.allowed) {
                     sharedTipInput.error = sharedValidation.errorMessage
@@ -259,10 +276,11 @@ class QuickActionDialogActivity : AppCompatActivity() {
                         noteText = combinedQuickNote,
                         addressOrDrop = addressText,
                     )
+                    var shareResult: String? = null
                     if (snapshot.lastLat != null && snapshot.lastLng != null &&
                         DoorstepPinStore.isValidCoordinate(snapshot.lastLat, snapshot.lastLng)
                     ) {
-                        DoorstepPinStore.upsertPin(
+                        val pin = DoorstepPinStore.upsertPin(
                             context = this,
                             addressKey = addressText,
                             lat = snapshot.lastLat,
@@ -273,8 +291,9 @@ class QuickActionDialogActivity : AppCompatActivity() {
                             sharedTip = sharedTipText.ifBlank { null },
                             privateNote = privateNoteText.ifBlank { null },
                         )
+                        if (sharedTipText.isNotEmpty()) shareResult = SharedNotes.publish(this, pin)
                     }
-                    Toast.makeText(this, "Pin note saved", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, shareResult ?: "Pin note saved", Toast.LENGTH_LONG).show()
                 }
                 dialog.dismiss()
                 finish()

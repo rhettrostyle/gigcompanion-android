@@ -36,6 +36,8 @@ data class SharedNote(val ref: String, val lat: Double, val lng: Double, val tag
 object SharedNoteCopy {
     const val BADGE = "Driver note"
     const val SECTION = "SHARE WITH DRIVERS (OPTIONAL)"
+    /** Until sharing is on, only the driver sees their tip. */
+    const val SECTION_OFF = "DELIVERY TIP (OPTIONAL · ONLY YOU FOR NOW)"
     const val SECTION_HINT = "Other drivers delivering to this address see this and the spot you pinned. No names, codes, or details about people."
     const val PERSONAL = "Keep names, codes, and details about people in your private note."
     const val TOO_LONG = "Keep shared notes under 140 letters."

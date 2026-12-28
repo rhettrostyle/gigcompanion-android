@@ -11,6 +11,7 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 - **Busy Store Alert Uses Only Your Own Waits in Beta (`SharedStoreWaits.kt`, `DriverSharing.kt`):** It shows once more than 2 of your last 10 visits to a store took 10 minutes or longer, at any time of day. Store waits are no longer sent to or from other drivers. `DRIVER_SHARING_STAGE` turns sharing on at launch, and later narrows waits to the day and hour.
 
 ### Fixed
+- **Delivery Tip Label (`QuickActionDialogActivity.kt`, `FloatingQuickMenuManager.kt`):** Pin screens said the tip was visible to drivers. It is not yet, so they now say only you see it for now.
 - **Clearing a Shared Tip (`DoorstepPinStore.kt`):** Emptying the shared tip on a pin now removes it. Before, the old one came back.
 
 ## [1.3.0-beta.39] (Build 39) — 2026-12-28

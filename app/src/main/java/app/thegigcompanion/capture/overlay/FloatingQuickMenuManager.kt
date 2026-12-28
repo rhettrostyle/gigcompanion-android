@@ -1545,7 +1545,7 @@ object FloatingQuickMenuManager {
         card.addView(titleTv)
 
         val subtitleTv = TextView(context).apply {
-            text = "Optional shared delivery tip and private gate code / note."
+            text = "Optional delivery tip and private gate code / note."
             textSize = 11f
             setTextColor(0xFF94A3B8.toInt())
             layoutParams = LinearLayout.LayoutParams(
@@ -1556,7 +1556,7 @@ object FloatingQuickMenuManager {
         card.addView(subtitleTv)
 
         val sharedLabelTv = TextView(context).apply {
-            text = if (canShare) SharedNoteCopy.SECTION else "SHARED DELIVERY TIP (OPTIONAL)"
+            text = if (canShare) SharedNoteCopy.SECTION else SharedNoteCopy.SECTION_OFF
             textSize = 10f
             setTypeface(Typeface.DEFAULT, Typeface.BOLD)
             setTextColor(0xFFFDE68A.toInt())
