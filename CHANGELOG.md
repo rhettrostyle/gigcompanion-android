@@ -7,8 +7,13 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 ### Changed
 - **One Place for IRS Mileage Rates (`MileageRateConfig.kt`):** Offer grades, Settings, and Android Auto now read the rate from one table keyed by country and tax year. The current `$0.76/mi` rate and offer grades do not change. No published 2027 rate was found as of Dec 27, 2026, so the app keeps using the 2026 rate until one is added. Settings now shows which year the rate is for.
 
+## [1.3.0-beta.40] (Build 40) — 2026-12-28
+
 ### Fixed
 - **Overlays on Foldables (`OverlayScreenWatcher.kt`, `FloatingOfferOverlayManager.kt`, `FloatingPinApproachOverlayManager.kt`, `FloatingQuickMenuManager.kt`):** The offer card, pin card, and quick menu stay phone-sized on an unfolded screen, and move back on screen after you fold or unfold. A note you are typing is kept.
+
+### Changed
+- **Build 40 (`versionCode = 40`, `versionName = "1.3.0"`):** Overlay fixes for foldable phones.
 
 ## [1.3.0-beta.39] (Build 39) — 2026-12-28
 
