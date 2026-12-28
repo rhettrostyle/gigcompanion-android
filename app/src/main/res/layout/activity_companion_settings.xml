@@ -344,6 +344,24 @@
                     android:textColor="@color/gc_text_muted"
                     android:textSize="11sp" />
 
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchDropOffSpots"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:minHeight="48dp"
+                    android:text="@string/switch_drop_off_spots"
+                    android:textColor="@color/gc_text_primary"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="@string/drop_off_spots_note"
+                    android:textColor="@color/gc_text_muted"
+                    android:textSize="11sp" />
+
                 <!-- Walk through every permission in FeaturePermissionRegistry (resets dismissed flags) -->
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnRerunInitialSetup"

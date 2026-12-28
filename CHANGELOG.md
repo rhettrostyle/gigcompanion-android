@@ -5,6 +5,7 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 ## [Unreleased]
 
 ### Added
+- **Drop-Off Spots (`DropOffSpots.kt`, `GigScreenReaderService.kt`, `MainActivity.kt`):** When an order ends with a photo, signature, or hand-off, the exact spot is sent to our database with a one-way code of the address. No name, notes, gate code, or account. Drivers who already set up the app are asked once, and there is a switch in Companion Settings.
 - **Shared Delivery Notes, off until the launch event (`SharedNotes.kt`, `NoteTagChips.kt`, `ShiftLocationService.kt`, `FloatingMapsCardManager.kt`):** When you pin a spot, you will be able to share a warning such as Dog, Stairs, Hard to find, or Gate code needed, plus a short note and the spot. Drivers delivering to that address see and hear it. Gate codes and private notes are never shared. One tap fills in the shared note from your private one, without codes, names, or personal details, for you to check before saving.
 
 ### Changed

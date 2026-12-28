@@ -144,6 +144,7 @@ object ShiftStateStore {
     private const val KEY_MAPS_CARD_ENABLED = "maps_card_enabled"
     private const val KEY_STACK_PILOT_ENABLED = "stack_pilot_enabled"
     private const val KEY_STORE_WAIT_SHARING = "store_wait_sharing"
+    private const val KEY_DROP_OFF_SPOTS = "drop_off_spots"
     private const val KEY_NOTE_SHARING = "delivery_note_sharing"
     private const val KEY_STORE_WAIT_CONTRIBUTOR = "store_wait_contributor"
     private const val KEY_MAPS_CARD_EXPANDED = "maps_card_expanded"
@@ -390,6 +391,8 @@ object ShiftStateStore {
         context: Context,
         acceptedAtMs: Long = System.currentTimeMillis(),
     ): Boolean {
+        // The disclosure covers drop-off spots. A driver who turned them off keeps them off.
+        if (dropOffSpotsChoice(context) == null) setDropOffSpotsChoice(context, true)
         prefs(context).edit()
             .putBoolean(KEY_AUTO_CAPTURE_DISCLOSURE_ACCEPTED, true)
             .putLong(KEY_AUTO_CAPTURE_DISCLOSURE_ACCEPTED_AT, acceptedAtMs)
@@ -555,6 +558,13 @@ object ShiftStateStore {
     /** Off means this phone neither sends store waits nor gets other drivers' waits. */
     fun isStoreWaitSharingEnabled(context: Context): Boolean =
         DriverSharing.isOn && prefs(context).getBoolean(KEY_STORE_WAIT_SHARING, true)
+
+    /** Whether drop-off spots go to our database. Null until the driver has agreed or declined. */
+    fun dropOffSpotsChoice(context: Context): Boolean? =
+        prefs(context).run { if (contains(KEY_DROP_OFF_SPOTS)) getBoolean(KEY_DROP_OFF_SPOTS, false) else null }
+
+    fun setDropOffSpotsChoice(context: Context, on: Boolean) =
+        prefs(context).edit().putBoolean(KEY_DROP_OFF_SPOTS, on).apply()
 
     /** Off means this phone neither shares delivery notes nor gets other drivers' notes. */
     fun isNoteSharingEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_NOTE_SHARING, true)

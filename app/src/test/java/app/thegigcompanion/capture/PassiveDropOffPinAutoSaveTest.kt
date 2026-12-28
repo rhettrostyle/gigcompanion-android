@@ -196,15 +196,38 @@ class PassiveDropOffPinAutoSaveTest {
         fun finished(vararg lines: String) = DropOffFinished.byScreen(
             ScreenReadContext(GigPlatform.DOORDASH.packageName, now, visibleTexts = lines.toList()),
         )
-        assertFalse(finished("Deliver to Sam T", "Handed order to customer", "Directions"))
-        assertFalse(finished("No-contact delivery", "Complete delivery steps"))
-        assertTrue(finished("Submit photo"))
-        assertTrue(DropOffFinished.byTap(listOf("Handed order to customer", null)))
-        assertFalse(DropOffFinished.byTap(listOf("Complete delivery steps")))
+        assertNull(finished("Deliver to Sam T", "Handed order to customer", "Directions"))
+        assertNull(finished("No-contact delivery", "Complete delivery steps"))
+        assertEquals(DropOffProof.PHOTO, finished("Submit photo"))
+        assertEquals(DropOffProof.SIGNATURE, finished("Signature captured"))
+        assertEquals(DropOffProof.HANDED, DropOffFinished.byTap(listOf("Handed order to customer", null)))
+        assertEquals(DropOffProof.PHOTO, DropOffFinished.byTap(listOf(null, "Take photo")))
+        assertEquals(DropOffProof.SIGNATURE, DropOffFinished.byTap(listOf("Collect signature")))
+        assertNull(DropOffFinished.byTap(listOf("Complete delivery steps")))
         // The instruction, not the button
-        assertFalse(DropOffFinished.byTap(listOf("Hand it to customer")))
-        assertFalse(DropOffFinished.byTap(listOf("Directions", null)))
-        assertTrue(finished("Delivery complete!"))
+        assertNull(DropOffFinished.byTap(listOf("Hand it to customer")))
+        assertNull(DropOffFinished.byTap(listOf("Directions", null)))
+        assertEquals(DropOffProof.OTHER, finished("Delivery complete!"))
+    }
+
+    @Test
+    fun everyFinishedDropOffGivesASpotWithNothingPersonal() {
+        val fix = DeviceGpsFix(lat = baseLat, lng = baseLng, accuracyMeters = 8.0, capturedAtMs = now)
+        val spot = DropOffSpots.spotOf(trip.copy(customerName = "Sam T"), fix, isShiftActive = true, pickupSpots = emptyList())!!
+        val body = DropOffSpots.body("phone-1", spot, DropOffProof.SIGNATURE)!!
+        assertEquals(
+            setOf("address", "building", "reporter", "lat", "lng", "accuracy", "proof", "platform"),
+            body.keys().asSequence().toSet(),
+        )
+        listOf("Sam", "4421", "stairs", "sample", "phone-1").forEach { assertFalse(it, body.toString().contains(it, ignoreCase = true)) }
+        assertEquals("signature", body.getString("proof"))
+        assertFalse("a unit is not its building", body.getString("address") == body.getString("building"))
+        val next = DropOffSpots.body("phone-1", spot.copy(addressKey = "102 sample st"), DropOffProof.PHOTO)!!
+        assertFalse("two addresses cannot be tied to one phone", body.getString("reporter") == next.getString("reporter"))
+        assertNull("no street address", DropOffSpots.body("p", spot.copy(addressKey = "pinned spot 31 3113 -92 4451"), DropOffProof.PHOTO))
+        assertNull("at the store", DropOffSpots.spotOf(trip, fix, true, listOf(baseLat to baseLng)))
+        assertNull("bad GPS", DropOffSpots.spotOf(trip, fix.copy(accuracyMeters = 45.0), true, emptyList()))
+        assertNull("off shift", DropOffSpots.spotOf(trip, fix, false, emptyList()))
     }
 
     @Test

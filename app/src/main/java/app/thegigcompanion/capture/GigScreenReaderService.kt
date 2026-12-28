@@ -162,20 +162,31 @@ class CompletionGpsTrigger(
  * drop-off screen, even at the store.
  */
 object DropOffFinished {
-    private val BUTTONS = setOf(
-        "handed order to customer", "handed order directly to customer", "handed to customer",
-        "handed it to customer", "complete delivery", "confirm delivery", "confirm drop-off", "mark as delivered",
+    private val BUTTONS = mapOf(
+        DropOffProof.HANDED to setOf(
+            "handed order to customer", "handed order directly to customer", "handed to customer", "handed it to customer",
+        ),
+        DropOffProof.PHOTO to setOf("take photo", "take a photo", "submit photo", "confirm photo", "upload photo"),
+        DropOffProof.SIGNATURE to setOf(
+            "collect signature", "get signature", "capture signature", "submit signature", "confirm signature",
+        ),
+        DropOffProof.OTHER to setOf("complete delivery", "confirm delivery", "confirm drop-off", "mark as delivered"),
     )
-    private val LINES = setOf(
-        "submit photo", "photo submitted", "drop-off complete", "delivery complete", "delivery completed",
+    private val LINES = mapOf(
+        DropOffProof.PHOTO to setOf("submit photo", "photo submitted"),
+        DropOffProof.SIGNATURE to setOf("submit signature", "signature submitted", "signature captured", "signature collected"),
+        DropOffProof.OTHER to setOf("drop-off complete", "delivery complete", "delivery completed"),
     )
 
-    fun byScreen(context: ScreenReadContext): Boolean = ParserUtils.collectLines(context).any { clean(it) in LINES }
+    fun byScreen(context: ScreenReadContext): DropOffProof? = find(LINES, ParserUtils.collectLines(context))
 
     /** @param tapped the words on the button the driver just tapped. */
-    fun byTap(tapped: List<CharSequence?>): Boolean = tapped.any { it != null && clean(it.toString()) in BUTTONS }
+    fun byTap(tapped: List<CharSequence?>): DropOffProof? = find(BUTTONS, tapped.mapNotNull { it?.toString() })
 
-    private fun clean(text: String): String = text.trim().trimEnd('!', '.').lowercase(Locale.US)
+    private fun find(words: Map<DropOffProof, Set<String>>, texts: List<String>): DropOffProof? {
+        val seen = texts.map { it.trim().trimEnd('!', '.').lowercase(Locale.US) }.toSet()
+        return words.entries.firstOrNull { entry -> entry.value.any { it in seen } }?.key
+    }
 }
 
 /** The driver's own taps at the store. Seeing these buttons means nothing, since they show before arrival. */
@@ -219,6 +230,8 @@ class GigScreenReaderService : AccessibilityService() {
     private val offerStateTracker = OfferStateTracker(registry = parserRegistry).apply {
         currentStay = StackPilot.arrivals::stay
     }
+    /** The stop whose spot was already sent, since a photo and a finished screen both count. */
+    private var sentSpotStopKey: String? = null
     private val completionGpsTrigger = CompletionGpsTrigger(registry = parserRegistry)
     private val contentDebouncer = AccessibilityEventDebouncer(
         debounceWindowMs = AccessibilityEventDebouncer.DEFAULT_DEBOUNCE_MS,
@@ -319,7 +332,7 @@ class GigScreenReaderService : AccessibilityService() {
                     warnIfBusy(platform, trip?.storeName, nowMs)
                 }
                 StoreTap.pickedUp(tapped) -> recordStoreWait(platform, trip, nowMs)
-                trip != null && DropOffFinished.byTap(tapped) -> autoSaveDropOffPin(pkg, trip)
+                trip != null -> DropOffFinished.byTap(tapped)?.let { onDropOffFinished(pkg, trip, it) }
             }
             return
         }
@@ -467,10 +480,10 @@ class GigScreenReaderService : AccessibilityService() {
         } else {
             updateActiveTrip(platform, screenContext, detectedState, resolvedEvent?.outcome)
         }
-        if (tripBeforeScreen?.platform == platform &&
-            (resolvedEvent?.outcome == OfferOutcome.COMPLETED || DropOffFinished.byScreen(screenContext))
-        ) {
-            autoSaveDropOffPin(pkg, tripBeforeScreen)
+        if (tripBeforeScreen?.platform == platform) {
+            val proof = DropOffFinished.byScreen(screenContext)
+                ?: DropOffProof.OTHER.takeIf { resolvedEvent?.outcome == OfferOutcome.COMPLETED }
+            if (proof != null) onDropOffFinished(pkg, tripBeforeScreen, proof)
         }
         if (detectedState == ScreenState.OFFER_CARD) {
             val activeOffer = offerStateTracker.getPendingOffer(platform)
@@ -673,10 +686,24 @@ class GigScreenReaderService : AccessibilityService() {
         }
     }
 
-    private fun autoSaveDropOffPin(pkg: String, trip: ActiveTrip) {
-        if (!ShiftStateStore.isAutoSavePrivatePinOnDropOffEnabled(this)) return
+    /** Saves the driver's own pin if they turned that on, and sends the spot to our database if they agreed. */
+    private fun onDropOffFinished(pkg: String, trip: ActiveTrip, proof: DropOffProof) {
+        val savePin = ShiftStateStore.isAutoSavePrivatePinOnDropOffEnabled(this)
+        val sendSpot = DropOffSpots.isOn(this) && trip.stopKey != sentSpotStopKey
+        if (!savePin && !sendSpot) return
         if (!claimPassiveAutoPinAttempt(trip.platform)) return
-        requestFreshFix { fix -> evaluateAndSavePassivePrivatePin(pkg, trip, fix ?: readCachedAccurateShiftFix()) }
+        requestFreshFix { fresh ->
+            val fix = fresh ?: readCachedAccurateShiftFix()
+            if (savePin) evaluateAndSavePassivePrivatePin(pkg, trip, fix)
+            if (sendSpot) sendDropOffSpot(trip, fix, proof)
+        }
+    }
+
+    private fun sendDropOffSpot(trip: ActiveTrip, fix: DeviceGpsFix?, proof: DropOffProof) {
+        val stores = synchronized(autoPinLock) { pickupSpots.toList() }
+        val spot = DropOffSpots.spotOf(trip, fix, ShiftStateStore.read(this).isActive, stores) ?: return
+        sentSpotStopKey = trip.stopKey
+        DropOffSpots.record(this, spot, proof)
     }
 
     @SuppressLint("MissingPermission")

@@ -52,6 +52,7 @@ import app.thegigcompanion.android.update.BetaReleaseManifest
 import app.thegigcompanion.android.update.BetaUpdateClient
 import app.thegigcompanion.android.update.BetaUpdateStatus
 import app.thegigcompanion.capture.AutoCaptureConsentManager
+import app.thegigcompanion.capture.DropOffSpots
 import app.thegigcompanion.capture.AutoCaptureDiagnostics
 import app.thegigcompanion.capture.BrokenHealthGate
 import app.thegigcompanion.capture.CaptureHealthEvaluator
@@ -96,6 +97,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
     private lateinit var switchAdvancedDebug: MaterialSwitch
     private lateinit var switchPromptOnGigAppOpen: MaterialSwitch
     private lateinit var switchAutoSavePrivatePin: MaterialSwitch
+    private lateinit var switchDropOffSpots: MaterialSwitch
     private lateinit var switchOfferTts: MaterialSwitch
     private lateinit var switchRecordableOfferTts: MaterialSwitch
     private lateinit var switchCarCustomerDetails: MaterialSwitch
@@ -209,6 +211,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
         switchAdvancedDebug = findViewById(R.id.switchAdvancedDebug)
         switchPromptOnGigAppOpen = findViewById(R.id.switchPromptOnGigAppOpen)
         switchAutoSavePrivatePin = findViewById(R.id.switchAutoSavePrivatePin)
+        switchDropOffSpots = findViewById(R.id.switchDropOffSpots)
         switchOfferTts = findViewById(R.id.switchOfferTts)
         switchRecordableOfferTts = findViewById(R.id.switchRecordableOfferTts)
         switchCarCustomerDetails = findViewById(R.id.switchCarCustomerDetails)
@@ -402,6 +405,9 @@ class CompanionSettingsActivity : AppCompatActivity() {
             }
         }
 
+        switchDropOffSpots.setOnCheckedChangeListener { _, isChecked ->
+            if (DropOffSpots.isOn(this) != isChecked) DropOffSpots.setOn(this, isChecked)
+        }
         switchAutoSavePrivatePin.setOnCheckedChangeListener { _, isChecked ->
             if (ShiftStateStore.isAutoSavePrivatePinOnDropOffEnabled(this) != isChecked) {
                 ShiftStateStore.setAutoSavePrivatePinOnDropOffEnabled(this, isChecked)
@@ -766,6 +772,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
             switchPromptOnGigAppOpen.isChecked = promptOnLaunch
         }
         val autoSavePrivatePin = ShiftStateStore.isAutoSavePrivatePinOnDropOffEnabled(this)
+        switchDropOffSpots.isChecked = DropOffSpots.isOn(this)
         if (switchAutoSavePrivatePin.isChecked != autoSavePrivatePin) {
             switchAutoSavePrivatePin.isChecked = autoSavePrivatePin
         }
@@ -1412,6 +1419,8 @@ class CompanionSettingsActivity : AppCompatActivity() {
                     R.string.switch_auto_save_private_pin,
                     ShiftStateStore.isAutoSavePrivatePinOnDropOffEnabled(this),
                 ) { switchAutoSavePrivatePin.isChecked = it }
+                addSwitch(R.string.switch_drop_off_spots, DropOffSpots.isOn(this)) { switchDropOffSpots.isChecked = it }
+                addText(getString(R.string.drop_off_spots_note))
                 if (DriverSharing.isOn) {
                     addSwitch(R.string.switch_shared_notes, ShiftStateStore.isNoteSharingEnabled(this)) {
                         switchSharedNotes.isChecked = it

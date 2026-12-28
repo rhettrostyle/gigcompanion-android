@@ -118,7 +118,13 @@ class AutoCaptureDisclosureAndPermissionsTest {
         assertTrue(stringsXml.contains("Zero automated taps, swipes, or gestures"))
         assertTrue(stringsXml.contains("Zero off-duty screen reading"))
         assertTrue(stringsXml.contains("SMS, OTP codes, banking"))
-        assertTrue(stringsXml.contains("No personal customer data is sold or shared"))
+        // Both the setup disclosure and the one-time notice say what leaves the phone, that it may be licensed, and how to stop it
+        for (name in listOf("disclosure_data_handling_body", "drop_off_spots_notice_body")) {
+            val text = stringsXml.lines().firstOrNull { it.contains("name=\"$name\"") }.orEmpty()
+            listOf("exact spot", "to our servers", "one-way code of the address", "may license the spots", "are never sent", "ettings").forEach {
+                assertTrue("$name must say: $it", text.contains(it))
+            }
+        }
         assertTrue(stringsXml.contains(">Not Now<"))
         assertTrue(stringsXml.contains(">I Agree &amp; Open Settings<"))
 

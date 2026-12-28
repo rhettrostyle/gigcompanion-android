@@ -17,8 +17,10 @@ import app.thegigcompanion.android.location.NativeLocationHelper
 import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.android.twa.GigCompanionBridge
 import app.thegigcompanion.capture.AutoCaptureConsentManager
+import app.thegigcompanion.capture.DropOffSpots
 import app.thegigcompanion.capture.overlay.FloatingQuickMenuManager
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 /**
  * Minimal Welcome Launch Screen for GigCompanion Android:
@@ -31,6 +33,7 @@ import com.google.android.material.button.MaterialButton
  */
 class MainActivity : AppCompatActivity() {
 
+    private var noticeShowing = false
     private var tvWelcomeGreeting: TextView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,7 +50,7 @@ class MainActivity : AppCompatActivity() {
 
         // Only skip the simplified launch screen if a caller explicitly requests direct TWA routing
         if (shouldRouteDirectlyToTwa(intent)) {
-            launchTwaShiftTabAndFinish()
+            routeToTwaAfterNotice()
             return
         }
 
@@ -98,7 +101,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (shouldRouteDirectlyToTwa(intent)) {
-            launchTwaShiftTabAndFinish()
+            routeToTwaAfterNotice()
         }
     }
 
@@ -106,6 +109,27 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         FloatingQuickMenuManager.markGigCompanionForegrounded()
         renderGreeting()
+    }
+
+    /** Drivers who agreed before drop-off spots existed see this once, never during a shift. */
+    private fun routeToTwaAfterNotice() {
+        if (noticeShowing) return
+        if (!DropOffSpots.needsNotice(this)) {
+            launchTwaShiftTabAndFinish()
+            return
+        }
+        noticeShowing = true
+        fun choose(on: Boolean) {
+            DropOffSpots.setOn(this, on)
+            launchTwaShiftTabAndFinish()
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.drop_off_spots_notice_title)
+            .setMessage(R.string.drop_off_spots_notice_body)
+            .setCancelable(false)
+            .setPositiveButton(R.string.drop_off_spots_agree) { _, _ -> choose(true) }
+            .setNegativeButton(R.string.drop_off_spots_decline) { _, _ -> choose(false) }
+            .show()
     }
 
     private fun openDiscordInvite() {
