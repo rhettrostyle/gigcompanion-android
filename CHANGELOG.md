@@ -10,6 +10,7 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 
 ### Changed
 - **Busy Store Alert Uses Only Your Own Waits in Beta (`SharedStoreWaits.kt`, `DriverSharing.kt`):** It shows once more than 2 of your last 10 visits to a store took 10 minutes or longer, at any time of day. Store waits are no longer sent to or from other drivers. `DRIVER_SHARING_STAGE` turns sharing on at launch, and later narrows waits to the day and hour.
+- **Shorter Phone Setup (`AndroidOnboardingFlow.kt`, `CompanionSettingsActivity.kt`):** Removed the "Ready to Drive" screen. After location and battery, first-time setup opens the dashboard. Rerunning from Android Settings stays there. `Rerun native setup` still explains each setting.
 
 ### Fixed
 - **Delivery Tip Label (`QuickActionDialogActivity.kt`, `FloatingQuickMenuManager.kt`):** Pin screens said the tip was visible to drivers. It is not yet, so they now say only you see it for now.
