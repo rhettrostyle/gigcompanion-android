@@ -3,7 +3,7 @@
 > **Sync Policy:** Kept in sync with `gigcompanion/ROADMAP.md` and `GEMINI.md` on every engineering milestone.
 
 ## Live System Snapshot
-- **Package & Target:** `app.thegigcompanion.android` · API 36 (Android 16) / Min SDK 26 · `v1.3.0` (Build 39).
+- **Package & Target:** `app.thegigcompanion.android` · API 36 (Android 16) / Min SDK 26 · `v1.3.0` (Build 40).
 - **Onboarding & Navigation Parity:** 4-step `AndroidOnboardingFlow` (`RESTRICTED_SETTINGS` [sideloaded Android 13+ only] → `OVERLAY_AND_ACCESSIBILITY` → `LOCATION_AND_BATTERY` → `IN_APP_SETTINGS_HANDOFF`) wired to `CompanionSettingsActivity`, `ShiftStateStore`, `GigCompanionBridge`, and the floating bubble Google Maps double-tap toggle (`com.google.android.apps.maps` in `<queries>`).
 - **Single Source of Truth Permissions:** All permission-requiring features register in `FeaturePermissionRegistry.DEFAULT_SPECS` so in-app Settings (`gigcompanion://gc-permissions`) and **Rerun phone setup** (`gigcompanion://gc-rerun-setup`) stay in sync.
 - **Future-Proofing, Internationalization & B2B Data Rules (Permanent):** All new native features, parsers, storage models, and UI screens must stay i18n-ready (no hardcoded `$`/`mi`/`mpg`/`USD`, canonical metric or unit-paired storage, centralized Android string resources), keep read-only offer parsers modular and keyed by `platform_id` and tax/mileage rules keyed by `country_code`, strictly separate PII from k-anonymous operational telemetry (supporting one-click Export/Delete for GDPR/CCPA), preserve nullable `org_id`/`fleet_id` hooks and server-driven tier/regional flags (`free`/`pro`/`fleet`), keep active-driving & double-tap navigation toggles free of intrusive ads, and maintain Web + Android onboarding parity (see `GEMINI.md`).
@@ -45,7 +45,7 @@
 - [x] **DoorDash store names:** Read from the store's place on the offer card instead of the first text on screen. No schema or flag changes.
 - [ ] **Check store names on a real dash:** Any offer still logged without its store needs a screenshot of the offer card.
 - [ ] **Check earnings on a real dash:** Compare the shift total with DoorDash's "This dash" after a dash with a declined add-on.
-- [x] **Overlays on foldables:** Offer card, pin card, and quick menu cap at 440dp and move back on screen after folding or unfolding. No schema, flag, or permission changes. Needs a test on a real foldable.
+- [x] **Overlays on foldables (Build 40):** Offer card, pin card, and quick menu cap at 440dp and move back on screen after folding or unfolding. No schema, flag, or permission changes. Needs a test on a real foldable.
 - [x] **Gate check (Build 38):** Shows the driver's own gate codes saved within 0.25 mi when an order has none. No schema, flag, or permission changes.
 - [ ] **Try the gate check at a real gate:** Confirm it shows before the keypad and stays quiet when driving past.
 - [ ] **Try drop-off pins on real deliveries:** Confirm no restaurant pins, one pin per address, and an alert on a repeat delivery.
