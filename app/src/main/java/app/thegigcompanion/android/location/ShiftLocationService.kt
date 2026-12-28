@@ -26,6 +26,9 @@ import app.thegigcompanion.android.auto.TripContent
 import app.thegigcompanion.android.data.DoorstepPinStore
 import app.thegigcompanion.android.data.GateCheckTracker
 import app.thegigcompanion.android.data.SavedGateCodes
+import app.thegigcompanion.android.auto.CarTtsManager
+import app.thegigcompanion.android.data.SharedNoteCopy
+import app.thegigcompanion.android.data.SharedNotes
 import app.thegigcompanion.android.twa.GigCompanionBridge
 import app.thegigcompanion.android.twa.TwaLauncherActivity
 import app.thegigcompanion.capture.ActiveTripStore
@@ -81,6 +84,7 @@ class ShiftLocationService : Service() {
     private var locationUpdatesActive = false
     private val pinApproachEvaluator = PinApproachEvaluator()
     private val gateCheckTracker = GateCheckTracker()
+    private var sharedNoteStopKey: String? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val periodicCheckRunnable = object : Runnable {
@@ -121,6 +125,7 @@ class ShiftLocationService : Service() {
                 evaluateAndNotifyReminders(updated)
                 val speedMph = if (loc.hasSpeed()) loc.speed * 2.236936 else null
                 checkDoorstepArrivalGeofence(loc.latitude, loc.longitude, speedMph)
+                checkSharedNotes(loc.latitude, loc.longitude, speedMph)
                 checkForGate(loc.latitude, loc.longitude, speedMph)
             }
         }
@@ -178,6 +183,20 @@ class ShiftLocationService : Service() {
             // The card is the alert. A notification is only for when it cannot show, or for the car screen.
             showNotification = !cardShown || GigCompanionCarSession.isConnected,
         )
+    }
+
+    /** Other drivers' warnings for this address, once per stop. The driver's own pin alert comes first. */
+    private fun checkSharedNotes(lat: Double, lng: Double, speedMph: Double?) {
+        val trip = ActiveTripStore.currentDropOff() ?: return
+        val found = SharedNotes.forTrip(this, trip, lat, lng, System.currentTimeMillis())
+        if (trip.stopKey == sharedNoteStopKey || FloatingPinApproachOverlayManager.isShowing()) return
+        if (speedMph != null && speedMph > PinApproachEvaluator.MAX_APPROACH_SPEED_MPH) return
+        val notes = SharedNotes.near(found, lat, lng, SharedNotes.ALERT_WITHIN_MILES).take(2)
+        if (notes.isEmpty() || !FloatingPinApproachOverlayManager.showSharedNotes(this, notes)) return
+        sharedNoteStopKey = trip.stopKey
+        if (ShiftStateStore.isPinApproachTtsEnabled(this)) {
+            CarTtsManager.speak(this, "${SharedNoteCopy.BADGE}. " + notes.joinToString(". ") { SharedNoteCopy.line(it) })
+        }
     }
 
     /** The order shows no gate code, but the driver has saved some nearby. No sound, voice, or notification. */

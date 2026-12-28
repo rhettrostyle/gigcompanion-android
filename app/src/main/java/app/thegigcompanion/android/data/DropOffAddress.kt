@@ -36,7 +36,8 @@ object DropOffAddress {
     /** The street address without its unit, spelled one way. */
     fun building(raw: String): String = split(raw).first
 
-    private fun split(raw: String): Pair<String, String?> {
+    /** The street address and the unit, if any. */
+    internal fun split(raw: String): Pair<String, String?> {
         val key = DoorstepPinStore.normalizeAddressKey(raw)
         val unit = UNIT_REGEX.find(key)
         val street = if (unit == null) key else key.substring(0, unit.range.first)

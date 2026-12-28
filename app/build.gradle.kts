@@ -47,6 +47,8 @@ android {
 
         // StackPilot is Pro, and unlocked for everyone during the Founding Beta.
         buildConfigField("boolean", "PRO_STACK_PILOT_ENABLED", "true")
+        // 1 = own waits and notes only (beta), 2 = shared between drivers (launch event), 3 = also by day and hour.
+        buildConfigField("int", "DRIVER_SHARING_STAGE", "1")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

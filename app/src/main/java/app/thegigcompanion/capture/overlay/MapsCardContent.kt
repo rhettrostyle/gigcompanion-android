@@ -5,6 +5,7 @@ import app.thegigcompanion.android.auto.TripContent
 import app.thegigcompanion.android.data.DoorstepPinRecord
 import app.thegigcompanion.android.data.GateCheckCopy
 import app.thegigcompanion.android.data.NearbyGateCode
+import app.thegigcompanion.android.data.SharedNote
 import app.thegigcompanion.android.location.ShiftSnapshot
 import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.capture.ActiveTrip
@@ -46,6 +47,8 @@ data class MapsCardModel(
     val pinNote: String? = null,
     /** The driver's own gate codes saved nearby, when this order shows none. */
     val gateCheck: String? = null,
+    /** What other drivers shared about this address. */
+    val sharedNotes: List<SharedNote> = emptyList(),
     val dash: String? = null,
     val gateCode: String? = null,
     val spokenNotes: String? = null,
@@ -60,6 +63,7 @@ object MapsCardContent {
         lastGigApp: GigPlatform?,
         nowMs: Long,
         nearbyGateCodes: List<NearbyGateCode> = emptyList(),
+        sharedNotes: List<SharedNote> = emptyList(),
     ): MapsCardModel {
         val totals = MapsCardCopy.dashTotals(snapshot.earningsUsd, ShiftStateStore.computeLiveHourlyRate(snapshot, nowMs))
         if (trip == null) {
@@ -74,6 +78,7 @@ object MapsCardContent {
             notes = TripContent.notesText(trip, pin = null),
             pinNote = (pin?.effectivePrivateNote() ?: pin?.effectiveSharedTip())?.let { MapsCardCopy.yourPin(it) },
             gateCheck = nearbyGateCodes.takeIf { it.isNotEmpty() }?.let { GateCheckCopy.summary(it) },
+            sharedNotes = sharedNotes.take(2),
             dash = MapsCardCopy.dashLine(totals),
             gateCode = trip.gateCode,
             spokenNotes = TripContent.notesText(trip, pin),

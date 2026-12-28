@@ -34,6 +34,8 @@ import app.thegigcompanion.android.R
 import app.thegigcompanion.android.data.DoorstepPinRecord
 import app.thegigcompanion.android.data.DoorstepPinStore
 import app.thegigcompanion.android.data.PinContentFilter
+import app.thegigcompanion.android.data.SharedNoteCopy
+import app.thegigcompanion.android.data.SharedNotes
 import app.thegigcompanion.android.feedback.FeedbackAttachment
 import app.thegigcompanion.android.feedback.FeedbackClient
 import app.thegigcompanion.android.feedback.FeedbackMetadata
@@ -1518,6 +1520,7 @@ object FloatingQuickMenuManager {
         val wm = windowManager ?: return
         val windowType = activeWindowType ?: return
         dismissInlineModalInternal()
+        val canShare = SharedNotes.isEnabled(context)
 
         val density = context.resources.displayMetrics.density
         val card = LinearLayout(context).apply {
@@ -1553,7 +1556,7 @@ object FloatingQuickMenuManager {
         card.addView(subtitleTv)
 
         val sharedLabelTv = TextView(context).apply {
-            text = "SHARED DELIVERY TIP (OPTIONAL)"
+            text = if (canShare) SharedNoteCopy.SECTION else "SHARED DELIVERY TIP (OPTIONAL)"
             textSize = 10f
             setTypeface(Typeface.DEFAULT, Typeface.BOLD)
             setTextColor(0xFFFDE68A.toInt())
@@ -1563,6 +1566,7 @@ object FloatingQuickMenuManager {
             ).apply { topMargin = (10f * density).toInt() }
         }
         card.addView(sharedLabelTv)
+        val tagChips = if (canShare) NoteTagChips(context, savedPin.tags).also { card.addView(it) } else null
 
         val sharedTipInput = EditText(context).apply {
             hint = "Parking, entrance, or building hint (e.g., Rear stairs)"
@@ -1596,7 +1600,7 @@ object FloatingQuickMenuManager {
         card.addView(sharedTipInput)
 
         val nudgeTv = TextView(context).apply {
-            text = PinContentFilter.SHARED_TIP_HELPER_NUDGE
+            text = if (canShare) SharedNoteCopy.SECTION_HINT else PinContentFilter.SHARED_TIP_HELPER_NUDGE
             textSize = 10f
             setTextColor(0xFF94A3B8.toInt())
             layoutParams = LinearLayout.LayoutParams(
@@ -1739,28 +1743,39 @@ object FloatingQuickMenuManager {
                     ).show()
                     return@setOnClickListener
                 }
+                val shareProblem = if (canShare) SharedNotes.problemWith(sharedTipText) else null
+                if (shareProblem != null) {
+                    errorTv.text = shareProblem
+                    errorTv.visibility = View.VISIBLE
+                    return@setOnClickListener
+                }
                 errorTv.visibility = View.GONE
-                if (sharedTipText.isNotEmpty() || privateText.isNotEmpty()) {
-                    DoorstepPinStore.updatePin(
+                val hadShared = !(savedPin.sharedTip ?: savedPin.notes).isNullOrBlank()
+                val tagsChanged = tagChips != null && tagChips.selected() != savedPin.tags
+                if (sharedTipText.isNotEmpty() || privateText.isNotEmpty() || hadShared || tagsChanged) {
+                    val updated = DoorstepPinStore.updatePin(
                         context = context,
                         id = savedPin.id,
-                        notes = sharedTipText.ifBlank { null },
-                        sharedTip = sharedTipText.ifBlank { null },
+                        sharedTip = sharedTipText,
                         privateNote = privateText.ifBlank { null },
+                        tags = tagChips?.selected(),
                     )
+                    val shareResult = updated?.let { SharedNotes.publish(context, it) }
                     val combinedQuickNote = listOfNotNull(
                         sharedTipText.ifBlank { null },
                         privateText.ifBlank { null },
                     ).joinToString(" · ")
-                    ShiftStateStore.recordQuickNote(
-                        context = context,
-                        noteText = combinedQuickNote,
-                        addressOrDrop = savedPin.addressKey,
-                        platform = savedPin.platform,
-                        lat = savedPin.lat,
-                        lng = savedPin.lng,
-                    )
-                    Toast.makeText(context, "Pin saved", Toast.LENGTH_SHORT).show()
+                    if (combinedQuickNote.isNotEmpty()) {
+                        ShiftStateStore.recordQuickNote(
+                            context = context,
+                            noteText = combinedQuickNote,
+                            addressOrDrop = savedPin.addressKey,
+                            platform = savedPin.platform,
+                            lat = savedPin.lat,
+                            lng = savedPin.lng,
+                        )
+                    }
+                    Toast.makeText(context, shareResult ?: "Pin saved", Toast.LENGTH_LONG).show()
                 }
                 dismissInlineModalInternal()
                 collapseMenuInternal()
@@ -1778,7 +1793,9 @@ object FloatingQuickMenuManager {
             OverlayFocusPolicy.resolveInlineModalFlags(focusable = true),
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.CENTER
+            // With the warning buttons the card is taller, so it starts high enough to clear the keyboard
+            gravity = if (canShare) Gravity.TOP or Gravity.CENTER_HORIZONTAL else Gravity.CENTER
+            if (canShare) y = (40f * density).toInt()
             dimAmount = 0.50f
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN or
                 WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE

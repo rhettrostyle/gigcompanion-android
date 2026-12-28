@@ -36,6 +36,8 @@
 - [x] **Discord link on the Welcome screen:** Next build. No schema change.
 - [x] **Address-based drop-off pins (Build 34):** Saves address, unit, gate code, and notes on the phone. Alerts need an address match. No schema change. Older pins with no address stay saved but quiet.
 - [x] **Quiet pins and earnings fix (Build 36):** Pins save silently and alert only on an address match. Each delivery is paid once, and declined add-ons stay declined. No schema or flag changes.
+- [x] **Sharing held for launch (next build):** `DRIVER_SHARING_STAGE = 1`, so waits and notes stay personal. Launch steps are in the web repo's `ROADMAP.md`.
+- [x] **Shared delivery notes, built and switched off (next build):** New fields `tags` and `share_id` on saved pins, and local file `gc_shared_notes_v1`. No new permission. Not tried on a phone yet.
 - [x] **Shared store waits and busy store alert (Build 39):** Sends each wait or shopping speed under a random ID and looks up one nearby store at a time. Local setting on by default; off stops both. No new permission. Not tried on a real delivery yet.
 - [x] **StackPilot (Pro, unlocked for beta, Build 38):** Suggests a better stop order for stacked DoorDash orders. Flag `PRO_STACK_PILOT_ENABLED = true`, local setting `stack_pilot_enabled`, and a phone-only SQLite file `stack_pilot.db` (store waits and store locations, no customers). No D1 or Alembic change.
 - [ ] **StackPilot needs a real task list screenshot:** The reader was written without one. See the Needed row in `SCREEN_WORDING_INDEX.md`.
