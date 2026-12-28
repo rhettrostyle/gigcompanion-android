@@ -27,6 +27,12 @@ under **Shift → Shift Offer Log**. Crop out customer names, addresses, and pho
 - [ ] **Long shift:** after 2 or more hours with the screen off at times, the miles and shift are still there.
 - [ ] **End the shift:** total pay matches DoorDash, apart from late tips.
 
+## Foldable phones
+
+- [ ] **Unfold with an offer card showing:** the card stays phone-sized and fully on screen.
+- [ ] **Fold again:** the card and the floating button are still on screen.
+- [ ] **Fold while typing a note:** your text is still there.
+
 ## Half pay on canceled orders (Build 29)
 
 - [ ] **Canceled order with a dollar amount shown:** that exact amount is added, and the order shows `Canceled`.

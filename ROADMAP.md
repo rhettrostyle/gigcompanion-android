@@ -45,6 +45,7 @@
 - [x] **DoorDash store names:** Read from the store's place on the offer card instead of the first text on screen. No schema or flag changes.
 - [ ] **Check store names on a real dash:** Any offer still logged without its store needs a screenshot of the offer card.
 - [ ] **Check earnings on a real dash:** Compare the shift total with DoorDash's "This dash" after a dash with a declined add-on.
+- [x] **Overlays on foldables:** Offer card, pin card, and quick menu cap at 440dp and move back on screen after folding or unfolding. No schema, flag, or permission changes. Needs a test on a real foldable.
 - [x] **Gate check (Build 38):** Shows the driver's own gate codes saved within 0.25 mi when an order has none. No schema, flag, or permission changes.
 - [ ] **Try the gate check at a real gate:** Confirm it shows before the keypad and stays quiet when driving past.
 - [ ] **Try drop-off pins on real deliveries:** Confirm no restaurant pins, one pin per address, and an alert on a repeat delivery.

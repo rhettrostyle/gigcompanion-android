@@ -4,6 +4,9 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 
 ## [Unreleased]
 
+### Fixed
+- **Overlays on Foldables (`OverlayScreenWatcher.kt`, `FloatingOfferOverlayManager.kt`, `FloatingPinApproachOverlayManager.kt`, `FloatingQuickMenuManager.kt`):** The offer card, pin card, and quick menu stay phone-sized on an unfolded screen, and move back on screen after you fold or unfold. A note you are typing is kept.
+
 ## [1.3.0-beta.39] (Build 39) — 2026-12-28
 
 ### Added
