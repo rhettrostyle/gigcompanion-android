@@ -27,24 +27,40 @@ class SharedStoreWaitsTest {
         assertTrue(SharedStoreWaits.parse("""{"ok":false}""").isEmpty())
     }
 
+    private fun busy(stage: Int, own: List<StoreVisit>, shared: List<SharedStore> = emptyList()) =
+        SharedStoreWaits.busyWait(own, shared, lat, lng, fridayNight, stage)
+
     @Test
-    fun warnsOnlyWhenThisStoreIsBusyRightNow() {
-        fun busy(own: List<StoreVisit>, shared: List<SharedStore>) = SharedStoreWaits.busyWait(own, shared, lat, lng, fridayNight)
-        assertEquals(18 to false, busy(emptyList(), listOf(store(18))))
-        assertNull("busy at another time", busy(emptyList(), listOf(store(18, now = false))))
-        assertNull("a short wait", busy(emptyList(), listOf(store(9))))
-        assertNull("another branch", busy(emptyList(), listOf(store(18, at = lat + 0.02))))
-        assertNull(busy(emptyList(), emptyList()))
+    fun betaUsesOnlyTheDriversOwnLongWaits() {
+        val beta = DriverSharing.PERSONAL
+        assertNull("two long waits are not enough", busy(beta, List(2) { visit(12.0) }))
+        val own = List(3) { visit(12.0, bucket = "WEEKDAY_LUNCH") } + visit(4.0)
+        val wait = busy(beta, own)
+        assertEquals("any time of day counts", BusyWait.Often(3, 4), wait)
+        assertEquals("You waited 10 min or more on 3 of your last 4 visits here.", SharedStoreCopy.busy(wait!!))
+        assertNull("another branch", busy(beta, List(3) { visit(12.0, at = lat + 0.02) }))
+        assertNull("other drivers are left out", busy(beta, emptyList(), listOf(store(18))))
+        assertEquals("the build drivers get now", DriverSharing.PERSONAL, DriverSharing.stage)
     }
 
     @Test
-    fun theDriversOwnWaitsComeFirst() {
-        fun busy(own: List<StoreVisit>) = SharedStoreWaits.busyWait(own, listOf(store(18)), lat, lng, fridayNight)
-        assertEquals(12 to true, busy(List(3) { visit(12.0) }))
-        assertNull("always quick for this driver", busy(List(3) { visit(3.0) }))
-        assertEquals("two visits are too few", 18 to false, busy(List(2) { visit(3.0) }))
-        assertEquals("other times do not count", 18 to false, busy(List(3) { visit(3.0, bucket = "WEEKDAY_LUNCH") }))
-        assertEquals("other branches do not count", 18 to false, busy(List(3) { visit(3.0, at = lat + 0.02) }))
+    fun launchAddsOtherDriversAtAnyTime() {
+        val launch = DriverSharing.SHARED
+        val wait = busy(launch, emptyList(), listOf(store(18, now = false)))
+        assertEquals("Drivers usually wait about 18 min here.", SharedStoreCopy.busy(wait!!))
+        assertNull("a short wait", busy(launch, emptyList(), listOf(store(9))))
+        assertNull("another branch", busy(launch, emptyList(), listOf(store(18, at = lat + 0.02))))
+        assertEquals(BusyWait.Often(3, 3), busy(launch, List(3) { visit(12.0) }, listOf(store(18))))
+    }
+
+    @Test
+    fun laterItGoesByDayAndHour() {
+        val later = DriverSharing.BY_TIME
+        assertNull("busy at another time", busy(later, emptyList(), listOf(store(18, now = false))))
+        assertEquals(BusyWait.Usual(18, own = false, atThisTime = true), busy(later, emptyList(), listOf(store(18))))
+        assertEquals(BusyWait.Usual(12, own = true, atThisTime = true), busy(later, List(3) { visit(12.0) }, listOf(store(18))))
+        assertNull("always quick for this driver", busy(later, List(3) { visit(3.0) }, listOf(store(18))))
+        assertNull(busy(later, List(3) { visit(12.0, bucket = "WEEKDAY_LUNCH") }))
     }
 
     @Test

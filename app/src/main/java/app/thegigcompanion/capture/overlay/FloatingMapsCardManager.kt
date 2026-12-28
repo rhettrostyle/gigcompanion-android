@@ -21,10 +21,13 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import app.thegigcompanion.android.auto.AutoCompanionHelper
 import app.thegigcompanion.android.auto.CarTtsManager
 import app.thegigcompanion.android.auto.TripContent
 import app.thegigcompanion.android.data.DoorstepPinStore
 import app.thegigcompanion.android.data.SavedGateCodes
+import app.thegigcompanion.android.data.SharedNoteCopy
+import app.thegigcompanion.android.data.SharedNotes
 import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.capture.ActiveTripStore
 import app.thegigcompanion.capture.GigPlatform
@@ -103,6 +106,7 @@ object FloatingMapsCardManager {
                 .firstNotNullOfOrNull { GigPlatform.fromPackage(it) },
             nowMs = System.currentTimeMillis(),
             nearbyGateCodes = SavedGateCodes.near(trip, pins, snapshot.lastLat, snapshot.lastLng),
+            sharedNotes = SharedNotes.forTrip(context, trip, snapshot.lastLat, snapshot.lastLng, System.currentTimeMillis()),
         )
         if (model.stopKey == hiddenStopKey) {
             dismiss()
@@ -223,14 +227,17 @@ object FloatingMapsCardManager {
         }
         attachDrag(context, header, density)
         root.addView(header)
+        val sharedNotes = model.sharedNotes.takeIf { it.isNotEmpty() }?.let { SharedNoteCopy.summary(it) }
         if (!expanded) {
             // The gate code is what drivers need at the door, so it never takes a tap to see.
             addLine(model.notes, 12.5f, 0xFFFDE68A.toInt(), bold = false, lines = 1)
+            addLine(sharedNotes, 12.5f, 0xFFFDE68A.toInt(), bold = true, lines = 2)
             addLine(model.gateCheck, 12.5f, 0xFF6EE7B7.toInt(), bold = true, lines = 2)
             return root
         }
 
         addLine(model.notes, 13f, 0xFFFDE68A.toInt(), bold = true, lines = 4)
+        addLine(sharedNotes, 13f, 0xFFFDE68A.toInt(), bold = true, lines = 4)
         addLine(model.gateCheck, 13f, 0xFF6EE7B7.toInt(), bold = true, lines = 4)
         addLine(model.pinNote, 13f, 0xFF6EE7B7.toInt(), bold = false, lines = 3)
         addLine(model.dash, 13f, 0xFFCBD5E1.toInt(), bold = false, lines = 1)
@@ -244,6 +251,17 @@ object FloatingMapsCardManager {
                 })
             }
             model.gateCode?.let { code -> add(MapsCardCopy.COPY_GATE_CODE to { copyGateCode(context, code) }) }
+            model.sharedNotes.firstOrNull()?.let { note ->
+                add(SharedNoteCopy.GO_TO_SPOT to {
+                    AutoCompanionHelper.launchPhoneGoogleMapsNavigation(context, note.lat, note.lng)
+                    Unit
+                })
+                add(SharedNoteCopy.REPORT to {
+                    SharedNotes.report(context, model.sharedNotes)
+                    toast(context, SharedNoteCopy.REPORTED)
+                    render(context, windowType)
+                })
+            }
             add(MapsCardCopy.PIN_SPOT to { FloatingQuickMenuManager.pinThisSpot(context) })
             model.backTo?.let { app ->
                 add(MapsCardCopy.backTo(app.displayName) to {

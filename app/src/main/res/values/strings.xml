@@ -59,6 +59,8 @@
     <string name="stack_pilot_note">Pro · Unlocked for Beta. With a stacked DoorDash order, open the task menu once. If another order saves time or miles and keeps drop-offs on time, a card tells you. It needs stops you have been to before, and never taps for you.</string>
     <string name="switch_store_waits">Share store wait times with drivers</string>
     <string name="store_waits_note">Sends the store, day, hour, and your wait or shopping speed under a random ID. Never your account, pay, or customers. In return, you see other drivers\' times and a busy store alert. Turn it off to stop both.</string>
+    <string name="switch_shared_notes">Share delivery notes with drivers</string>
+    <string name="shared_notes_note">Only what you add under Share with drivers when you pin a spot, and that spot. Drivers delivering to the same address see it. Your gate codes and private notes stay on this phone. Turn it off to stop seeing notes and delete the ones you shared.</string>
     <string name="maps_card_reader_off">Screen Reader is off, so the info card won\'t show. Turn it on with Rerun phone setup.</string>
     <string name="switch_car_customer_details">Show customer name and address</string>
     <string name="car_customer_details_note">The address shows on the Google Maps card. Both show on Android Auto, if your car has it. This only changes what is shown. The name is never saved or sent. A saved drop-off pin keeps its address, on this phone only.</string>
@@ -116,6 +118,12 @@
     <string name="native_setup_bubble_switch">Include Google Maps</string>
     <string name="native_setup_offer_title">Offer card</string>
     <string name="native_setup_offer_body">The card over your gig app is rainbow for the best offers, green for good, yellow for caution, and red for decline. It grades by your vehicle\'s running costs, so pick what you drive.</string>
+    <string name="switch_drop_off_spots">Help map the right door</string>
+    <string name="drop_off_spots_note">When a delivery ends, sends the exact spot and a one-way code of the address to GigCompanion. Never the customer\'s name, notes, gate code, or your account.</string>
+    <string name="drop_off_spots_notice_title">New: help map the right door</string>
+    <string name="drop_off_spots_notice_body">When a delivery ends, GigCompanion can now send the exact spot to our servers, with a one-way code of the address, the gig app, and whether it was a photo, signature, or hand-off.\n\nThis helps drivers find the right door, and we may license the spots to mapping and delivery companies. The customer\'s name, notes, gate codes, and your account are never sent.\n\nYou can change this anytime in Companion Settings.</string>
+    <string name="drop_off_spots_agree">I agree</string>
+    <string name="drop_off_spots_decline">No thanks</string>
     <string name="native_setup_pins_title">Private pins</string>
     <string name="native_setup_pins_body">Saves the address, spot, gate code, and notes when a delivery ends. You hear about it when you deliver to that address again. If an order has no gate code, you also see the ones you saved nearby.\n\nIt stays on this phone. The customer\'s name is never saved.</string>
     <string name="native_setup_voice_title">Voice and notifications</string>
@@ -135,14 +143,15 @@
     <string name="disclosure_what_is_read_body">Strictly while an active shift is running (Shift Active), GigCompanion reads incoming offer cards, order completion summaries, payouts, miles, estimated time, store names and addresses, drop-off notes or gate codes, delivery times and stops in your task list, and your taps on arrived, pickup, and hand-off buttons on DoorDash, Uber Eats, Instacart, Grubhub, and Walmart Spark.</string>
     <string name="disclosure_what_is_not_done_heading">What GigCompanion never does</string>
     <string name="disclosure_what_is_not_done_body">• Zero automated taps, swipes, or gestures — strictly read-only.\n• Zero off-duty screen reading when your shift is off.\n• Unrelated notifications (SMS, OTP codes, banking, personal chats) are ignored and dropped immediately.</string>
-    <string name="disclosure_data_handling_heading">Local on-device data handling</string>
-    <string name="disclosure_data_handling_body">Offer details are processed locally on your device to calculate $/mi and $/hr and display the color-coded Offer Overlay. No personal customer data is sold or shared. The customer\'s name and address are shown only if you turn on Show customer name and address. Otherwise they are used only to match your saved pins and tell orders apart. The customer\'s name is never saved or sent. If you pin a drop-off, or turn on auto-save, its address, gate code, and notes are saved on this phone only.\n\nStore wait times and shopping speed are shared with other drivers under a random ID, with the store\'s location, day, and hour. You can turn this off in settings.</string>
+    <string name="disclosure_data_handling_heading">How your data is handled</string>
+    <string name="disclosure_data_handling_body">Offer details are processed locally on your device to calculate $/mi and $/hr and display the color-coded Offer Overlay. The customer\'s name and address are shown only if you turn on Show customer name and address. Otherwise they are used to match your saved pins, tell orders apart, and mark drop-off spots. The customer\'s name is never saved or sent. If you pin a drop-off, or turn on auto-save, its address, gate code, and notes are saved on this phone only.\n\nWhen a delivery ends, its exact spot is sent to our servers with a one-way code of the address, the gig app, and how it was handed off. This helps drivers find the right door, and we may license the spots to mapping and delivery companies. The customer\'s name, notes, gate code, and your account are never sent. You can turn this off in settings.</string>
+    <string name="disclosure_sharing_body">Store wait times and shopping speed are shared with other drivers under a random ID, with the store\'s location, day, and hour. During a delivery, a one-way code of the address and your approximate area are sent to look up notes from other drivers. If you add a note under Share with drivers, that note and the spot you pinned are shared. You can turn both off in settings.</string>
     <string name="disclosure_manual_note">This permission is optional. If you tap Not Now, manual Offer Check and Doorstep Pins remain 100% functional.</string>
     <string name="disclosure_cta_agree">I Agree &amp; Open Settings</string>
     <string name="disclosure_cta_not_now">Not Now</string>
     <string name="diagnostics_toggle_collapsed">Auto-Capture Diagnostics ▸</string>
     <string name="diagnostics_toggle_expanded">Auto-Capture Diagnostics ▾</string>
-    <string name="accessibility_service_description">Read-only offer helper for DoorDash, Uber Eats, Instacart, Grubhub, and Walmart Spark. Reads visible offer payout, mileage, and drop-off notes to calculate net pay and show saved doorstep notes. If you turn it on, also shows the customer name and address on the Google Maps card and your car screen. Never auto-taps buttons and never reads personal messages.</string>
+    <string name="accessibility_service_description">Read-only offer helper for DoorDash, Uber Eats, Instacart, Grubhub, and Walmart Spark. Reads visible offer payout, mileage, and drop-off notes to calculate net pay and show saved doorstep notes. If you agree, sends the spot where a delivery ended with a one-way code of its address. If you turn it on, also shows the customer name and address on the Google Maps card and your car screen. Never auto-taps buttons and never reads personal messages.</string>
     <string name="asset_statements" translatable="false">[{
         \"relation\": [\"delegate_permission/common.handle_all_urls\"],
         \"target\": {

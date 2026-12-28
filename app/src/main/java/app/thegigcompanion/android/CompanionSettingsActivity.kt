@@ -34,6 +34,7 @@ import app.thegigcompanion.android.auto.CarAlertCoordinator
 import app.thegigcompanion.android.auto.CarNotificationHelper
 import app.thegigcompanion.android.auto.CarTtsManager
 import app.thegigcompanion.android.data.DoorstepPinStore
+import app.thegigcompanion.android.data.SharedNotes
 import app.thegigcompanion.android.feedback.AttachmentReadResult
 import app.thegigcompanion.android.feedback.FeedbackAttachment
 import app.thegigcompanion.android.feedback.FeedbackClient
@@ -51,9 +52,11 @@ import app.thegigcompanion.android.update.BetaReleaseManifest
 import app.thegigcompanion.android.update.BetaUpdateClient
 import app.thegigcompanion.android.update.BetaUpdateStatus
 import app.thegigcompanion.capture.AutoCaptureConsentManager
+import app.thegigcompanion.capture.DropOffSpots
 import app.thegigcompanion.capture.AutoCaptureDiagnostics
 import app.thegigcompanion.capture.BrokenHealthGate
 import app.thegigcompanion.capture.CaptureHealthEvaluator
+import app.thegigcompanion.capture.stackpilot.DriverSharing
 import app.thegigcompanion.capture.overlay.FloatingQuickMenuManager
 import app.thegigcompanion.permissions.FeaturePermissionRegistry
 import app.thegigcompanion.permissions.FeaturePermissionSpec
@@ -94,6 +97,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
     private lateinit var switchAdvancedDebug: MaterialSwitch
     private lateinit var switchPromptOnGigAppOpen: MaterialSwitch
     private lateinit var switchAutoSavePrivatePin: MaterialSwitch
+    private lateinit var switchDropOffSpots: MaterialSwitch
     private lateinit var switchOfferTts: MaterialSwitch
     private lateinit var switchRecordableOfferTts: MaterialSwitch
     private lateinit var switchCarCustomerDetails: MaterialSwitch
@@ -120,6 +124,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
     private lateinit var switchMapsCard: MaterialSwitch
     private lateinit var switchStackPilot: MaterialSwitch
     private lateinit var switchStoreWaits: MaterialSwitch
+    private lateinit var switchSharedNotes: MaterialSwitch
 
     private var diagnosticsExpanded = false
     private var nativeSetupDialog: AlertDialog? = null
@@ -206,6 +211,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
         switchAdvancedDebug = findViewById(R.id.switchAdvancedDebug)
         switchPromptOnGigAppOpen = findViewById(R.id.switchPromptOnGigAppOpen)
         switchAutoSavePrivatePin = findViewById(R.id.switchAutoSavePrivatePin)
+        switchDropOffSpots = findViewById(R.id.switchDropOffSpots)
         switchOfferTts = findViewById(R.id.switchOfferTts)
         switchRecordableOfferTts = findViewById(R.id.switchRecordableOfferTts)
         switchCarCustomerDetails = findViewById(R.id.switchCarCustomerDetails)
@@ -232,6 +238,8 @@ class CompanionSettingsActivity : AppCompatActivity() {
         switchMapsCard = findViewById(R.id.switchMapsCard)
         switchStackPilot = findViewById(R.id.switchStackPilot)
         switchStoreWaits = findViewById(R.id.switchStoreWaits)
+        switchSharedNotes = findViewById(R.id.switchSharedNotes)
+        if (!DriverSharing.isOn) findViewById<View>(R.id.groupDriverSharing).visibility = View.GONE
         if (!BuildConfig.PRO_STACK_PILOT_ENABLED) {
             switchStackPilot.visibility = View.GONE
             findViewById<View>(R.id.tvStackPilotNote).visibility = View.GONE
@@ -397,6 +405,9 @@ class CompanionSettingsActivity : AppCompatActivity() {
             }
         }
 
+        switchDropOffSpots.setOnCheckedChangeListener { _, isChecked ->
+            if (DropOffSpots.isOn(this) != isChecked) DropOffSpots.setOn(this, isChecked)
+        }
         switchAutoSavePrivatePin.setOnCheckedChangeListener { _, isChecked ->
             if (ShiftStateStore.isAutoSavePrivatePinOnDropOffEnabled(this) != isChecked) {
                 ShiftStateStore.setAutoSavePrivatePinOnDropOffEnabled(this, isChecked)
@@ -417,6 +428,12 @@ class CompanionSettingsActivity : AppCompatActivity() {
         }
         switchStoreWaits.setOnCheckedChangeListener { _, isChecked ->
             ShiftStateStore.setStoreWaitSharingEnabled(this, isChecked)
+        }
+        switchSharedNotes.setOnCheckedChangeListener { _, isChecked ->
+            if (ShiftStateStore.isNoteSharingEnabled(this) != isChecked) {
+                ShiftStateStore.setNoteSharingEnabled(this, isChecked)
+                if (!isChecked) SharedNotes.removeAll(this)
+            }
         }
         switchMapsCard.setOnCheckedChangeListener { _, isChecked ->
             ShiftStateStore.setMapsCardEnabled(this, isChecked)
@@ -735,7 +752,10 @@ class CompanionSettingsActivity : AppCompatActivity() {
     private fun renderNavigationControls() {
         switchMapsCard.isChecked = ShiftStateStore.isMapsCardEnabled(this)
         switchStackPilot.isChecked = ShiftStateStore.isStackPilotEnabled(this)
-        switchStoreWaits.isChecked = ShiftStateStore.isStoreWaitSharingEnabled(this)
+        if (DriverSharing.isOn) {
+            switchStoreWaits.isChecked = ShiftStateStore.isStoreWaitSharingEnabled(this)
+            switchSharedNotes.isChecked = ShiftStateStore.isNoteSharingEnabled(this)
+        }
         val bubbleMapsToggle = ShiftStateStore.isBubbleMapsToggleEnabled(this)
         if (switchBubbleMapsToggle.isChecked != bubbleMapsToggle) {
             switchBubbleMapsToggle.isChecked = bubbleMapsToggle
@@ -752,6 +772,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
             switchPromptOnGigAppOpen.isChecked = promptOnLaunch
         }
         val autoSavePrivatePin = ShiftStateStore.isAutoSavePrivatePinOnDropOffEnabled(this)
+        switchDropOffSpots.isChecked = DropOffSpots.isOn(this)
         if (switchAutoSavePrivatePin.isChecked != autoSavePrivatePin) {
             switchAutoSavePrivatePin.isChecked = autoSavePrivatePin
         }
@@ -1373,10 +1394,20 @@ class CompanionSettingsActivity : AppCompatActivity() {
                 }
                 container.addView(group)
             }
-            NativeSetupStep.PRIVATE_PINS -> addSwitch(
-                R.string.switch_auto_save_private_pin,
-                ShiftStateStore.isAutoSavePrivatePinOnDropOffEnabled(this),
-            ) { switchAutoSavePrivatePin.isChecked = it }
+            NativeSetupStep.PRIVATE_PINS -> {
+                addSwitch(
+                    R.string.switch_auto_save_private_pin,
+                    ShiftStateStore.isAutoSavePrivatePinOnDropOffEnabled(this),
+                ) { switchAutoSavePrivatePin.isChecked = it }
+                addSwitch(R.string.switch_drop_off_spots, DropOffSpots.isOn(this)) { switchDropOffSpots.isChecked = it }
+                addText(getString(R.string.drop_off_spots_note))
+                if (DriverSharing.isOn) {
+                    addSwitch(R.string.switch_shared_notes, ShiftStateStore.isNoteSharingEnabled(this)) {
+                        switchSharedNotes.isChecked = it
+                    }
+                    addText(getString(R.string.shared_notes_note))
+                }
+            }
             NativeSetupStep.VOICE_ALERTS -> {
                 addSwitch(
                     R.string.native_setup_voice_switch,
@@ -1405,10 +1436,12 @@ class CompanionSettingsActivity : AppCompatActivity() {
                         switchStackPilot.isChecked = it
                     }
                 }
-                addSwitch(R.string.switch_store_waits, ShiftStateStore.isStoreWaitSharingEnabled(this)) {
-                    switchStoreWaits.isChecked = it
+                if (DriverSharing.isOn) {
+                    addSwitch(R.string.switch_store_waits, ShiftStateStore.isStoreWaitSharingEnabled(this)) {
+                        switchStoreWaits.isChecked = it
+                    }
+                    addText(getString(R.string.store_waits_note))
                 }
-                addText(getString(R.string.store_waits_note))
                 if (!AutoCaptureConsentManager.isAccessibilityServiceEnabled(this)) {
                     addText(getString(R.string.maps_card_reader_off))
                 }
@@ -1575,6 +1608,9 @@ class CompanionSettingsActivity : AppCompatActivity() {
         fromSetupSession: Boolean,
     ) {
         val dialogView = layoutInflater.inflate(R.layout.dialog_prominent_disclosure, null)
+        if (DriverSharing.isOn) {
+            dialogView.findViewById<TextView>(R.id.tvDisclosureDataHandling).append("\n\n" + getString(R.string.disclosure_sharing_body))
+        }
         val btnAgree = dialogView.findViewById<MaterialButton>(R.id.btnDisclosureAgree)
         val btnNotNow = dialogView.findViewById<MaterialButton>(R.id.btnDisclosureNotNow)
 

@@ -4,8 +4,17 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 
 ## [Unreleased]
 
+### Added
+- **Drop-Off Spots (`DropOffSpots.kt`, `GigScreenReaderService.kt`, `MainActivity.kt`):** When an order ends with a photo, signature, or hand-off, the exact spot is sent to our database with a one-way code of the address. No name, notes, gate code, or account. Drivers who already set up the app are asked once, and there is a switch in Companion Settings.
+- **Shared Delivery Notes, off until the launch event (`SharedNotes.kt`, `NoteTagChips.kt`, `ShiftLocationService.kt`, `FloatingMapsCardManager.kt`):** When you pin a spot, you will be able to share a warning such as Dog, Stairs, Hard to find, or Gate code needed, plus a short note and the spot. Drivers delivering to that address see and hear it. Gate codes and private notes are never shared. One tap fills in the shared note from your private one, without codes, names, or personal details, for you to check before saving.
+
 ### Changed
+- **Busy Store Alert Uses Only Your Own Waits in Beta (`SharedStoreWaits.kt`, `DriverSharing.kt`):** It shows once more than 2 of your last 10 visits to a store took 10 minutes or longer, at any time of day. Store waits are no longer sent to or from other drivers. `DRIVER_SHARING_STAGE` turns sharing on at launch, and later narrows waits to the day and hour.
 - **Shorter Phone Setup (`AndroidOnboardingFlow.kt`, `CompanionSettingsActivity.kt`):** Removed the "Ready to Drive" screen. After location and battery, first-time setup opens the dashboard. Rerunning from Android Settings stays there. `Rerun native setup` still explains each setting.
+
+### Fixed
+- **Delivery Tip Label (`QuickActionDialogActivity.kt`, `FloatingQuickMenuManager.kt`):** Pin screens said the tip was visible to drivers. It is not yet, so they now say only you see it for now.
+- **Clearing a Shared Tip (`DoorstepPinStore.kt`):** Emptying the shared tip on a pin now removes it. Before, the old one came back.
 
 ## [1.3.0-beta.40] (Build 40) — 2026-12-28
 

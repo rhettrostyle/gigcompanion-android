@@ -14,6 +14,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import app.thegigcompanion.android.data.GateCheckCopy
 import app.thegigcompanion.android.data.NearbyGateCode
+import app.thegigcompanion.android.data.SharedNote
+import app.thegigcompanion.android.data.SharedNoteCopy
 import app.thegigcompanion.android.location.PinApproachAlert
 import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.capture.stackpilot.SharedStoreCopy
@@ -34,6 +36,7 @@ object FloatingPinApproachOverlayManager {
 
     const val AUTO_DISMISS_MS = 10_000L
     const val GATE_CHECK_DISMISS_MS = 30_000L
+    const val SHARED_NOTE_DISMISS_MS = 15_000L
     const val TOP_OFFSET_DP = 84f
     const val MAX_CARD_WIDTH_DP = 336f
 
@@ -99,6 +102,14 @@ object FloatingPinApproachOverlayManager {
     fun showBusyStore(context: Context, text: String, dismissAfterMs: Long): Boolean =
         showCard(context, dismissAfterMs) { host, density ->
             buildLinesView(host, SharedStoreCopy.BADGE, density) { addLine -> addLine(text, 15f, TEXT_PRIMARY) }
+        }
+
+    /** What other drivers shared about the address the driver is delivering to. */
+    fun showSharedNotes(context: Context, notes: List<SharedNote>): Boolean =
+        showCard(context, SHARED_NOTE_DISMISS_MS) { host, density ->
+            buildLinesView(host, SharedNoteCopy.BADGE, density) { addLine ->
+                notes.take(2).forEach { addLine(SharedNoteCopy.line(it), 15f, TEXT_PRIMARY) }
+            }
         }
 
     fun isShowing(): Boolean = bannerView != null
