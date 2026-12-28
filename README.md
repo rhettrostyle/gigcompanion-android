@@ -35,7 +35,7 @@ Native Android Kotlin companion for **GigCompanion** ([thegigcompanion.app](http
 - **Permanent Onboarding Sync Rule:** Whenever a new feature requires an **OS permission**, **navigation / Android Auto setting**, or **initial user preference**, the first-time onboarding / initial setup flow (`app/src/main/java/app/thegigcompanion/android/AndroidOnboardingFlow.kt` + `FeaturePermissionRegistry.DEFAULT_SPECS` and the web `OnboardingWizard.tsx`) **MUST be updated in the same PR**.
 - Adding a new `FeaturePermissionSpec` to `DEFAULT_SPECS` automatically surfaces it in:
   1. **In-App & Native Settings** (`SettingsDrawer` → **Auto-Capture & Permissions** → `gigcompanion://gc-permissions` → `CompanionSettingsActivity` live ON/OFF controls), and
-  2. **Rerun Initial Setup** (`gigcompanion://gc-rerun-setup` & native `Rerun phone setup` button), which clears prior `dismissed` flags and walks through the 4-step `AndroidOnboardingFlow` (`RESTRICTED_SETTINGS` [sideloaded Android 13+ only] → `OVERLAY_AND_ACCESSIBILITY` → `LOCATION_AND_BATTERY` → `IN_APP_SETTINGS_HANDOFF`) while keeping manual Offer Check and Doorstep Pins 100% functional if skipped.
+  2. **Rerun Initial Setup** (`gigcompanion://gc-rerun-setup` & native `Rerun phone setup` button), which clears prior `dismissed` flags and walks through the short `AndroidOnboardingFlow` (`RESTRICTED_SETTINGS` [sideloaded Android 13+ only] → `OVERLAY_AND_ACCESSIBILITY` → `LOCATION_AND_BATTERY` → dashboard) while keeping manual Offer Check and Doorstep Pins 100% functional if skipped.
 
 ## Prerequisites & Mandatory Build / Deploy Command
 - **JDK 21** (for Gradle 8.13; Java 17 bytecode target) and **Android SDK Platform 36** (`local.properties` sets `sdk.dir`).

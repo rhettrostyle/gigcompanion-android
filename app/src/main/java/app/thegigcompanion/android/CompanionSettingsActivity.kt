@@ -1004,6 +1004,19 @@ class CompanionSettingsActivity : AppCompatActivity() {
             renderAutoCapturePermissionStatus()
             renderNavigationControls()
             Toast.makeText(this, "Initial setup complete", Toast.LENGTH_SHORT).show()
+            when (
+                AndroidOnboardingFlow.resolveDashboardHandoffAction(
+                    launchedFromWelcome = launchedFromWelcome,
+                    hasReturnUrl = pendingReturnUrl != null,
+                )
+            ) {
+                DashboardHandoffAction.LAUNCH_MAIN_ACTIVITY_CLEAR_TOP -> {
+                    startActivity(AndroidOnboardingFlow.buildDashboardHandoffIntent(this))
+                    finish()
+                }
+                DashboardHandoffAction.FINISH_TO_EXISTING_TASK -> finish()
+                DashboardHandoffAction.STAY_IN_SETTINGS -> Unit
+            }
             return
         }
         activeOnboardingSession = next
@@ -1229,39 +1242,6 @@ class CompanionSettingsActivity : AppCompatActivity() {
                     .setOnCancelListener {
                         activeOnboardingSession = null
                         awaitingSettingsReturnForOnboarding = false
-                    }
-                    .show()
-            }
-
-            AndroidOnboardingStep.IN_APP_SETTINGS_HANDOFF -> {
-                ShiftStateStore.setAndroidOnboardingCompleted(this, true)
-                ShiftStateStore.setWelcomeCompleted(this, true)
-                renderAutoCapturePermissionStatus()
-                renderNavigationControls()
-                MaterialAlertDialogBuilder(this)
-                    .setTitle(title)
-                    .setMessage("${copy.heading}\n\n${copy.body}")
-                    .setCancelable(true)
-                    .setPositiveButton(copy.primaryCta) { dialog, _ ->
-                        dialog.dismiss()
-                        activeOnboardingSession = null
-                        val launchedFromExistingTwa = pendingReturnUrl != null && !launchedFromWelcome
-                        when (AndroidOnboardingFlow.resolveDashboardHandoffAction(launchedFromExistingTwa)) {
-                            DashboardHandoffAction.FINISH_TO_EXISTING_TASK -> {
-                                finish()
-                            }
-                            DashboardHandoffAction.LAUNCH_MAIN_ACTIVITY_CLEAR_TOP -> {
-                                startActivity(AndroidOnboardingFlow.buildDashboardHandoffIntent(this))
-                                finish()
-                            }
-                        }
-                    }
-                    .setNegativeButton(copy.secondaryCta) { dialog, _ ->
-                        dialog.dismiss()
-                        startNativeSetup()
-                    }
-                    .setOnCancelListener {
-                        activeOnboardingSession = null
                     }
                     .show()
             }

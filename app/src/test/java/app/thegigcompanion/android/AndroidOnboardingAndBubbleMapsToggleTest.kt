@@ -26,7 +26,6 @@ class AndroidOnboardingAndBubbleMapsToggleTest {
                 AndroidOnboardingStep.RESTRICTED_SETTINGS,
                 AndroidOnboardingStep.OVERLAY_AND_ACCESSIBILITY,
                 AndroidOnboardingStep.LOCATION_AND_BATTERY,
-                AndroidOnboardingStep.IN_APP_SETTINGS_HANDOFF,
             ),
             steps,
         )
@@ -42,7 +41,6 @@ class AndroidOnboardingAndBubbleMapsToggleTest {
             listOf(
                 AndroidOnboardingStep.OVERLAY_AND_ACCESSIBILITY,
                 AndroidOnboardingStep.LOCATION_AND_BATTERY,
-                AndroidOnboardingStep.IN_APP_SETTINGS_HANDOFF,
             ),
             steps,
         )
@@ -55,7 +53,7 @@ class AndroidOnboardingAndBubbleMapsToggleTest {
             sdkInt = 32,
             isSideloadedBuild = true,
         )
-        assertEquals(3, steps.size)
+        assertEquals(2, steps.size)
         assertEquals(AndroidOnboardingStep.OVERLAY_AND_ACCESSIBILITY, steps.first())
     }
 
@@ -87,7 +85,7 @@ class AndroidOnboardingAndBubbleMapsToggleTest {
             sdkInt = 34,
             isSideloadedBuild = true,
         )
-        assertEquals(4, session.totalSteps)
+        assertEquals(3, session.totalSteps)
         assertEquals(AndroidOnboardingStep.RESTRICTED_SETTINGS, session.currentStep)
         assertFalse(session.hasVisitedAccessibilityForUnlock)
 
@@ -132,29 +130,33 @@ class AndroidOnboardingAndBubbleMapsToggleTest {
         assertEquals("Open App Info → Allow restricted settings", guidance.button2Label)
         assertEquals("Skip / I don't see the 3 dots", guidance.skipLinkLabel)
 
-        repeat(4) { session = session.advance() }
+        repeat(3) { session = session.advance() }
         assertTrue(session.isComplete)
     }
 
     @Test
-    fun inAppSettingsHandoffUsesSingleTaskNavigationWithoutRawBrowserUrl() {
+    fun finishingOnboardingUsesSingleTaskNavigationWithoutRawBrowserUrl() {
         assertEquals(
             DashboardHandoffAction.FINISH_TO_EXISTING_TASK,
-            AndroidOnboardingFlow.resolveDashboardHandoffAction(launchedFromExistingTwa = true),
+            AndroidOnboardingFlow.resolveDashboardHandoffAction(launchedFromWelcome = false, hasReturnUrl = true),
         )
         assertEquals(
             DashboardHandoffAction.LAUNCH_MAIN_ACTIVITY_CLEAR_TOP,
-            AndroidOnboardingFlow.resolveDashboardHandoffAction(launchedFromExistingTwa = false),
+            AndroidOnboardingFlow.resolveDashboardHandoffAction(launchedFromWelcome = true, hasReturnUrl = false),
+        )
+        assertEquals(
+            DashboardHandoffAction.LAUNCH_MAIN_ACTIVITY_CLEAR_TOP,
+            AndroidOnboardingFlow.resolveDashboardHandoffAction(launchedFromWelcome = true, hasReturnUrl = true),
+        )
+        assertEquals(
+            DashboardHandoffAction.STAY_IN_SETTINGS,
+            AndroidOnboardingFlow.resolveDashboardHandoffAction(launchedFromWelcome = false, hasReturnUrl = false),
         )
         assertEquals(
             android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or
                 android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP,
             AndroidOnboardingFlow.DASHBOARD_HANDOFF_INTENT_FLAGS,
         )
-
-        val copy = AndroidOnboardingFlow.copyFor(AndroidOnboardingStep.IN_APP_SETTINGS_HANDOFF)
-        assertEquals("Done — Go to Dashboard", copy.primaryCta)
-        assertEquals("Explain My Settings", copy.secondaryCta)
     }
 
     @Test
