@@ -119,6 +119,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
     private lateinit var switchBubbleMapsToggle: MaterialSwitch
     private lateinit var switchMapsCard: MaterialSwitch
     private lateinit var switchStackPilot: MaterialSwitch
+    private lateinit var switchStoreWaits: MaterialSwitch
 
     private var diagnosticsExpanded = false
     private var nativeSetupDialog: AlertDialog? = null
@@ -230,6 +231,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
         switchBubbleMapsToggle = findViewById(R.id.switchBubbleMapsToggle)
         switchMapsCard = findViewById(R.id.switchMapsCard)
         switchStackPilot = findViewById(R.id.switchStackPilot)
+        switchStoreWaits = findViewById(R.id.switchStoreWaits)
         if (!BuildConfig.PRO_STACK_PILOT_ENABLED) {
             switchStackPilot.visibility = View.GONE
             findViewById<View>(R.id.tvStackPilotNote).visibility = View.GONE
@@ -412,6 +414,9 @@ class CompanionSettingsActivity : AppCompatActivity() {
 
         switchStackPilot.setOnCheckedChangeListener { _, isChecked ->
             ShiftStateStore.setStackPilotEnabled(this, isChecked)
+        }
+        switchStoreWaits.setOnCheckedChangeListener { _, isChecked ->
+            ShiftStateStore.setStoreWaitSharingEnabled(this, isChecked)
         }
         switchMapsCard.setOnCheckedChangeListener { _, isChecked ->
             ShiftStateStore.setMapsCardEnabled(this, isChecked)
@@ -730,6 +735,7 @@ class CompanionSettingsActivity : AppCompatActivity() {
     private fun renderNavigationControls() {
         switchMapsCard.isChecked = ShiftStateStore.isMapsCardEnabled(this)
         switchStackPilot.isChecked = ShiftStateStore.isStackPilotEnabled(this)
+        switchStoreWaits.isChecked = ShiftStateStore.isStoreWaitSharingEnabled(this)
         val bubbleMapsToggle = ShiftStateStore.isBubbleMapsToggleEnabled(this)
         if (switchBubbleMapsToggle.isChecked != bubbleMapsToggle) {
             switchBubbleMapsToggle.isChecked = bubbleMapsToggle
@@ -1419,6 +1425,10 @@ class CompanionSettingsActivity : AppCompatActivity() {
                         switchStackPilot.isChecked = it
                     }
                 }
+                addSwitch(R.string.switch_store_waits, ShiftStateStore.isStoreWaitSharingEnabled(this)) {
+                    switchStoreWaits.isChecked = it
+                }
+                addText(getString(R.string.store_waits_note))
                 if (!AutoCaptureConsentManager.isAccessibilityServiceEnabled(this)) {
                     addText(getString(R.string.maps_card_reader_off))
                 }

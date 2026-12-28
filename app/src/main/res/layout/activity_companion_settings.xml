@@ -528,6 +528,25 @@
                     android:text="@string/stack_pilot_note"
                     android:textColor="@color/gc_text_muted"
                     android:textSize="11sp" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchStoreWaits"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:checked="true"
+                    android:minHeight="48dp"
+                    android:text="@string/switch_store_waits"
+                    android:textColor="@color/gc_text_primary"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/store_waits_note"
+                    android:textColor="@color/gc_text_muted"
+                    android:textSize="11sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
