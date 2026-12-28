@@ -5,7 +5,7 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 ## [Unreleased]
 
 ### Added
-- **Shared Delivery Notes, off until the launch event (`SharedNotes.kt`, `NoteTagChips.kt`, `ShiftLocationService.kt`, `FloatingMapsCardManager.kt`):** When you pin a spot, you will be able to share a warning such as Dog, Stairs, Hard to find, or Gate code needed, plus a short note and the spot. Drivers delivering to that address see and hear it. Gate codes and private notes are never shared.
+- **Shared Delivery Notes, off until the launch event (`SharedNotes.kt`, `NoteTagChips.kt`, `ShiftLocationService.kt`, `FloatingMapsCardManager.kt`):** When you pin a spot, you will be able to share a warning such as Dog, Stairs, Hard to find, or Gate code needed, plus a short note and the spot. Drivers delivering to that address see and hear it. Gate codes and private notes are never shared. One tap fills in the shared note from your private one, without codes, names, or personal details, for you to check before saving.
 
 ### Changed
 - **Busy Store Alert Uses Only Your Own Waits in Beta (`SharedStoreWaits.kt`, `DriverSharing.kt`):** It shows once more than 2 of your last 10 visits to a store took 10 minutes or longer, at any time of day. Store waits are no longer sent to or from other drivers. `DRIVER_SHARING_STAGE` turns sharing on at launch, and later narrows waits to the day and hour.

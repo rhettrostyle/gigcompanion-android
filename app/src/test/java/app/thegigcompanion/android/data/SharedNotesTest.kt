@@ -47,6 +47,26 @@ class SharedNotesTest {
         ).forEach { assertNull(it, SharedNotes.problemWith(it)) }
     }
 
+    @Test
+    fun cleansASavedNoteForSharing() {
+        val note = "Gate code 4412 · Dog is loose in the yard, park by the blue shed. Call me at 318-555-0100. Thanks, Pat"
+        val cleaned = SharedNotes.clean(note, fromCustomer = true)
+        assertEquals("Dog is loose in the yard. park by the blue shed", cleaned.text)
+        assertEquals(listOf(NoteTag.DOG, NoteTag.GATED), cleaned.tags)
+        assertNull(SharedNotes.problemWith(cleaned.text))
+        listOf("Pat", "Leave with Pat at desk", "Pat's house is on the left", "My baby is asleep", "I use a cane", "#4412").forEach {
+            assertEquals(it, "", SharedNotes.clean(it, fromCustomer = true).text)
+        }
+        assertTrue(SharedNotes.clean("No dogs here", fromCustomer = true).tags.isEmpty())
+    }
+
+    @Test
+    fun movesACodeOutOfWhatTheDriverTyped() {
+        val cleaned = SharedNotes.clean("Stairs are icy, gate 4412. Behind the Shell station", fromCustomer = false)
+        assertEquals("Stairs are icy. Behind the Shell station", cleaned.text)
+        assertEquals("gate 4412", cleaned.removed)
+    }
+
     /** The server makes the same codes. See `scripts/test-shared-notes.mjs` in the web repo. */
     @Test
     fun oneAddressHasOneCode() {

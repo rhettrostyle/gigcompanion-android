@@ -41,6 +41,10 @@ object SharedNoteCopy {
     const val SECTION_HINT = "Other drivers delivering to this address see this and the spot you pinned. No names, codes, or details about people."
     const val PERSONAL = "Keep names, codes, and details about people in your private note."
     const val TOO_LONG = "Keep shared notes under 140 letters."
+    const val FILL = "Use my private note, without codes or names"
+    const val FILLED = "Check it before you save. Only this part is shared."
+    const val NOTHING_TO_SHARE = "Nothing in your private note is safe to share."
+    const val MOVED = "Codes and personal details were moved to your private note. Check it, then save again."
     const val GO_TO_SPOT = "Go to their pin"
     const val REPORT = "Report note"
     const val REPORTED = "Reported. You will not see that note again."
@@ -97,6 +101,42 @@ object SharedNotes {
                 SharedNoteCopy.PERSONAL
             else -> null
         }
+    }
+
+    /** The part of a note that can be public, the warnings it mentions, and what was left out. */
+    data class Cleaned(val text: String, val tags: List<NoteTag>, val removed: String)
+
+    private val PHRASE_END = Regex("""[\n;·!?,]+|\.(?=\s|$)""")
+    // A customer writes about themselves, and a name usually has a capital letter
+    private val CUSTOMER_WORDS = Regex("""\b(?:i|i['’]?m|my|me|mine|we|our|us|husband|wife|mom|dad|son|daughter|thanks|thank you)\b|['’]s\b""", RegexOption.IGNORE_CASE)
+    private val CAPITAL_LATER = Regex("""\s\p{Lu}""")
+    private val TAG_WORDS = listOf(
+        NoteTag.DOG to """(?<!\bno )(?<!hot )\b(?:dogs?|pit ?bulls?)\b""",
+        NoteTag.STAIRS to """\b(?:stairs?|staircase|upstairs|stairwell)\b""",
+        NoteTag.NO_ELEVATOR to """\bno elevator\b|\belevator (?:is )?(?:broken|out|down)\b""",
+        NoteTag.HARD_TO_FIND to """\bhard to (?:find|see)\b|\b(?:gps|maps?) (?:is |are )?(?:wrong|off)\b""",
+        NoteTag.LONG_WALK to """\blong walk\b""",
+        NoteTag.GATED to """\bgate code\b|\bgated\b""",
+    ).map { (tag, words) -> tag to Regex(words, RegexOption.IGNORE_CASE) }
+
+    /**
+     * Leaves out every phrase with a code or personal detail. [fromCustomer] is for saved notes, which are
+     * often the customer's own words, so anything that could be a name or about them is left out too.
+     * No filter catches everything, so the driver always sees the result before it is shared.
+     */
+    fun clean(note: String, fromCustomer: Boolean): Cleaned {
+        val (keep, remove) = note.split(PHRASE_END).map { it.trim() }.filter { it.isNotEmpty() }.partition { phrase ->
+            problemWith(phrase) == null &&
+                (!fromCustomer || (phrase.contains(' ') && !CUSTOMER_WORDS.containsMatchIn(phrase) && !CAPITAL_LATER.containsMatchIn(phrase)))
+        }
+        val tags = TAG_WORDS.filter { it.second.containsMatchIn(note) }.map { it.first }.toSet() +
+            setOfNotNull(NoteTag.GATED.takeIf { SavedGateCodes.codeIn(note) != null })
+        val fitting = keep.fold("") { text, phrase ->
+            val next = if (text.isEmpty()) phrase else "$text. $phrase"
+            // Numbers from two phrases can look like a code once they are joined
+            if (next.length <= MAX_TEXT && problemWith(next) == null) next else text
+        }
+        return Cleaned(fitting, NoteTag.entries.filter { it in tags }, remove.joinToString(", "))
     }
 
     /** A one-way code for an address, or null when there is no street address, such as a dropped pin. */

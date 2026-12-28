@@ -110,6 +110,9 @@ class QuickActionDialogActivity : AppCompatActivity() {
         val tagChips = if (SharedNotes.isEnabled(this)) NoteTagChips(this, existingPin.tags).also { container.addView(it) } else null
         container.addView(sharedTipInput)
         container.addView(sharedNudge)
+        if (tagChips != null && !existingPin.privateNote.isNullOrBlank()) {
+            container.addView(fillFromPrivateNoteButton(this, privateNoteInput, sharedTipInput, tagChips))
+        }
 
         val dialog = MaterialAlertDialogBuilder(this)
             .setTitle("Edit Private Pin")
@@ -127,6 +130,7 @@ class QuickActionDialogActivity : AppCompatActivity() {
             dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val labelText = labelInput.text?.toString()?.trim().orEmpty().ifBlank { null }
                 val privateNoteText = privateNoteInput.text?.toString()?.trim().orEmpty()
+                if (SharedNotes.isEnabled(this) && movePrivateParts(sharedTipInput, privateNoteInput)) return@setOnClickListener
                 val sharedTipText = sharedTipInput.text?.toString()?.trim().orEmpty()
 
                 val privateValidation = PinContentFilter.validate(labelText, privateNoteText)
@@ -235,6 +239,7 @@ class QuickActionDialogActivity : AppCompatActivity() {
                 launchVoiceToText()
             }
             dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (SharedNotes.isEnabled(this) && movePrivateParts(sharedTipInput, privateNoteInput)) return@setOnClickListener
                 val sharedTipText = sharedTipInput.text?.toString()?.trim().orEmpty()
                 val privateNoteText = privateNoteInput.text?.toString()?.trim().orEmpty()
                 val addressText = addressInput.text?.toString()?.trim().orEmpty().ifBlank { null }

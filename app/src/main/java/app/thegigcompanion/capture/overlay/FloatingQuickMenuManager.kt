@@ -1653,6 +1653,9 @@ object FloatingQuickMenuManager {
         }
         inlineModalInput = noteInput
         card.addView(noteInput)
+        if (tagChips != null && !savedPin.privateNote.isNullOrBlank()) {
+            card.addView(fillFromPrivateNoteButton(context, noteInput, sharedTipInput, tagChips))
+        }
 
         val errorTv = TextView(context).apply {
             textSize = 11f
@@ -1717,6 +1720,7 @@ object FloatingQuickMenuManager {
                 1f,
             )
             setOnClickListener {
+                if (canShare && movePrivateParts(sharedTipInput, noteInput)) return@setOnClickListener
                 val sharedTipText = sharedTipInput.text?.toString()?.trim().orEmpty()
                 val privateText = noteInput.text?.toString()?.trim().orEmpty()
 
