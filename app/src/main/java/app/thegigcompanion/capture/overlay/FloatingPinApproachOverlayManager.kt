@@ -160,8 +160,7 @@ object FloatingPinApproachOverlayManager {
             val density = dm.density
 
             val card = build(context, density)
-            val widthPx = (dm.widthPixels * 0.84f).toInt()
-                .coerceAtMost((MAX_CARD_WIDTH_DP * density).toInt())
+            val widthPx = resolveCardWidthPx(dm.widthPixels, density)
 
             val params = WindowManager.LayoutParams(
                 widthPx,
@@ -174,6 +173,7 @@ object FloatingPinApproachOverlayManager {
                 y = resolveTopOffsetPx(dm.heightPixels, density)
             }
 
+            OverlayScreenWatcher.ensureWatching(context)
             wm.addView(card, params)
             windowManager = wm
             bannerView = card
@@ -181,6 +181,23 @@ object FloatingPinApproachOverlayManager {
             mainHandler.postDelayed(autoDismissRunnable, dismissAfterMs)
         } catch (_: Exception) {
             dismissInternal()
+        }
+    }
+
+    private fun resolveCardWidthPx(screenWidthPx: Int, density: Float): Int =
+        (screenWidthPx * 0.84f).toInt().coerceAtMost((MAX_CARD_WIDTH_DP * density).toInt())
+
+    /** Refits the visible card after folding, unfolding, or rotating. Main thread only. */
+    fun onScreenChanged(context: Context) {
+        val view = bannerView ?: return
+        val params = view.layoutParams as? WindowManager.LayoutParams ?: return
+        val dm = context.resources.displayMetrics
+        params.width = resolveCardWidthPx(dm.widthPixels, dm.density)
+        params.y = resolveTopOffsetPx(dm.heightPixels, dm.density)
+        try {
+            windowManager?.updateViewLayout(view, params)
+        } catch (_: Exception) {
+            // View already detached
         }
     }
 

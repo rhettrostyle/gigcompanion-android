@@ -47,6 +47,8 @@ data class OverlayTintStyle(
  */
 object FloatingOfferOverlayManager {
 
+    private const val MAX_CARD_WIDTH_DP = 440f
+
     private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
     private var windowManager: WindowManager? = null
     private var overlayView: View? = null
@@ -78,6 +80,15 @@ object FloatingOfferOverlayManager {
         val defaultY = (safeScreenHeight * 0.48f).toInt()
         val candidate = savedYPx ?: defaultY
         return candidate.coerceIn(minY, maxY)
+    }
+
+    /**
+     * Full width on phones. Wider screens (unfolded foldables, tablets) get a centered card, so the
+     * rest of the gig app stays visible and tappable.
+     */
+    fun resolveOverlayWidthPx(screenWidthPx: Int, density: Float): Int {
+        val maxWidthPx = (MAX_CARD_WIDTH_DP * density).toInt()
+        return if (screenWidthPx > maxWidthPx) maxWidthPx else WindowManager.LayoutParams.MATCH_PARENT
     }
 
     private val autoDismissRunnable = Runnable {
@@ -148,9 +159,10 @@ object FloatingOfferOverlayManager {
     fun buildWindowLayoutParams(
         windowType: Int,
         topOffsetPx: Int,
+        widthPx: Int = WindowManager.LayoutParams.MATCH_PARENT,
     ): WindowManager.LayoutParams {
         return WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
+            widthPx,
             WindowManager.LayoutParams.WRAP_CONTENT,
             windowType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -249,8 +261,13 @@ object FloatingOfferOverlayManager {
                 screenHeightPx = dm.heightPixels,
                 density = dm.density,
             )
-            val params = buildWindowLayoutParams(windowType = windowType, topOffsetPx = topOffsetPx)
+            val params = buildWindowLayoutParams(
+                windowType = windowType,
+                topOffsetPx = topOffsetPx,
+                widthPx = resolveOverlayWidthPx(dm.widthPixels, dm.density),
+            )
 
+            OverlayScreenWatcher.ensureWatching(context)
             wm.addView(root, params)
             windowManager = wm
             overlayView = root
@@ -320,7 +337,6 @@ object FloatingOfferOverlayManager {
         }
 
         if (isInitialBind) {
-            val dm = context.resources.displayMetrics
             val touchSlopPx = (10f * density).coerceAtLeast(10f)
             var downRawY = 0f
             var startParamY = 0
@@ -345,7 +361,7 @@ object FloatingOfferOverlayManager {
                         if (isDragging && params != null && wm != null && attachedRoot != null) {
                             val clampedY = resolveOverlayYOffsetPx(
                                 savedYPx = startParamY + dy.toInt(),
-                                screenHeightPx = dm.heightPixels,
+                                screenHeightPx = context.resources.displayMetrics.heightPixels,
                                 density = density,
                             )
                             if (clampedY != params.y) {
@@ -422,6 +438,24 @@ object FloatingOfferOverlayManager {
             applyVisibility()
         } else {
             mainHandler.post(applyVisibility)
+        }
+    }
+
+    /** Refits the visible card after folding, unfolding, or rotating. Main thread only. */
+    fun onScreenChanged(context: Context) {
+        val view = overlayView ?: return
+        val params = currentLayoutParams ?: return
+        val dm = context.resources.displayMetrics
+        params.width = resolveOverlayWidthPx(dm.widthPixels, dm.density)
+        params.y = resolveOverlayYOffsetPx(
+            savedYPx = ShiftStateStore.getOfferOverlayYOffsetPx(context),
+            screenHeightPx = dm.heightPixels,
+            density = dm.density,
+        )
+        try {
+            windowManager?.updateViewLayout(view, params)
+        } catch (_: Exception) {
+            // View already detached
         }
     }
 

@@ -296,6 +296,43 @@ object FloatingQuickMenuManager {
         }
     }
 
+    private fun resolveInlineModalWidthPx(screenWidthPx: Int, density: Float): Int =
+        (screenWidthPx * 0.90f).toInt().coerceAtMost((360f * density).toInt())
+
+    /**
+     * Puts the button back in place after folding, unfolding, or rotating. An open menu closes; an
+     * open note box only resizes, so typed text is kept. Main thread only.
+     */
+    fun onScreenChanged() {
+        val ctx = activeContext ?: return
+        val params = iconParams ?: return
+        val dm = ctx.applicationContext.resources.displayMetrics
+        collapseMenuInternal()
+        gestureController?.onCancel()
+        isDraggingBubble = false
+        val sizePx = (FloatingBubblePositionPolicy.BUBBLE_SIZE_DP * dm.density).toInt()
+        params.width = sizePx
+        params.height = sizePx
+        // The size may change even when the position does not
+        try {
+            iconView?.let { windowManager?.updateViewLayout(it, params) }
+        } catch (_: Exception) {
+            // Ignore detached view
+        }
+        applyPerAppBubblePositionInternal(
+            ctx.applicationContext,
+            GigScreenReaderService.getActiveInstance()?.getCurrentForegroundPackage(),
+        )
+        val modal = inlineModalView ?: return
+        val modalParams = modal.layoutParams as? WindowManager.LayoutParams ?: return
+        modalParams.width = resolveInlineModalWidthPx(dm.widthPixels, dm.density)
+        try {
+            windowManager?.updateViewLayout(modal, modalParams)
+        } catch (_: Exception) {
+            // Ignore detached view
+        }
+    }
+
     private val liveStatusTickRunnable = object : Runnable {
         override fun run() {
             if (!isMenuExpanded) return
@@ -561,6 +598,7 @@ object FloatingQuickMenuManager {
             }
 
             attachDragAndTapHandler(context, bubble, params, wm, density)
+            OverlayScreenWatcher.ensureWatching(context)
             wm.addView(bubble, params)
 
             windowManager = wm
@@ -1338,8 +1376,7 @@ object FloatingQuickMenuManager {
         buttonRow.addView(submitBtn)
         card.addView(buttonRow)
 
-        val widthPx = ((context.resources.displayMetrics.widthPixels * 0.90f).toInt())
-            .coerceAtMost((360f * density).toInt())
+        val widthPx = resolveInlineModalWidthPx(context.resources.displayMetrics.widthPixels, density)
         val modalParams = WindowManager.LayoutParams(
             widthPx,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -1788,8 +1825,7 @@ object FloatingQuickMenuManager {
         buttonRow.addView(saveBtn)
         card.addView(buttonRow)
 
-        val widthPx = ((context.resources.displayMetrics.widthPixels * 0.90f).toInt())
-            .coerceAtMost((360f * density).toInt())
+        val widthPx = resolveInlineModalWidthPx(context.resources.displayMetrics.widthPixels, density)
         val modalParams = WindowManager.LayoutParams(
             widthPx,
             WindowManager.LayoutParams.WRAP_CONTENT,

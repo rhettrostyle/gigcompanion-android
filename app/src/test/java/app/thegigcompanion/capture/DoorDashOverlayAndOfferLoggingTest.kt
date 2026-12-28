@@ -5,6 +5,7 @@ import app.thegigcompanion.android.location.ShiftSnapshot
 import app.thegigcompanion.android.location.ShiftStateStore
 import app.thegigcompanion.android.location.SimpleVehiclePreset
 import app.thegigcompanion.android.twa.GigCompanionBridge
+import app.thegigcompanion.capture.overlay.FloatingBubblePositionPolicy
 import app.thegigcompanion.capture.overlay.FloatingOfferOverlayManager
 import app.thegigcompanion.capture.parsers.DoorDashParser
 import org.junit.Assert.assertEquals
@@ -54,6 +55,27 @@ class DoorDashOverlayAndOfferLoggingTest {
             density = density,
         )
         assertEquals(1680, clampedBottom)
+    }
+
+    @Test
+    fun overlayWidth_fillsPhonesAndIsCappedOnUnfoldedScreens() {
+        val fullWidth = android.view.WindowManager.LayoutParams.MATCH_PARENT
+        // 360dp and 412dp phones, and a narrow foldable cover screen
+        assertEquals(fullWidth, FloatingOfferOverlayManager.resolveOverlayWidthPx(1080, 3.0f))
+        assertEquals(fullWidth, FloatingOfferOverlayManager.resolveOverlayWidthPx(1236, 3.0f))
+        assertEquals(fullWidth, FloatingOfferOverlayManager.resolveOverlayWidthPx(904, 2.625f))
+        // Unfolded inner screen (~841dp wide)
+        assertEquals(1155, FloatingOfferOverlayManager.resolveOverlayWidthPx(2208, 2.625f))
+    }
+
+    @Test
+    fun overlayPositions_stayOnScreenAfterFolding() {
+        val density = 2.625f
+        val shorterScreenPx = 1840
+        val cardY = FloatingOfferOverlayManager.resolveOverlayYOffsetPx(2200, shorterScreenPx, density)
+        assertTrue(cardY <= shorterScreenPx - (240f * density).toInt())
+        val bubbleY = FloatingBubblePositionPolicy.resolveBubbleYOffsetPx(2200, shorterScreenPx, density)
+        assertTrue(bubbleY + (FloatingBubblePositionPolicy.BUBBLE_SIZE_DP * density).toInt() < shorterScreenPx)
     }
 
     @Test

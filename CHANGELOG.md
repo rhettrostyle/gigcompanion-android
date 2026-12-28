@@ -14,6 +14,7 @@ All notable changes to **GigCompanion Android** (`app.thegigcompanion.android`) 
 ### Fixed
 - **Delivery Tip Label (`QuickActionDialogActivity.kt`, `FloatingQuickMenuManager.kt`):** Pin screens said the tip was visible to drivers. It is not yet, so they now say only you see it for now.
 - **Clearing a Shared Tip (`DoorstepPinStore.kt`):** Emptying the shared tip on a pin now removes it. Before, the old one came back.
+- **Overlays on Foldables (`OverlayScreenWatcher.kt`, `FloatingOfferOverlayManager.kt`, `FloatingPinApproachOverlayManager.kt`, `FloatingQuickMenuManager.kt`):** The offer card, pin card, and quick menu stay phone-sized on an unfolded screen, and move back on screen after you fold or unfold. A note you are typing is kept.
 
 ## [1.3.0-beta.39] (Build 39) — 2026-12-28
 
